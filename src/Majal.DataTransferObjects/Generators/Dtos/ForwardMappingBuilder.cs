@@ -11,13 +11,13 @@ namespace Majal.Generators.Dtos;
 
 internal static class ForwardMappingBuilder
 {
-    public static (List<SourceMemberMap> Mappings, List<DiagnosticInfo> Diagnostics) BuildForwardMappings(
+    public static (List<SourceMemberMap> Mappings, List<DtoDiagnostic> Diagnostics) BuildForwardMappings(
         INamedTypeSymbol sourceSymbol,
         IReadOnlyList<ParameterData> parameters,
         DtoContext context)
     {
         var mappings = new List<SourceMemberMap>();
-        var diagnostics = new List<DiagnosticInfo>();
+        var diagnostics = new List<DtoDiagnostic>();
 
         var sourceMembers = GetAllSourceMembers(sourceSymbol);
 
@@ -110,7 +110,7 @@ internal static class ForwardMappingBuilder
         return (mappings, diagnostics);
     }
 
-    private static (string AdaptExpr, string ProjExpr, DiagnosticInfo? Diagnostic) ResolvePropertyMapping(
+    private static (string AdaptExpr, string ProjExpr, DtoDiagnostic? Diagnostic) ResolvePropertyMapping(
         string dtoPropName,
         string dtoPropType,
         bool isNullable,
@@ -218,7 +218,7 @@ internal static class ForwardMappingBuilder
         }
 
         // Not found: emit diagnostic
-        var diag = new DiagnosticInfo(
+        var diag = new DtoDiagnostic(
             "MAJAL_DTO001",
             "Unmapped DTO property",
             $"The DTO property '{dtoPropName}' could not be mapped to any member on entity '{sourceSymbol.Name}'. Use [DtoMember(\"{dtoPropName}\", MapFrom = \"...\")] or [DtoIgnore(\"{dtoPropName}\")].",
@@ -228,7 +228,7 @@ internal static class ForwardMappingBuilder
         return ("default!", "default!", diag);
     }
 
-    private static (string AdaptExpr, string ProjExpr, DiagnosticInfo? Diagnostic) BuildExpressionForMember(
+    private static (string AdaptExpr, string ProjExpr, DtoDiagnostic? Diagnostic) BuildExpressionForMember(
         string sourceAccess,
         ISymbol? member,
         string dtoPropName,

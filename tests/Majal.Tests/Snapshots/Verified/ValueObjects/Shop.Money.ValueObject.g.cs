@@ -7,7 +7,7 @@ namespace Shop;
 /// <summary>
 /// Provides value-object infrastructure for <see cref="Money"/>.
 /// </summary>
-public partial class Money : global::System.IEquatable<Money>, global::System.IComparable, global::System.IComparable<Money>, global::Majal.IValueObject
+partial class Money : global::System.IEquatable<Money>, global::System.IComparable, global::System.IComparable<Money>, global::Majal.IValueObject
 {
     /// <inheritdoc />
     public override global::System.String ToString()

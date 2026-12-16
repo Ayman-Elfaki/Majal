@@ -19,7 +19,7 @@ public class TranslatableGeneratorUnitTest
                 
              [Entity]
              [Translatable]
-             public partial class TranslatableEntity;
+             partial class TranslatableEntity;
              """;
 
         var compilation = CreateCompilation(source);
@@ -37,11 +37,11 @@ public class TranslatableGeneratorUnitTest
             $"global::{MajalNamespace}.ITranslatable"
         ];
 
-        var classDefinition = $"public partial class TranslatableEntity : {string.Join(", ", markers)}";
+        var classDefinition = $"partial class TranslatableEntity : {string.Join(", ", markers)}";
 
         Assert.NotNull(generated);
         Assert.Contains(classDefinition, generated);
-        Assert.Contains("public required global::System.String Locale { get; set; }", generated);
+        Assert.Contains("public required string Locale { get; set; }", generated);
     }
 
     [Fact]
@@ -108,7 +108,7 @@ public class TranslatableGeneratorUnitTest
 
              [Entity]
              [Translatable]
-             public partial class TranslatableEntity;
+             partial class TranslatableEntity;
              """;
 
         var compilation = CreateCompilation(source);
@@ -180,7 +180,7 @@ public class TranslatableGeneratorUnitTest
 
              [Entity]
              [Translatable]
-             public partial class TranslatableEntity;
+             partial class TranslatableEntity;
              """;
 
         var compilation = CreateCompilation(source);
@@ -204,7 +204,7 @@ public class TranslatableGeneratorUnitTest
 
              [Entity]
              [Translatable]
-             public partial class TranslatableEntity;
+             partial class TranslatableEntity;
              """;
 
         var compilation = CreateCompilation(source);
@@ -218,7 +218,7 @@ public class TranslatableGeneratorUnitTest
             ?.ToString();
 
         Assert.NotNull(generated);
-        Assert.Contains("public partial class TranslatableEntity : global::Majal.ITranslatable<int>", generated);
+        Assert.Contains("partial class TranslatableEntity : global::Majal.ITranslatable<int>", generated);
         Assert.Contains("public required int Locale { get; set; }", generated);
     }
 
@@ -233,7 +233,7 @@ public class TranslatableGeneratorUnitTest
 
              [Entity]
              [Translatable]
-             public partial class TranslatableEntity;
+             partial class TranslatableEntity;
              """;
 
         var compilation = CreateCompilation(source);
@@ -251,7 +251,7 @@ public class TranslatableGeneratorUnitTest
             ?.ToString();
 
         Assert.NotNull(entityGenerated);
-        Assert.Contains("public partial class TranslatableEntity : global::Majal.ITranslatable<int>", entityGenerated);
+        Assert.Contains("partial class TranslatableEntity : global::Majal.ITranslatable<int>", entityGenerated);
         Assert.Contains("public required int Locale { get; set; }", entityGenerated);
 
         Assert.NotNull(extGenerated);
@@ -394,7 +394,7 @@ public class TranslatableGeneratorUnitTest
 
               [Entity]
               [Translatable]
-              public partial class TranslatableEntity;
+              partial class TranslatableEntity;
               """;
 
         var compilation = CreateCompilation(source);

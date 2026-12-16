@@ -20,7 +20,7 @@ public class AggregateGeneratorUnitTest
 
              [Entity<int>]
              [Aggregate<object>]
-             public partial class AggregateEntity;
+             partial class AggregateEntity;
              """;
 
 
@@ -40,7 +40,7 @@ public class AggregateGeneratorUnitTest
             $"global::{AggregatesNamespace}.IAggregate<object>",
         ];
 
-        var classDefinition = $"public partial class AggregateEntity : {string.Join(", ", markers)}";
+        var classDefinition = $"partial class AggregateEntity : {string.Join(", ", markers)}";
 
         Assert.NotNull(generated);
         Assert.Contains(classDefinition, generated);

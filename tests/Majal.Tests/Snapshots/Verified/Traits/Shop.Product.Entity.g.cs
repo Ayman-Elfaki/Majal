@@ -5,23 +5,23 @@
 namespace Shop;
 
 /// <summary>
-/// Provides entity infrastructure for <see cref="Address"/>.
+/// Provides entity infrastructure for <see cref="Product"/>.
 /// </summary>
-public partial class Address : global::Majal.IEntity<int>, global::System.IComparable, global::System.IComparable<Address>
+partial class Product : global::Majal.IEntity<global::System.Guid>, global::System.IComparable, global::System.IComparable<Product>
 {
     /// <summary>
-    /// Initializes a new instance of <see cref="Address"/>.
+    /// Initializes a new instance of <see cref="Product"/>.
     /// </summary>
-    private Address()
+    protected Product()
     {
     }
     /// <inheritdoc />
-    public int Id { get; private init; } = default!;
+    public global::System.Guid Id { get; protected init; } = global::System.Guid.CreateVersion7();
 
     /// <inheritdoc />
-    public override global::System.Boolean Equals(global::System.Object? obj)
+    public override bool Equals(object? obj)
     {
-        if (obj is not Address other) return false;
+        if (obj is not Product other) return false;
         if (ReferenceEquals(this, other)) return true;
         if (other.GetType() != GetType()) return false;
         if (IsTransient() || other.IsTransient()) return false;
@@ -29,13 +29,13 @@ public partial class Address : global::Majal.IEntity<int>, global::System.ICompa
     }
 
     /// <summary>Determines whether this entity is transient (not yet persisted to the data store).</summary>
-    private global::System.Boolean IsTransient()
+    private bool IsTransient()
     {
-        return Id.Equals(default(int));
+        return Id.Equals(default(global::System.Guid));
     }
 
     /// <inheritdoc />
-    public static global::System.Boolean operator ==(Address? a, Address? b)
+    public static bool operator ==(Product? a, Product? b)
     {
         if (a is null && b is null) return true;
         if (a is null || b is null) return false;
@@ -43,19 +43,19 @@ public partial class Address : global::Majal.IEntity<int>, global::System.ICompa
     }
 
     /// <inheritdoc />
-    public static global::System.Boolean operator !=(Address? a, Address? b)
+    public static bool operator !=(Product? a, Product? b)
     {
         return !(a == b);
     }
 
     /// <inheritdoc />
-    public override global::System.Int32 GetHashCode()
+    public override int GetHashCode()
     {
         return (GetType(), Id).GetHashCode();
     }
 
     /// <inheritdoc />
-    public global::System.Int32 CompareTo(Address? other)
+    public int CompareTo(Product? other)
     {
         if (other is null) return 1;
         if (ReferenceEquals(this, other)) return 0;
@@ -63,8 +63,8 @@ public partial class Address : global::Majal.IEntity<int>, global::System.ICompa
     }
 
     /// <inheritdoc />
-    public global::System.Int32 CompareTo(global::System.Object? other)
+    public int CompareTo(object? other)
     {
-        return CompareTo(other as Address);
+        return CompareTo(other as Product);
     }
 }

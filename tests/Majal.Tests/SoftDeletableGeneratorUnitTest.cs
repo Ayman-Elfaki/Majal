@@ -18,7 +18,7 @@ public class SoftDeletableGeneratorUnitTest
 
              [Entity<int>]
              [SoftDeletable]
-             public partial class SoftDeletableEntity;
+             partial class SoftDeletableEntity;
              """;
 
         var compilation = CreateCompilation(source);
@@ -37,12 +37,12 @@ public class SoftDeletableGeneratorUnitTest
             $"global::{Namespace}.ISoftDeletable"
         ];
 
-        var classDefinition = $"public partial class SoftDeletableEntity : {string.Join(", ", markers)}";
+        var classDefinition = $"partial class SoftDeletableEntity : {string.Join(", ", markers)}";
 
         Assert.NotNull(generated);
         Assert.Contains(classDefinition, generated);
         Assert.Contains("public global::System.DateTimeOffset? DeletedAt { get; private set; }", generated);
-        Assert.Contains("public global::System.Boolean IsDeleted => DeletedAt is not null;", generated);
+        Assert.Contains("public bool IsDeleted => DeletedAt is not null;", generated);
         Assert.Contains("public void Delete(global::System.DateTimeOffset now)", generated);
         Assert.Contains("public void Restore()", generated);
     }

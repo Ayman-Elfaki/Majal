@@ -7,13 +7,13 @@ namespace Shop;
 /// <summary>
 /// Provides sort order support for <see cref="Product"/>.
 /// </summary>
-public partial class Product : global::Majal.ISortable
+partial class Product : global::Majal.ISortable
 {
     /// <inheritdoc />
-    public global::System.Int32 SortOrder { get; private set; }
+    public int SortOrder { get; private set; }
 
     /// <inheritdoc />
-    public void MoveTo(global::System.Int32 sortOrder)
+    public void MoveTo(int sortOrder)
     {
         if (sortOrder < 0) throw new global::Majal.DomainException("The sort order cannot be negative.", "negative");
         SortOrder = sortOrder;

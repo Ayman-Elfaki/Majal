@@ -7,13 +7,13 @@ namespace Shop;
 /// <summary>
 /// Provides soft deletion for <see cref="Product"/>.
 /// </summary>
-public partial class Product : global::Majal.ISoftDeletable
+partial class Product : global::Majal.ISoftDeletable
 {
     /// <inheritdoc />
     public global::System.DateTimeOffset? DeletedAt { get; private set; }
 
     /// <summary>Gets whether the entity is deleted.</summary>
-    public global::System.Boolean IsDeleted => DeletedAt is not null;
+    public bool IsDeleted => DeletedAt is not null;
 
     /// <inheritdoc />
     public void Delete(global::System.DateTimeOffset now)

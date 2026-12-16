@@ -1,203 +1,123 @@
-using System.Runtime.CompilerServices;
-using System.Text;
 using Majal.Common.Abstractions;
+using Majal.Common.Diagnostics;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
-using Microsoft.CodeAnalysis.Text;
 
 namespace Majal.Generators.Entities;
 
+/// <summary>
+/// Implements <c>IEntity&lt;TId&gt;</c>, identity equality and foreign keys on <c>[Entity]</c> classes, and foreign
+/// keys on partial classes derived from an entity.
+/// </summary>
 [Generator]
-public sealed class EntityGenerator : BaseGenerator<EntityGenerator.EntityData>
+public sealed class EntityGenerator : IIncrementalGenerator
 {
+    /// <param name="UsesDefaultIdType">The target's id type is the assembly default, resolved from options.</param>
     public readonly record struct ForeignKeyData(
         string Name,
         string Type,
         string NavigationPropertyName,
         bool IsNullable,
         bool IsValueType,
-        bool UsesDefaultIdType
-    );
+        bool UsesDefaultIdType);
 
-    private readonly record struct EntityOptionData(
-        string DefaultIdType,
-        bool IsDefaultIdTypeValueType,
-        bool GenerateForeignKeys,
-        bool SupportsGuidVersion7
-    );
+    /// <param name="IdType">From <c>[Entity&lt;TId&gt;]</c>; null to use the assembly default.</param>
+    public readonly record struct EntityFacts(
+        TypeShape Shape,
+        string? IdType,
+        bool HasConstructor,
+        bool DeclaresId,
+        bool? ExplicitGenerateForeignKeys,
+        EquatableList<ForeignKeyData> ForeignKeys);
 
-    public readonly record struct EntityData
-    {
-        public string TypeName { get; }
-        public string RawTypeName { get; }
-        public string Namespace { get; }
-        public string IdType { get; init; }
-        public bool HasConstructor { get; }
-        public bool IsSealed { get; }
-        public string? IdInitializer { get; init; }
-        public bool? ExplicitGenerateForeignKeys { get; }
-        public EquatableList<string> Properties { get; }
-        public EquatableList<ForeignKeyData> ForeignKeys { get; init; }
+    public readonly record struct EntityModel(
+        TypeShape Shape,
+        string IdType,
+        string? IdInitializer,
+        bool EmitId,
+        bool EmitConstructor,
+        EquatableList<ForeignKeyData> ForeignKeys);
 
-        public EntityData(
-            string typeName,
-            string rawTypeName,
-            string @namespace,
-            string[] properties,
-            string idType,
-            bool hasConstructor,
-            bool isSealed,
-            bool? explicitGenerateForeignKeys,
-            ForeignKeyData[] foreignKeys)
-        {
-            TypeName = typeName;
-            RawTypeName = rawTypeName;
-            Namespace = @namespace;
-            IdType = idType;
-            HasConstructor = hasConstructor;
-            IsSealed = isSealed;
-            ExplicitGenerateForeignKeys = explicitGenerateForeignKeys;
-            Properties = new EquatableList<string>(properties);
-            ForeignKeys = new EquatableList<ForeignKeyData>(foreignKeys);
-        }
-    }
+    /// <summary>A class derived from an entity, without its own <c>[Entity]</c>: only foreign keys are generated.</summary>
+    public readonly record struct DerivedEntityFacts(
+        TypeShape Shape,
+        bool? ExplicitGenerateForeignKeys,
+        EquatableList<ForeignKeyData> ForeignKeys);
 
-    /// <summary>
-    /// A class derived from an entity (without its own entity attribute). Only foreign keys are generated for it.
-    /// </summary>
-    public readonly record struct DerivedEntityData
-    {
-        public string TypeName { get; }
-        public string RawTypeName { get; }
-        public string Namespace { get; }
-        public bool? ExplicitGenerateForeignKeys { get; }
-        public EquatableList<string> Properties { get; }
-        public EquatableList<ForeignKeyData> ForeignKeys { get; init; }
+    public readonly record struct DerivedEntityModel(TypeShape Shape, EquatableList<ForeignKeyData> ForeignKeys);
 
-        public DerivedEntityData(
-            string typeName,
-            string rawTypeName,
-            string @namespace,
-            string[] properties,
-            bool? explicitGenerateForeignKeys,
-            ForeignKeyData[] foreignKeys)
-        {
-            TypeName = typeName;
-            RawTypeName = rawTypeName;
-            Namespace = @namespace;
-            ExplicitGenerateForeignKeys = explicitGenerateForeignKeys;
-            Properties = new EquatableList<string>(properties);
-            ForeignKeys = new EquatableList<ForeignKeyData>(foreignKeys);
-        }
-    }
-
-    public const string AttributeNamespace = "Majal";
+    public const string AttributeNamespace = KnownAttributes.Namespace;
     public const string EntityAttributeName = nameof(EntityAttribute);
-    private const string EntityOptionsAttribute = nameof(Majal.EntityOptionsAttribute);
-    private const string FileSuffix = ".Entity.g.cs";
-    private const string DefaultIdType = "System.Guid";
+    public const string Suffix = "Entity";
 
-    protected override string AttributeFullName => $"{AttributeNamespace}.{EntityAttributeName}";
-    protected override string GenericAttributeFullName => $"{AttributeNamespace}.{EntityAttributeName}`1";
-
-    public override void Initialize(IncrementalGeneratorInitializationContext context)
+    public static readonly Feature<EntityFacts, EntityOptions, EntityModel> Feature = new()
     {
-        var optionsProvider = context.CompilationProvider
-            .Select(static (compilation, _) =>
-            {
-                var defaultIdTypeSymbol = compilation
-                    .GetAssemblyDefaultValue<INamedTypeSymbol>(EntityOptionsAttribute,
-                        nameof(Majal.EntityOptionsAttribute.DefaultIdType));
+        Attributes = [KnownAttributes.Entity, KnownAttributes.EntityOfT],
+        Suffix = Suffix,
+        Predicate = FeaturePipeline.IsClass,
+        Extract = Extract,
+        Options = static o => o.Entity,
+        Resolve = Resolve,
+        Shape = static model => model.Shape,
+        Render = static model => new EntityTemplate(model).TransformText()
+    };
 
-                var defaultIdType = defaultIdTypeSymbol?.ToDisplayString() ?? DefaultIdType;
-                var isDefaultIdTypeValueType = defaultIdTypeSymbol?.IsValueType ?? true;
+    public void Initialize(IncrementalGeneratorInitializationContext context)
+    {
+        context.Register(Feature);
 
-                var generateForeignKeys = compilation
-                    .GetAssemblyDefaultValue<bool?>(EntityOptionsAttribute,
-                        nameof(Majal.EntityOptionsAttribute.GenerateForeignKeys)) ?? true;
+        var options = MajalOptions.Provider(context).Select(static (o, _) => o.Entity);
 
-                var guid = compilation.GetTypeByMetadataName("System.Guid");
-                var supportsGuidVersion7 = guid?.GetMembers("CreateVersion7")
-                    .OfType<IMethodSymbol>()
-                    .Any(m => m.IsStatic && m.Parameters.Length == 0) ?? false;
+        var derived = context.SyntaxProvider
+            .CreateSyntaxProvider(IsDerivedEntityCandidate, ExtractDerived)
+            .Where(static facts => facts is not null)
+            .Select(static (facts, _) => facts!.Value)
+            .WithTrackingName(System.Runtime.CompilerServices.TrackingNames.Extract)
+            .Combine(options)
+            .Select(static (pair, _) => ResolveDerived(pair.Left, pair.Right))
+            .Where(static model => model.ForeignKeys.Count > 0)
+            .WithTrackingName(System.Runtime.CompilerServices.TrackingNames.Resolve);
 
-                return new EntityOptionData(defaultIdType, isDefaultIdTypeValueType, generateForeignKeys,
-                    supportsGuidVersion7);
-            });
-
-        var genericProvider = context.SyntaxProvider
-            .ForAttributeWithMetadataName(GenericAttributeFullName, Filter, Transform)
-            .WithTrackingName(TrackingNames.InitialExtraction)
-            .Where(static m => m is not null)
-            .Select(static (m, _) => m!.Value)
-            .WithTrackingName(TrackingNames.Transform)
-            .Collect();
-
-        var nonGenericProvider = context.SyntaxProvider
-            .ForAttributeWithMetadataName(AttributeFullName, Filter, Transform)
-            .WithTrackingName(TrackingNames.InitialExtraction)
-            .Where(static m => m is not null)
-            .Select(static (m, _) => m!.Value)
-            .WithTrackingName(TrackingNames.Transform)
-            .Collect();
-
-        var provider = genericProvider.Combine(nonGenericProvider).Combine(optionsProvider);
-
-        context.RegisterImplementationSourceOutput(provider, (productionContext, source) =>
-        {
-            var ((generics, nonGenerics), optionData) = source;
-
-            EntityData[] entities =
-            [
-                ..generics,
-                ..nonGenerics.Select(e => e with { IdType = optionData.DefaultIdType })
-            ];
-
-            foreach (var data in entities)
-            {
-                var generateFks = data.ExplicitGenerateForeignKeys ?? optionData.GenerateForeignKeys;
-                var finalData = data with
-                {
-                    ForeignKeys = ResolveForeignKeys(data.ForeignKeys, generateFks, optionData),
-                    IdInitializer = IdInitializerFor(data.IdType, optionData.SupportsGuidVersion7)
-                };
-
-                var template = new EntityTemplate(finalData);
-                var code = template.TransformText();
-                productionContext.AddSource($"{finalData.RawTypeName}{FileSuffix}", SourceText.From(code, Encoding.UTF8));
-            }
-        });
-
-        var derivedProvider = context.SyntaxProvider
-            .CreateSyntaxProvider(IsDerivedEntityCandidate, TransformDerived)
-            .WithTrackingName(TrackingNames.InitialExtraction)
-            .Where(static m => m is not null)
-            .Select(static (m, _) => m!.Value)
-            .WithTrackingName(TrackingNames.Transform)
-            .Collect();
-
-        context.RegisterImplementationSourceOutput(derivedProvider.Combine(optionsProvider),
-            (productionContext, source) =>
-            {
-                var (derivedEntities, optionData) = source;
-
-                foreach (var data in derivedEntities)
-                {
-                    var generateFks = data.ExplicitGenerateForeignKeys ?? optionData.GenerateForeignKeys;
-                    var finalData = data with
-                    {
-                        ForeignKeys = ResolveForeignKeys(data.ForeignKeys, generateFks, optionData)
-                    };
-
-                    if (finalData.ForeignKeys.All(fk => finalData.Properties.Contains(fk.Name))) continue;
-
-                    var code = new DerivedEntityTemplate(finalData).TransformText();
-                    productionContext.AddSource($"{finalData.RawTypeName}{FileSuffix}",
-                        SourceText.From(code, Encoding.UTF8));
-                }
-            });
+        context.RegisterSourceOutput(derived, static (spc, model) =>
+            FeaturePipeline.AddSource(spc, $"{model.Shape.HintName}.{Suffix}",
+                new DerivedEntityTemplate(model).TransformText()));
     }
+
+    private static Extracted<EntityFacts> Extract(GeneratorAttributeSyntaxContext context, CancellationToken ct)
+    {
+        var (symbol, problem) = Targets.Check(context, "Entity", allowRecords: false, ct);
+        if (problem is { } p) return Extracted<EntityFacts>.Report(p);
+        if (symbol is null) return Extracted<EntityFacts>.Skip;
+
+        var attribute = context.Attributes.FirstOrDefault();
+        var memberNames = new HashSet<string>(symbol.GetMembers().Select(m => m.Name), StringComparer.Ordinal);
+
+        return new EntityFacts(
+            TypeShape.From(symbol),
+            DomainTraitReader.TypeArgument(attribute)?.ToFullyQualifiedName(),
+            HasConstructor: symbol.Constructors.Any(c => !c.IsImplicitlyDeclared),
+            DeclaresId: memberNames.Contains("Id"),
+            ExplicitGenerateForeignKeys(attribute),
+            new EquatableList<ForeignKeyData>(CollectForeignKeys(symbol, memberNames)));
+    }
+
+    private static Extracted<EntityModel> Resolve(EntityFacts facts, EntityOptions options)
+    {
+        var idType = facts.IdType ?? options.DefaultIdType;
+        return new EntityModel(
+            facts.Shape,
+            idType,
+            IdInitializerFor(idType, options.SupportsGuidVersion7),
+            EmitId: !facts.DeclaresId,
+            EmitConstructor: !facts.HasConstructor,
+            ResolveForeignKeys(facts.ForeignKeys, facts.ExplicitGenerateForeignKeys ?? options.GenerateForeignKeys,
+                options));
+    }
+
+    private static DerivedEntityModel ResolveDerived(DerivedEntityFacts facts, EntityOptions options) =>
+        new(facts.Shape, ResolveForeignKeys(facts.ForeignKeys,
+            facts.ExplicitGenerateForeignKeys ?? options.GenerateForeignKeys, options));
 
     /// <summary>
     /// Guid ids are assigned in code when the entity is created, time-ordered (UUID v7) where the target framework
@@ -206,71 +126,30 @@ public sealed class EntityGenerator : BaseGenerator<EntityGenerator.EntityData>
     /// </summary>
     private static string? IdInitializerFor(string idType, bool supportsGuidVersion7)
     {
-        if (idType is not ("System.Guid" or "global::System.Guid" or "Guid")) return null;
+        if (idType != "global::System.Guid") return null;
         return supportsGuidVersion7 ? "global::System.Guid.CreateVersion7()" : "global::System.Guid.NewGuid()";
     }
 
     private static EquatableList<ForeignKeyData> ResolveForeignKeys(
-        EquatableList<ForeignKeyData> foreignKeys,
-        bool generateForeignKeys,
-        EntityOptionData optionData)
+        EquatableList<ForeignKeyData> foreignKeys, bool generateForeignKeys, EntityOptions options)
     {
-        var resolved = generateForeignKeys
-            ? foreignKeys.Select(fk =>
+        if (!generateForeignKeys) return new EquatableList<ForeignKeyData>([]);
+
+        return new EquatableList<ForeignKeyData>(foreignKeys.Select(fk => fk.UsesDefaultIdType
+            ? fk with
             {
-                if (!fk.UsesDefaultIdType) return fk;
-                var baseType = optionData.DefaultIdType;
-                var effectiveType = fk.IsNullable && !baseType.EndsWith("?", StringComparison.Ordinal)
-                    ? $"{baseType}?"
-                    : baseType;
-                return fk with
-                {
-                    Type = effectiveType,
-                    IsValueType = optionData.IsDefaultIdTypeValueType
-                };
-            }).ToArray()
-            : [];
-
-        return new EquatableList<ForeignKeyData>(resolved);
+                Type = fk.IsNullable ? $"{options.DefaultIdType}?" : options.DefaultIdType,
+                IsValueType = options.IsDefaultIdTypeValueType
+            }
+            : fk));
     }
 
-    protected override EntityData? Transform(GeneratorAttributeSyntaxContext context, CancellationToken ct)
-    {
-        if (context.TargetSymbol is not INamedTypeSymbol classSymbol) return null;
+    /// <summary>Cheap syntactic filter: a partial class with a base list, and no attributes of its own to rule out.</summary>
+    private static bool IsDerivedEntityCandidate(SyntaxNode node, CancellationToken ct) =>
+        node is ClassDeclarationSyntax { BaseList.Types.Count: > 0 } declaration &&
+        declaration.Modifiers.Any(SyntaxKind.PartialKeyword);
 
-        var attribute = classSymbol.GetAnyMajalAttribute(EntityAttributeName);
-
-        var idType = DefaultIdType;
-        if (attribute?.AttributeClass is { TypeArguments.Length: > 0 })
-            idType = attribute.AttributeClass.TypeArguments[0].ToDisplayString();
-
-        var hasConstructor = classSymbol.Constructors.Any(c => !c.IsImplicitlyDeclared);
-
-        var existingMemberNames = new HashSet<string>(
-            classSymbol.GetMembers().Select(m => m.Name),
-            StringComparer.Ordinal
-        );
-
-        return new EntityData(
-            classSymbol.GetTypeNameWithGenerics(),
-            classSymbol.Name,
-            classSymbol.GetNamespace(),
-            classSymbol.GetPropertyNames(),
-            idType,
-            hasConstructor,
-            classSymbol.IsSealed,
-            GetExplicitGenerateForeignKeys(attribute),
-            CollectForeignKeys(classSymbol, existingMemberNames)
-        );
-    }
-
-    private static bool IsDerivedEntityCandidate(SyntaxNode node, CancellationToken ct)
-    {
-        return node is ClassDeclarationSyntax declaration &&
-               declaration.Modifiers.Any(SyntaxKind.PartialKeyword);
-    }
-
-    private static DerivedEntityData? TransformDerived(GeneratorSyntaxContext context, CancellationToken ct)
+    private static DerivedEntityFacts? ExtractDerived(GeneratorSyntaxContext context, CancellationToken ct)
     {
         var declaration = (ClassDeclarationSyntax)context.Node;
         if (context.SemanticModel.GetDeclaredSymbol(declaration, ct) is not { } symbol) return null;
@@ -281,44 +160,45 @@ public sealed class EntityGenerator : BaseGenerator<EntityGenerator.EntityData>
             return null;
 
         // Types with their own entity attribute are handled by the main pipeline.
-        if (symbol.HasAnyMajaAttribute(EntityAttributeName)) return null;
+        if ((DomainTraitReader.Read(symbol) & DomainTraits.Entity) != 0) return null;
 
-        var root = symbol.BaseType?.FindAttributedTypeInHierarchy(EntityAttributeName);
-        if (root is null) return null;
+        if (symbol.BaseType is not { } baseType ||
+            DomainTraitReader.FindInHierarchy(baseType, DomainTraits.Entity) is not { } root)
+            return null;
+
+        // MJ007 covers non-partial declarations; there is nothing to generate into.
+        if (PartialDeclarations.FindNonPartial(symbol, ct) is not null) return null;
 
         // Members declared by this type and by any ancestor must not be duplicated.
-        var existingMemberNames = new HashSet<string>(StringComparer.Ordinal);
+        var memberNames = new HashSet<string>(StringComparer.Ordinal);
         for (var current = symbol; current is not null; current = current.BaseType)
         {
-            foreach (var member in current.GetMembers()) existingMemberNames.Add(member.Name);
+            foreach (var member in current.GetMembers()) memberNames.Add(member.Name);
         }
 
-        var foreignKeys = CollectForeignKeys(symbol, existingMemberNames);
+        var foreignKeys = CollectForeignKeys(symbol, memberNames);
         if (foreignKeys.Length == 0) return null;
 
-        return new DerivedEntityData(
-            symbol.GetTypeNameWithGenerics(),
-            symbol.Name,
-            symbol.GetNamespace(),
-            symbol.GetPropertyNames(),
-            GetExplicitGenerateForeignKeys(root.GetAnyMajalAttribute(EntityAttributeName)),
-            foreignKeys
-        );
+        return new DerivedEntityFacts(
+            TypeShape.From(symbol),
+            ExplicitGenerateForeignKeys(DomainTraitReader.GetAttribute(root, DomainTraits.Entity)),
+            new EquatableList<ForeignKeyData>(foreignKeys));
     }
 
-    private static bool? GetExplicitGenerateForeignKeys(AttributeData? attribute)
+    private static bool? ExplicitGenerateForeignKeys(AttributeData? attribute)
     {
         if (attribute is null) return null;
 
-        var genFkArg = attribute.NamedArguments.FirstOrDefault(a =>
-            a.Key == nameof(EntityAttribute.GenerateForeignKeys));
-        if (genFkArg.Key is not null && genFkArg.Value.Value is bool b) return b;
+        foreach (var argument in attribute.NamedArguments)
+        {
+            if (argument is { Key: nameof(EntityAttribute.GenerateForeignKeys), Value.Value: bool value })
+                return value;
+        }
 
         return null;
     }
 
-    private static ForeignKeyData[] CollectForeignKeys(INamedTypeSymbol classSymbol,
-        HashSet<string> existingMemberNames)
+    private static ForeignKeyData[] CollectForeignKeys(INamedTypeSymbol classSymbol, HashSet<string> memberNames)
     {
         var foreignKeys = new List<ForeignKeyData>();
 
@@ -327,95 +207,42 @@ public sealed class EntityGenerator : BaseGenerator<EntityGenerator.EntityData>
             if (property.IsStatic || property.IsIndexer) continue;
             if (property.DeclaredAccessibility != Accessibility.Public) continue;
             if (property.GetMethod is null || property.SetMethod is null) continue;
-
-            // Check [NotMapped]
             if (property.GetAttributes().Any(a => a.AttributeClass?.Name is "NotMappedAttribute" or "NotMapped"))
                 continue;
 
-            // Check if collection
-            var (_, isCollection) = property.Type.GetCollectionInfo();
-            if (isCollection) continue;
+            if (property.Type.GetCollectionInfo().IsCollection) continue;
 
-            // Unwrap nullable
             var (unwrappedType, isNullable) = property.Type.UnwrapNullable();
-            if (unwrappedType is not INamedTypeSymbol targetNamedType) continue;
+            if (unwrappedType is not INamedTypeSymbol target) continue;
 
-            // Nearest type (the target itself or one of its ancestors) marked as entity.
-            // This makes derived types of an entity (or aggregate) valid navigation targets.
-            var targetRoot = targetNamedType.FindAttributedTypeInHierarchy(EntityAttributeName);
+            // The target itself or the ancestor marked as an entity, so derived types are valid navigation targets.
+            var targetRoot = DomainTraitReader.FindInHierarchy(target, DomainTraits.Entity);
+            var entityInterface = target.AllInterfaces.FirstOrDefault(i =>
+                i.MetadataName == "IEntity`1" && i.ContainingNamespace.Name == KnownAttributes.Namespace);
 
-            // Is target an entity or aggregate?
-            var isEntity = targetRoot is not null ||
-                           targetNamedType.AllInterfaces.Any(i =>
-                               i.MetadataName.StartsWith("IEntity`", StringComparison.Ordinal) ||
-                               i.MetadataName == "IEntity") ||
-                           targetNamedType.HasAnyMajaAttribute("AggregateAttribute");
-
+            var isEntity = targetRoot is not null || entityInterface is not null ||
+                           target.AllInterfaces.Any(i => i.MetadataName == "IEntity") ||
+                           (DomainTraitReader.Read(target) & DomainTraits.Aggregate) != 0;
             if (!isEntity) continue;
 
-            // Resolve target entity's Id type (from the root entity when the target is a derived type)
-            var idSource = targetRoot ?? targetNamedType;
-            var targetEntityAttr = idSource.GetAnyMajalAttribute(EntityAttributeName);
-            string targetIdType;
-            bool isValueType;
-            bool usesDefaultIdType = false;
-
-            if (targetEntityAttr?.AttributeClass is { TypeArguments.Length: > 0 })
-            {
-                var typeArg = targetEntityAttr.AttributeClass.TypeArguments[0];
-                targetIdType = typeArg.ToDisplayString();
-                isValueType = typeArg.IsValueType;
-            }
-            else
-            {
-                var entityInterface = targetNamedType.AllInterfaces.FirstOrDefault(i =>
-                    i.MetadataName.StartsWith("IEntity`", StringComparison.Ordinal));
-                if (entityInterface is { TypeArguments.Length: > 0 })
-                {
-                    var typeArg = entityInterface.TypeArguments[0];
-                    targetIdType = typeArg.ToDisplayString();
-                    isValueType = typeArg.IsValueType;
-                }
-                else
-                {
-                    var targetIdProp = idSource.GetMembers()
-                        .OfType<IPropertySymbol>()
-                        .FirstOrDefault(p => p.Name == "Id");
-
-                    if (targetIdProp is not null)
-                    {
-                        targetIdType = targetIdProp.Type.ToDisplayString();
-                        isValueType = targetIdProp.Type.IsValueType;
-                    }
-                    else
-                    {
-                        targetIdType = DefaultIdType;
-                        isValueType = true;
-                        usesDefaultIdType = true;
-                    }
-                }
-            }
-
             var fkName = $"{property.Name}Id";
+            if (memberNames.Contains(fkName) || foreignKeys.Any(fk => fk.Name == fkName)) continue;
 
-            // If entity already declares member with this name, don't generate duplicate
-            if (existingMemberNames.Contains(fkName)) continue;
+            var idSource = targetRoot ?? target;
+            ITypeSymbol? idType =
+                DomainTraitReader.TypeArgument(DomainTraitReader.GetAttribute(idSource, DomainTraits.Entity)) ??
+                (entityInterface is { TypeArguments.Length: > 0 } ? entityInterface.TypeArguments[0] : null) ??
+                idSource.GetMembers("Id").OfType<IPropertySymbol>().FirstOrDefault()?.Type;
 
-            // Avoid duplicate FK names if multiple properties collide
-            if (foreignKeys.Any(fk => fk.Name == fkName)) continue;
-
-            var fkType = isNullable && !targetIdType.EndsWith("?", StringComparison.Ordinal)
-                ? $"{targetIdType}?"
-                : targetIdType;
+            var typeName = idType?.ToFullyQualifiedName() ?? MajalOptions.DefaultIdType;
 
             foreignKeys.Add(new ForeignKeyData(
                 fkName,
-                fkType,
+                isNullable && !typeName.EndsWith("?", StringComparison.Ordinal) ? $"{typeName}?" : typeName,
                 property.Name,
                 isNullable,
-                isValueType,
-                usesDefaultIdType
-            ));
+                idType?.IsValueType ?? true,
+                UsesDefaultIdType: idType is null));
         }
 
         return [.. foreignKeys];

@@ -16,7 +16,7 @@ public class EntityGeneratorUnitTest
              using {EntitiesNamespace};
 
              [Entity<int>]
-             public partial class BasicEntity;
+             partial class BasicEntity;
              """;
 
         var compilation = CreateCompilation(source);
@@ -39,7 +39,7 @@ public class EntityGeneratorUnitTest
             $"global::{EntitiesNamespace}.IEntity<int>"
         ];
 
-        var classDefinition = $"public partial class BasicEntity : {string.Join(", ", markers)}";
+        var classDefinition = $"partial class BasicEntity : {string.Join(", ", markers)}";
 
         Assert.True(generated != null, $"Generation failed. Diagnostics: {string.Join("\n", diagnostics)}");
         Assert.Contains(classDefinition, generated);
@@ -55,7 +55,7 @@ public class EntityGeneratorUnitTest
              using {EntitiesNamespace};
 
              [Entity<string>]
-             public partial class StringIdEntity;
+             partial class StringIdEntity;
              """;
 
         var compilation = CreateCompilation(source);
@@ -74,7 +74,7 @@ public class EntityGeneratorUnitTest
             $"global::{EntitiesNamespace}.IEntity<string>",
         ];
 
-        var classDefinition = $"public partial class StringIdEntity : {string.Join(", ", markers)}";
+        var classDefinition = $"partial class StringIdEntity : {string.Join(", ", markers)}";
 
         Assert.NotNull(generated);
         Assert.Contains(classDefinition, generated);
@@ -91,7 +91,7 @@ public class EntityGeneratorUnitTest
               namespace MyApp.Domain
               {
                   [Entity<int>]
-                  public partial class DomainEntity;
+                  partial class DomainEntity;
               }
               """;
 
@@ -119,7 +119,7 @@ public class EntityGeneratorUnitTest
              using System;
 
              [Entity<Guid>]
-             public partial class GuidEntity;
+             partial class GuidEntity;
              """;
 
         var compilation = CreateCompilation(source);
@@ -134,8 +134,8 @@ public class EntityGeneratorUnitTest
             ?.ToString();
 
         Assert.NotNull(generated);
-        Assert.Contains($"global::{EntitiesNamespace}.IEntity<System.Guid>", generated);
-        Assert.Contains("public System.Guid Id { get; protected init; } = global::System.Guid.CreateVersion7();", generated);
+        Assert.Contains($"global::{EntitiesNamespace}.IEntity<global::System.Guid>", generated);
+        Assert.Contains("public global::System.Guid Id { get; protected init; } = global::System.Guid.CreateVersion7();", generated);
     }
 
     [Fact]
@@ -146,7 +146,7 @@ public class EntityGeneratorUnitTest
              using {EntitiesNamespace};
 
              [Entity<int>]
-             public partial class EqualsEntity;
+             partial class EqualsEntity;
              """;
 
         var compilation = CreateCompilation(source);
@@ -161,7 +161,7 @@ public class EntityGeneratorUnitTest
             ?.ToString();
 
         Assert.NotNull(generated);
-        Assert.Contains("public override global::System.Boolean Equals(global::System.Object? obj)", generated);
+        Assert.Contains("public override bool Equals(object? obj)", generated);
         Assert.Contains("if (obj is not EqualsEntity other) return false;", generated);
         Assert.Contains("if (ReferenceEquals(this, other)) return true;", generated);
         Assert.Contains("return Id.Equals(other.Id);", generated);
@@ -175,7 +175,7 @@ public class EntityGeneratorUnitTest
              using {EntitiesNamespace};
 
              [Entity<int>]
-             public partial class OperatorEntity;
+             partial class OperatorEntity;
              """;
 
         var compilation = CreateCompilation(source);
@@ -190,8 +190,8 @@ public class EntityGeneratorUnitTest
             ?.ToString();
 
         Assert.NotNull(generated);
-        Assert.Contains("public static global::System.Boolean operator ==(OperatorEntity? a, OperatorEntity? b)", generated);
-        Assert.Contains("public static global::System.Boolean operator !=(OperatorEntity? a, OperatorEntity? b)", generated);
+        Assert.Contains("public static bool operator ==(OperatorEntity? a, OperatorEntity? b)", generated);
+        Assert.Contains("public static bool operator !=(OperatorEntity? a, OperatorEntity? b)", generated);
     }
 
     [Fact]
@@ -202,7 +202,7 @@ public class EntityGeneratorUnitTest
              using {EntitiesNamespace};
 
              [Entity<int>]
-             public partial class HashEntity;
+             partial class HashEntity;
              """;
 
         var compilation = CreateCompilation(source);
@@ -217,7 +217,7 @@ public class EntityGeneratorUnitTest
             ?.ToString();
 
         Assert.NotNull(generated);
-        Assert.Contains("public override global::System.Int32 GetHashCode()", generated);
+        Assert.Contains("public override int GetHashCode()", generated);
     }
 
     [Fact]
@@ -228,7 +228,7 @@ public class EntityGeneratorUnitTest
              using {EntitiesNamespace};
 
              [Entity<int>]
-             public partial class CompareEntity;
+             partial class CompareEntity;
              """;
 
         var compilation = CreateCompilation(source);
@@ -243,8 +243,8 @@ public class EntityGeneratorUnitTest
             ?.ToString();
 
         Assert.NotNull(generated);
-        Assert.Contains("public global::System.Int32 CompareTo(CompareEntity? other)", generated);
-        Assert.Contains("public global::System.Int32 CompareTo(global::System.Object? other)", generated);
+        Assert.Contains("public int CompareTo(CompareEntity? other)", generated);
+        Assert.Contains("public int CompareTo(object? other)", generated);
     }
 
     [Fact]
@@ -255,7 +255,7 @@ public class EntityGeneratorUnitTest
              using {EntitiesNamespace};
 
              [Entity<int>]
-             public partial class NoCtorEntity;
+             partial class NoCtorEntity;
              """;
 
         var compilation = CreateCompilation(source);
@@ -281,7 +281,7 @@ public class EntityGeneratorUnitTest
               using {{EntitiesNamespace}};
 
               [Entity<int>]
-              public partial class CtorEntity
+              partial class CtorEntity
               {
                   public CtorEntity(string name) { }
               }
@@ -310,7 +310,7 @@ public class EntityGeneratorUnitTest
              using {EntitiesNamespace};
 
              [Entity<int>]
-             public partial class HeaderEntity;
+             partial class HeaderEntity;
              """;
 
         var compilation = CreateCompilation(source);
@@ -336,7 +336,7 @@ public class EntityGeneratorUnitTest
              using {EntitiesNamespace};
 
              [Entity<int>]
-             public partial class NullableEntity;
+             partial class NullableEntity;
              """;
 
         var compilation = CreateCompilation(source);
@@ -362,7 +362,7 @@ public class EntityGeneratorUnitTest
               using {{EntitiesNamespace}};
 
               [Entity<int>]
-              public partial class ExistingIdEntity
+              partial class ExistingIdEntity
               {
                   public int Id { get; set; }
               }
@@ -395,7 +395,7 @@ public class EntityGeneratorUnitTest
              [assembly: EntityOptions(DefaultIdType = typeof(Guid))]
 
              [Entity]
-             public partial class OptionsEntity;
+             partial class OptionsEntity;
              """;
 
         var compilation = CreateCompilation(source);
@@ -410,8 +410,8 @@ public class EntityGeneratorUnitTest
             ?.ToString();
 
         Assert.NotNull(generated);
-        Assert.Contains($"global::{EntitiesNamespace}.IEntity<System.Guid>", generated);
-        Assert.Contains("public System.Guid Id { get; protected init; } = global::System.Guid.CreateVersion7();", generated);
+        Assert.Contains($"global::{EntitiesNamespace}.IEntity<global::System.Guid>", generated);
+        Assert.Contains("public global::System.Guid Id { get; protected init; } = global::System.Guid.CreateVersion7();", generated);
     }
 
     [Fact]
@@ -425,7 +425,7 @@ public class EntityGeneratorUnitTest
              [assembly: EntityOptions(DefaultIdType = typeof(Guid))]
 
              [Entity<string>]
-             public partial class OverrideEntity;
+             partial class OverrideEntity;
              """;
 
         var compilation = CreateCompilation(source);
@@ -453,7 +453,7 @@ public class EntityGeneratorUnitTest
               using {{EntitiesNamespace}};
 
               [Entity<int>]
-              public partial class GenericEntity<T>;
+              partial class GenericEntity<T>;
               """;
 
         var compilation = CreateCompilation(source);
@@ -464,11 +464,11 @@ public class EntityGeneratorUnitTest
 
         var runResult = result.GetRunResult();
         var generated = runResult.GeneratedTrees
-            .FirstOrDefault(t => t.FilePath.Contains("GenericEntity.Entity.g.cs", StringComparison.OrdinalIgnoreCase))
+            .FirstOrDefault(t => t.FilePath.Contains("GenericEntity_1.Entity.g.cs", StringComparison.OrdinalIgnoreCase))
             ?.ToString();
 
         Assert.NotNull(generated);
-        Assert.Contains("public partial class GenericEntity<T>", generated);
+        Assert.Contains("partial class GenericEntity<T>", generated);
         Assert.Contains("protected", generated);
         Assert.Contains("if (obj is not GenericEntity<T> other) return false;", generated);
     }
@@ -482,10 +482,10 @@ public class EntityGeneratorUnitTest
               using System;
 
               [Entity<Guid>]
-              public partial class Author;
+              partial class Author;
 
               [Entity<int>]
-              public partial class Book
+              partial class Book
               {
                   public Author Author { get; set; }
               }
@@ -503,7 +503,7 @@ public class EntityGeneratorUnitTest
             ?.ToString();
 
         Assert.NotNull(generated);
-        Assert.Contains("public System.Guid AuthorId { get; set; }", generated);
+        Assert.Contains("public global::System.Guid AuthorId { get; set; }", generated);
     }
 
     [Fact]
@@ -515,10 +515,10 @@ public class EntityGeneratorUnitTest
               using System;
 
               [Entity<Guid>]
-              public partial class Author;
+              partial class Author;
 
               [Entity<int>]
-              public partial class Book
+              partial class Book
               {
                   public Author? Author { get; set; }
               }
@@ -536,7 +536,7 @@ public class EntityGeneratorUnitTest
             ?.ToString();
 
         Assert.NotNull(generated);
-        Assert.Contains("public System.Guid? AuthorId { get; set; }", generated);
+        Assert.Contains("public global::System.Guid? AuthorId { get; set; }", generated);
     }
 
     [Fact]
@@ -547,10 +547,10 @@ public class EntityGeneratorUnitTest
               using {{EntitiesNamespace}};
 
               [Entity]
-              public partial class Category;
+              partial class Category;
 
               [Entity]
-              public partial class Product
+              partial class Product
               {
                   public Category Category { get; set; }
               }
@@ -568,7 +568,7 @@ public class EntityGeneratorUnitTest
             ?.ToString();
 
         Assert.NotNull(generated);
-        Assert.Contains("public System.Guid CategoryId { get; set; }", generated);
+        Assert.Contains("public global::System.Guid CategoryId { get; set; }", generated);
     }
 
     [Fact]
@@ -582,10 +582,10 @@ public class EntityGeneratorUnitTest
               [assembly: EntityOptions(DefaultIdType = typeof(Guid))]
 
               [Entity]
-              public partial class Category;
+              partial class Category;
 
               [Entity]
-              public partial class Product
+              partial class Product
               {
                   public Category Category { get; set; }
               }
@@ -603,7 +603,7 @@ public class EntityGeneratorUnitTest
             ?.ToString();
 
         Assert.NotNull(generated);
-        Assert.Contains("public System.Guid CategoryId { get; set; }", generated);
+        Assert.Contains("public global::System.Guid CategoryId { get; set; }", generated);
     }
 
     [Fact]
@@ -614,10 +614,10 @@ public class EntityGeneratorUnitTest
               using {{EntitiesNamespace}};
 
               [Entity]
-              public partial class Author;
+              partial class Author;
 
               [Entity]
-              public partial class Book
+              partial class Book
               {
                   public int AuthorId { get; set; }
                   public Author Author { get; set; }
@@ -637,7 +637,7 @@ public class EntityGeneratorUnitTest
 
         Assert.NotNull(generated);
         // It should NOT contain a duplicate AuthorId definition
-        Assert.DoesNotContain("public System.Guid AuthorId { get; set; }", generated);
+        Assert.DoesNotContain("public global::System.Guid AuthorId { get; set; }", generated);
     }
 
     [Fact]
@@ -649,10 +649,10 @@ public class EntityGeneratorUnitTest
               using System.Collections.Generic;
 
               [Entity]
-              public partial class OrderLine;
+              partial class OrderLine;
 
               [Entity]
-              public partial class Order
+              partial class Order
               {
                   public List<OrderLine> Lines { get; set; }
               }
@@ -681,10 +681,10 @@ public class EntityGeneratorUnitTest
               using {{EntitiesNamespace}};
 
               [Entity]
-              public partial class Author;
+              partial class Author;
 
               [Entity(GenerateForeignKeys = false)]
-              public partial class Book
+              partial class Book
               {
                   public Author Author { get; set; }
               }
@@ -715,10 +715,10 @@ public class EntityGeneratorUnitTest
               [assembly: EntityOptions(GenerateForeignKeys = false)]
 
               [Entity]
-              public partial class Author;
+              partial class Author;
 
               [Entity]
-              public partial class Book
+              partial class Book
               {
                   public Author Author { get; set; }
               }
@@ -749,10 +749,10 @@ public class EntityGeneratorUnitTest
               [assembly: EntityOptions(GenerateForeignKeys = false)]
 
               [Entity]
-              public partial class Author;
+              partial class Author;
 
               [Entity(GenerateForeignKeys = true)]
-              public partial class Book
+              partial class Book
               {
                   public Author Author { get; set; }
               }
@@ -770,7 +770,7 @@ public class EntityGeneratorUnitTest
             ?.ToString();
 
         Assert.NotNull(generated);
-        Assert.Contains("public System.Guid AuthorId { get; set; }", generated);
+        Assert.Contains("public global::System.Guid AuthorId { get; set; }", generated);
     }
 
     [Fact]
@@ -787,7 +787,7 @@ public class EntityGeneratorUnitTest
               }
 
               [Entity]
-              public partial class Book
+              partial class Book
               {
                   public string Title { get; set; }
                   public DateTime PublishedAt { get; set; }
@@ -821,12 +821,12 @@ public class EntityGeneratorUnitTest
               using System;
 
               [Entity<Guid>]
-              public partial class Product;
+              partial class Product;
 
-              public partial class Book : Product;
+              partial class Book : Product;
 
               [Entity]
-              public partial class OrderLine
+              partial class OrderLine
               {
                   public Book Book { get; set; }
                   public Book? OptionalBook { get; set; }
@@ -836,8 +836,8 @@ public class EntityGeneratorUnitTest
         var generated = GetGenerated(source, "OrderLine.Entity.g.cs");
 
         Assert.NotNull(generated);
-        Assert.Contains("public System.Guid BookId { get; set; }", generated);
-        Assert.Contains("public System.Guid? OptionalBookId { get; set; }", generated);
+        Assert.Contains("public global::System.Guid BookId { get; set; }", generated);
+        Assert.Contains("public global::System.Guid? OptionalBookId { get; set; }", generated);
     }
 
     [Fact]
@@ -851,12 +851,12 @@ public class EntityGeneratorUnitTest
               [assembly: EntityOptions(DefaultIdType = typeof(long))]
 
               [Entity]
-              public partial class Product;
+              partial class Product;
 
-              public partial class Book : Product;
+              partial class Book : Product;
 
               [Entity]
-              public partial class OrderLine
+              partial class OrderLine
               {
                   public Book Book { get; set; }
               }
@@ -877,12 +877,12 @@ public class EntityGeneratorUnitTest
               using System;
 
               [Entity<Guid>]
-              public partial class Author;
+              partial class Author;
 
               [Entity<int>]
-              public partial class Product;
+              partial class Product;
 
-              public partial class Book : Product
+              partial class Book : Product
               {
                   public Author Author { get; set; }
               }
@@ -891,8 +891,8 @@ public class EntityGeneratorUnitTest
         var generated = GetGenerated(source, "Book.Entity.g.cs");
 
         Assert.NotNull(generated);
-        Assert.Contains("public partial class Book", generated);
-        Assert.Contains("public System.Guid AuthorId { get; set; }", generated);
+        Assert.Contains("partial class Book", generated);
+        Assert.Contains("public global::System.Guid AuthorId { get; set; }", generated);
         Assert.DoesNotContain("IEntity", generated);
         Assert.DoesNotContain("Equals", generated);
     }
@@ -905,15 +905,15 @@ public class EntityGeneratorUnitTest
               using {{EntitiesNamespace}};
 
               [Entity<int>]
-              public partial class Author;
+              partial class Author;
 
               [Entity<int>]
-              public partial class Product
+              partial class Product
               {
                   public int AuthorId { get; set; }
               }
 
-              public partial class Book : Product
+              partial class Book : Product
               {
                   public Author Author { get; set; }
               }
@@ -932,12 +932,12 @@ public class EntityGeneratorUnitTest
               using {{EntitiesNamespace}};
 
               [Entity<int>]
-              public partial class Author;
+              partial class Author;
 
               [Entity<int>(GenerateForeignKeys = false)]
-              public partial class Product;
+              partial class Product;
 
-              public partial class Book : Product
+              partial class Book : Product
               {
                   public Author Author { get; set; }
               }
@@ -954,10 +954,10 @@ public class EntityGeneratorUnitTest
               using {{EntitiesNamespace}};
 
               [Entity<int>]
-              public partial class Author;
+              partial class Author;
 
               [Entity<int>]
-              public partial class Product;
+              partial class Product;
 
               public class Book : Product
               {
@@ -987,14 +987,14 @@ public class EntityGeneratorUnitTest
              using {EntitiesNamespace};
 
              [Entity]
-             public partial class DefaultIdEntity;
+             partial class DefaultIdEntity;
              """;
 
         var driver = CSharpGeneratorDriver.Create(new EntityGenerator());
         var generated = driver.RunGenerators(CreateCompilation(source), TestContext.Current.CancellationToken)
             .GetRunResult().GeneratedTrees.Single().ToString();
 
-        Assert.Contains("public System.Guid Id { get; protected init; } = global::System.Guid.CreateVersion7();", generated);
+        Assert.Contains("public global::System.Guid Id { get; protected init; } = global::System.Guid.CreateVersion7();", generated);
         Assert.Contains("if (other.GetType() != GetType()) return false;", generated);
     }
 
@@ -1027,7 +1027,7 @@ public class EntityGeneratorUnitTest
              using {{EntitiesNamespace}};
 
              [Entity]
-             public partial class Ticket
+             partial class Ticket
              {
                  [ScopeKey]
                  public Guid? BranchId { get; private init; }

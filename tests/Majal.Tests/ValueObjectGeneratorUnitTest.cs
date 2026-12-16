@@ -17,7 +17,7 @@ public class ValueObjectGeneratorUnitTest
               using {{ValueObjectsNamespace}};
 
               [ValueObject]
-              public partial struct Email
+              partial struct Email
               {
                   public string Address { get; }
               }
@@ -284,7 +284,7 @@ public class ValueObjectGeneratorUnitTest
             $"global::{ValueObjectsNamespace}.IValueObject<int>",
         ];
 
-        var classDefinition = $"public partial struct ProductId : {string.Join(", ", markers)}";
+        var classDefinition = $"partial struct ProductId : {string.Join(", ", markers)}";
 
         Assert.NotNull(generated);
         Assert.Contains(classDefinition, generated);
@@ -550,7 +550,7 @@ public class ValueObjectGeneratorUnitTest
               using {{ValueObjectsNamespace}};
 
               [ValueObject]
-              public partial class UserProfile
+              partial class UserProfile
               {
                   public string Name { get; }
               }
@@ -568,7 +568,7 @@ public class ValueObjectGeneratorUnitTest
             .ToString();
 
         Assert.NotNull(generated);
-        Assert.Contains("public partial class UserProfile", generated);
+        Assert.Contains("partial class UserProfile", generated);
         Assert.Contains("if (ReferenceEquals(left, right)) return true;", generated);
     }
 
@@ -602,11 +602,11 @@ public class ValueObjectGeneratorUnitTest
             .ToString();
 
         Assert.NotNull(generated);
-        Assert.Contains("public required OrderStatus Value { get; init; }", generated);
-        Assert.Contains("public static readonly Status Pending = new() { Value = OrderStatus.Pending };", generated);
-        Assert.Contains("public static readonly Status Shipped = new() { Value = OrderStatus.Shipped };", generated);
-        Assert.Contains("public static readonly Status Delivered = new() { Value = OrderStatus.Delivered };", generated);
-        Assert.Contains("global::System.Enum.TryParse<OrderStatus>(s, true, out var value) && global::System.Enum.IsDefined(typeof(OrderStatus), value)", generated);
+        Assert.Contains("public required global::OrderStatus Value { get; init; }", generated);
+        Assert.Contains("public static readonly Status Pending = new() { Value = global::OrderStatus.Pending };", generated);
+        Assert.Contains("public static readonly Status Shipped = new() { Value = global::OrderStatus.Shipped };", generated);
+        Assert.Contains("public static readonly Status Delivered = new() { Value = global::OrderStatus.Delivered };", generated);
+        Assert.Contains("global::System.Enum.TryParse<global::OrderStatus>(s, true, out var value) && global::System.Enum.IsDefined(typeof(global::OrderStatus), value)", generated);
     }
 
     [Fact]
@@ -642,9 +642,9 @@ public class ValueObjectGeneratorUnitTest
             .ToString();
 
         Assert.NotNull(generated);
-        Assert.Contains("public static readonly UserPermissions Read = new() { Value = Permissions.Read };", generated);
-        Assert.Contains("public static readonly UserPermissions Write = new() { Value = Permissions.Write };", generated);
-        Assert.Contains("global::System.Enum.TryParse<Permissions>(s, true, out var value)", generated);
+        Assert.Contains("public static readonly UserPermissions Read = new() { Value = global::Permissions.Read };", generated);
+        Assert.Contains("public static readonly UserPermissions Write = new() { Value = global::Permissions.Write };", generated);
+        Assert.Contains("global::System.Enum.TryParse<global::Permissions>(s, true, out var value)", generated);
         Assert.DoesNotContain("global::System.Enum.IsDefined(typeof(Permissions), value)", generated);
     }
 

@@ -3,7 +3,7 @@ using static Majal.EntityFrameworkCore.Common.EfCoreConstants;
 
 namespace Majal.Generators.ValueObjects;
 
-public class ValueObjectEfCoreConfigurationTemplate(ValueObjectEfCoreData[] valueObjects) : BaseTemplate
+public sealed class ValueObjectEfCoreConfigurationTemplate(ValueObjectEfCoreData[] valueObjects) : BaseTemplate
 {
     public override string TransformText()
     {
@@ -25,8 +25,7 @@ public class ValueObjectEfCoreConfigurationTemplate(ValueObjectEfCoreData[] valu
 
         foreach (var valueObject in valueObjects)
         {
-            var @namespace = valueObject.Namespace.Replace("namespace ", "").Replace(";", "");
-            var fullTypeName = $"{@namespace}.{valueObject.TypeName}";
+            var fullTypeName = valueObject.Shape.FullyQualifiedName;
             WriteLine($"config.Properties<{fullTypeName}>()");
             PushIndent();
             if (valueObject is { MaxLength: { } maxLength, GenericType: "string" })

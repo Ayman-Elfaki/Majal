@@ -1,198 +1,103 @@
-using System.Runtime.CompilerServices;
-using System.Text;
 using Majal.Common.Abstractions;
+using Majal.Common.Diagnostics;
 using Microsoft.CodeAnalysis;
-using Microsoft.CodeAnalysis.CSharp.Syntax;
-using Microsoft.CodeAnalysis.Text;
 
 namespace Majal.Generators.ValueObjects;
 
+/// <summary>Implements structural equality, comparison, parsing and conversions on <c>[ValueObject]</c> types.</summary>
 [Generator]
-public sealed class ValueObjectGenerator : BaseGenerator<ValueObjectGenerator.ValueObjectData>
+public sealed class ValueObjectGenerator : IIncrementalGenerator
 {
-    public record PropertyData(
-        Accessibility Accessibility,
-        bool IsGetterOnly,
-        bool IsComputed,
-        bool IsRequired,
-        string Name,
-        string Type
-    );
+    public readonly record struct PropertyData(string Name, string Type);
 
-    public record MethodData(
-        Accessibility Accessibility,
-        bool IsStatic,
-        string ReturnType,
-        string Name,
-        EquatableList<ValueTuple<string, string>> Parameters
-    );
+    public readonly record struct ValueData(
+        string GenericType,
+        bool IsEnum = false,
+        bool IsFlagsEnum = false,
+        EquatableList<string>? EnumMembers = null);
 
-    public readonly record struct ValueObjectData
+    /// <param name="Value">The wrapped value for <c>[ValueObject&lt;T&gt;]</c>; null for multi-property value objects.</param>
+    /// <param name="DeclaresCreate">The user wrote <c>static T Create(TValue)</c>, so none is generated.</param>
+    public readonly record struct ValueObjectData(
+        TypeShape Shape,
+        ValueData? Value,
+        int? MaxLength,
+        EquatableList<PropertyData> Properties,
+        bool DeclaresCreate,
+        bool DeclaresEqualityComponents,
+        bool DeclaresToString,
+        bool DeclaresTryParse)
     {
-        public record ValueData(
-            string GenericType,
-            bool IsEnum = false,
-            bool IsFlagsEnum = false,
-            EquatableList<string>? EnumMembers = null);
-
-        public string TypeName { get; }
-        public string RawTypeName { get; }
-        public string Namespace { get; }
-        public ValueData? Value { get; }
-        public bool HasConstructor { get; }
-        public int? MaxLength { get; }
-
-        public EquatableList<MethodData> Methods { get; }
-        public EquatableList<PropertyData> Properties { get; }
-        public bool IsStruct { get; }
-
-        public ValueObjectData(string typeName, string rawTypeName, string @namespace, bool hasConstructor,
-            string? value, int? maxLength,
-            PropertyData[] properties, MethodData[] methods, bool isStruct,
-            bool isEnum = false, bool isFlagsEnum = false, string[]? enumMembers = null)
-        {
-            TypeName = typeName;
-            RawTypeName = rawTypeName;
-            Namespace = @namespace;
-            HasConstructor = hasConstructor;
-            MaxLength = maxLength;
-            IsStruct = isStruct;
-            Methods = new EquatableList<MethodData>(methods);
-            Properties = new EquatableList<PropertyData>(properties);
-            Value = !string.IsNullOrEmpty(value) && value is not null
-                ? new ValueData(value, isEnum, isFlagsEnum, enumMembers is not null ? new EquatableList<string>(enumMembers) : null)
-                : null;
-        }
+        public string TypeName => Shape.NameWithTypeParameters;
+        public bool IsStruct => Shape.IsValueType;
     }
 
-    public const string AttributeNamespace = "Majal";
+    public const string AttributeNamespace = KnownAttributes.Namespace;
     public const string ValueObjectAttributeName = nameof(ValueObjectAttribute);
 
-    private const string FilenameSuffix = ".ValueObject.g.cs";
-
-    protected override string AttributeFullName =>
-        $"{AttributeNamespace}.{ValueObjectAttributeName}";
-
-    protected override string GenericAttributeFullName =>
-        $"{AttributeNamespace}.{ValueObjectAttributeName}`1";
-
-    public override void Initialize(IncrementalGeneratorInitializationContext context)
+    public static readonly Feature<ValueObjectData, bool, ValueObjectData> Feature = new()
     {
-        var genericProvider = context.SyntaxProvider
-            .ForAttributeWithMetadataName(GenericAttributeFullName, Filter, Transform)
-            .WithTrackingName(TrackingNames.InitialExtraction)
-            .Where(static m => m is not null)
-            .Select(static (m, _) => m!.Value)
-            .WithTrackingName(TrackingNames.Transform)
-            .Collect();
+        Attributes = [KnownAttributes.ValueObject, KnownAttributes.ValueObjectOfT],
+        Suffix = "ValueObject",
+        Predicate = FeaturePipeline.IsClassOrStruct,
+        Extract = Extract,
+        Options = static _ => true,
+        Resolve = static (data, _) => data,
+        Shape = static data => data.Shape,
+        Render = static data => new ValueObjectTemplate { Data = data }.TransformText()
+    };
 
-        var nonGenericProvider = context.SyntaxProvider
-            .ForAttributeWithMetadataName(AttributeFullName, Filter, Transform)
-            .WithTrackingName(TrackingNames.InitialExtraction)
-            .Where(static m => m is not null)
-            .Select(static (m, _) => m!.Value)
-            .WithTrackingName(TrackingNames.Transform)
-            .Collect();
+    public void Initialize(IncrementalGeneratorInitializationContext context) => context.Register(Feature);
 
-        var provider = genericProvider.Combine(nonGenericProvider);
-
-        context.RegisterImplementationSourceOutput(provider, (ctx, source) =>
-        {
-            var (generics, nonGenerics) = source;
-
-            ValueObjectData[] entities = [.. generics, .. nonGenerics];
-
-            foreach (var data in entities)
-            {
-                var template = new ValueObjectTemplate { Data = data };
-                var code = template.TransformText();
-                ctx.AddSource($"{data.RawTypeName}{FilenameSuffix}", SourceText.From(code, Encoding.UTF8));
-            }
-        });
-    }
-
-    protected override ValueObjectData? Transform(GeneratorAttributeSyntaxContext context, CancellationToken ct)
+    private static Extracted<ValueObjectData> Extract(GeneratorAttributeSyntaxContext context, CancellationToken ct)
     {
-        if (context.TargetSymbol is not INamedTypeSymbol symbol) return null;
+        var (symbol, problem) = Targets.Check(context, "ValueObject", allowRecords: false, ct);
+        if (problem is { } p) return Extracted<ValueObjectData>.Report(p);
+        if (symbol is null) return Extracted<ValueObjectData>.Skip;
 
-        var attribute = symbol.GetAnyMajalAttribute(ValueObjectAttributeName);
-
-        string? valueType = null;
-        var isEnum = false;
-        var isFlagsEnum = false;
-        string[] enumMembers = [];
-
-        if (attribute?.AttributeClass is { TypeArguments.Length: > 0 })
+        ValueData? value = null;
+        if (DomainTraitReader.TypeArgument(context.Attributes.FirstOrDefault()) is { } valueType)
         {
-            var typeArg = attribute.AttributeClass.TypeArguments[0];
-            valueType = typeArg.ToDisplayString();
-            isEnum = typeArg.TypeKind == TypeKind.Enum;
-            if (isEnum)
+            for (var current = symbol; current is not null; current = current.ContainingType)
             {
-                isFlagsEnum = typeArg.GetAttributes()
-                    .Any(a => a.AttributeClass?.Name is "FlagsAttribute" or "Flags");
-
-                var existingMemberNames = new HashSet<string>(symbol.GetMembers().Select(m => m.Name));
-                enumMembers = typeArg.GetMembers()
-                    .OfType<IFieldSymbol>()
-                    .Where(f => f.IsConst && f.HasConstantValue && !existingMemberNames.Contains(f.Name))
-                    .Select(f => f.Name)
-                    .ToArray();
+                if (current.IsGenericType)
+                {
+                    return Extracted<ValueObjectData>.Report(
+                        DiagnosticInfo.Create(MajalDiagnostics.GenericSingleValueObject, symbol, symbol.Name));
+                }
             }
+
+            var isEnum = valueType.TypeKind == TypeKind.Enum;
+            var memberNames = new HashSet<string>(symbol.GetMembers().Select(m => m.Name), StringComparer.Ordinal);
+            value = new ValueData(
+                valueType.ToFullyQualifiedName(),
+                isEnum,
+                isEnum && valueType.GetAttributes().Any(a => a.AttributeClass?.Name is "FlagsAttribute"),
+                isEnum
+                    ? new EquatableList<string>(valueType.GetMembers().OfType<IFieldSymbol>()
+                        .Where(f => f is { IsConst: true, HasConstantValue: true } && !memberNames.Contains(f.Name))
+                        .Select(f => f.Name))
+                    : null);
         }
 
-        var properties = symbol.GetMembers()
-            .OfType<IPropertySymbol>()
+        var properties = symbol.GetMembers().OfType<IPropertySymbol>()
             .Where(p => p.GetMethod?.DeclaredAccessibility is Accessibility.Public)
-            .Select(p => new PropertyData(
-                    p.DeclaredAccessibility,
-                    p.IsReadOnly,
-                    p.IsComputed,
-                    p.IsRequired,
-                    p.Name,
-                    p.Type.ToDisplayString()
-                )
-            );
+            .Select(p => new PropertyData(p.Name, p.Type.ToFullyQualifiedName()));
 
-        var constants = symbol.GetMembers()
-            .OfType<IFieldSymbol>()
-            .Where(p => p is { IsConst: true, Type.SpecialType: SpecialType.System_Int32 });
+        var maxLength = symbol.GetMembers("MaxLength").OfType<IFieldSymbol>()
+            .FirstOrDefault(f => f is { IsConst: true, Type.SpecialType: SpecialType.System_Int32 })?.ConstantValue as int?;
 
-        var methods = symbol.GetMembers()
-            .OfType<IMethodSymbol>()
-            .Select(m => new MethodData(
-                m.DeclaredAccessibility,
-                m.IsStatic,
-                m.ReturnType.Name,
-                m.Name,
-                new EquatableList<(string, string)>(m.Parameters.Select(p => (Type: p.Type.ToDisplayString(), p.Name)))
-            ));
-
-        var maxLength = constants
-            .Select(p => new { p.Name, Value = p.ConstantValue is { } v ? int.Parse(v.ToString()) : (int?)null })
-            .FirstOrDefault(f => f is { Name: "MaxLength" });
-
-        var hasConstructor = symbol.Constructors.Any(c => !c.IsImplicitlyDeclared);
+        var methods = symbol.GetMembers().OfType<IMethodSymbol>().ToList();
 
         return new ValueObjectData(
-            typeName: symbol.GetTypeNameWithGenerics(),
-            rawTypeName: symbol.Name,
-            @namespace: symbol.GetNamespace(),
-            hasConstructor: hasConstructor,
-            properties: [..properties],
-            methods: [..methods],
-            value: valueType,
-            maxLength: maxLength?.Value,
-            isStruct: symbol.IsValueType,
-            isEnum: isEnum,
-            isFlagsEnum: isFlagsEnum,
-            enumMembers: enumMembers
-        );
-    }
-
-
-    protected override bool Filter(SyntaxNode node, CancellationToken token)
-    {
-        return node is StructDeclarationSyntax or ClassDeclarationSyntax;
+            TypeShape.From(symbol),
+            value,
+            maxLength,
+            new EquatableList<PropertyData>(properties),
+            DeclaresCreate: methods.Any(m => m is { Name: ValueObjectTemplate.FactoryMethodName, IsStatic: true, Parameters.Length: 1 } &&
+                                             SymbolEqualityComparer.Default.Equals(m.ReturnType, symbol)),
+            DeclaresEqualityComponents: methods.Any(m => m is { Name: ValueObjectTemplate.EqualityMethodName, IsStatic: false, Parameters.Length: 0 }),
+            DeclaresToString: methods.Any(m => m is { Name: nameof(ToString), IsStatic: false, Parameters.Length: 0 }),
+            DeclaresTryParse: methods.Any(m => m is { Name: "TryParse", IsStatic: true, Parameters.Length: 3 }));
     }
 }

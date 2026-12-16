@@ -1,65 +1,31 @@
-using System.Runtime.CompilerServices;
-using System.Text;
 using Majal.Common.Abstractions;
 using Microsoft.CodeAnalysis;
-using Microsoft.CodeAnalysis.CSharp.Syntax;
-using Microsoft.CodeAnalysis.Text;
 
 namespace Majal.Generators.Sortables;
 
+/// <summary>Emits the EF Core sort-order helpers once a project has at least one <c>[Sortable]</c> entity.</summary>
 [Generator]
 public sealed class SortableEfCoreGenerator : IIncrementalGenerator
 {
-    public const string AttributeNamespace = "Majal";
+    public const string AttributeNamespace = KnownAttributes.Namespace;
     public const string SortableAttributeName = "SortableAttribute";
-    public const string AttributeFullName = $"{AttributeNamespace}.{SortableAttributeName}";
-
-    private const string OptionsAttributeName = nameof(SortableOptionsAttribute);
+    public const string AttributeFullName = KnownAttributes.Sortable;
 
     public void Initialize(IncrementalGeneratorInitializationContext context)
     {
-        var optionsProvider = context.CompilationProvider
-            .Select(static (compilation, _) =>
-            {
-                var batchThreshold = compilation.GetAssemblyDefaultValue<int?>(
-                    OptionsAttributeName, nameof(SortableOptionsAttribute.BatchThreshold)) ?? 1000;
-                var batchSize = compilation.GetAssemblyDefaultValue<int?>(
-                    OptionsAttributeName, nameof(SortableOptionsAttribute.BatchSize)) ?? 1000;
-
-                return new SortableBatchOptions(batchThreshold, batchSize);
-            });
-
-        var provider = context.SyntaxProvider
-            .ForAttributeWithMetadataName(AttributeFullName, Filter, Transform)
-            .WithTrackingName(TrackingNames.InitialExtraction)
-            .Where(static m => m is not null)
-            .Select(static (m, _) => m!.Value)
-            .WithTrackingName(TrackingNames.Transform)
+        var anySortable = context.SyntaxProvider
+            .ForAttributeWithMetadataName(KnownAttributes.Sortable, FeaturePipeline.IsClass, static (_, _) => true)
             .Collect()
-            .Combine(optionsProvider);
+            .Select(static (all, _) => !all.IsDefaultOrEmpty);
 
-        context.RegisterImplementationSourceOutput(provider, (ctx, source) =>
+        var options = MajalOptions.Provider(context).Select(static (o, _) => o.Sortable);
+
+        context.RegisterSourceOutput(anySortable.Combine(options), static (spc, source) =>
         {
-            var (entitiesData, options) = source;
-            SortableEfCoreData[] entities = [..entitiesData];
-            if (entities.Length == 0) return;
+            var (any, sortable) = source;
+            if (!any) return;
 
-            var code = new SortableEfCoreTemplate(options).TransformText();
-            ctx.AddSource("SortableExtensions.g.cs", SourceText.From(code, Encoding.UTF8));
+            FeaturePipeline.AddSource(spc, "SortableExtensions", new SortableEfCoreTemplate(sortable).TransformText());
         });
-    }
-
-    private static bool Filter(SyntaxNode node, CancellationToken token) =>
-        node is ClassDeclarationSyntax;
-
-    private static SortableEfCoreData? Transform(GeneratorAttributeSyntaxContext context, CancellationToken ct)
-    {
-        if (context.TargetSymbol is not INamedTypeSymbol classSymbol) return null;
-
-        return new SortableEfCoreData(
-            TypeName: classSymbol.GetTypeNameWithGenerics(),
-            RawTypeName: classSymbol.Name,
-            Namespace: classSymbol.GetNamespace()
-        );
     }
 }

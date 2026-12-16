@@ -5,23 +5,23 @@
 namespace Shop;
 
 /// <summary>
-/// Provides entity infrastructure for <see cref="Payment"/>.
+/// Provides entity infrastructure for <see cref="Customer"/>.
 /// </summary>
-public partial class Payment : global::Majal.IEntity<System.Guid>, global::System.IComparable, global::System.IComparable<Payment>
+partial class Customer : global::Majal.IEntity<global::System.Guid>, global::System.IComparable, global::System.IComparable<Customer>
 {
     /// <summary>
-    /// Initializes a new instance of <see cref="Payment"/>.
+    /// Initializes a new instance of <see cref="Customer"/>.
     /// </summary>
-    protected Payment()
+    protected Customer()
     {
     }
     /// <inheritdoc />
-    public System.Guid Id { get; protected init; } = global::System.Guid.CreateVersion7();
+    public global::System.Guid Id { get; protected init; } = global::System.Guid.CreateVersion7();
 
     /// <inheritdoc />
-    public override global::System.Boolean Equals(global::System.Object? obj)
+    public override bool Equals(object? obj)
     {
-        if (obj is not Payment other) return false;
+        if (obj is not Customer other) return false;
         if (ReferenceEquals(this, other)) return true;
         if (other.GetType() != GetType()) return false;
         if (IsTransient() || other.IsTransient()) return false;
@@ -29,13 +29,13 @@ public partial class Payment : global::Majal.IEntity<System.Guid>, global::Syste
     }
 
     /// <summary>Determines whether this entity is transient (not yet persisted to the data store).</summary>
-    private global::System.Boolean IsTransient()
+    private bool IsTransient()
     {
-        return Id.Equals(default(System.Guid));
+        return Id.Equals(default(global::System.Guid));
     }
 
     /// <inheritdoc />
-    public static global::System.Boolean operator ==(Payment? a, Payment? b)
+    public static bool operator ==(Customer? a, Customer? b)
     {
         if (a is null && b is null) return true;
         if (a is null || b is null) return false;
@@ -43,19 +43,19 @@ public partial class Payment : global::Majal.IEntity<System.Guid>, global::Syste
     }
 
     /// <inheritdoc />
-    public static global::System.Boolean operator !=(Payment? a, Payment? b)
+    public static bool operator !=(Customer? a, Customer? b)
     {
         return !(a == b);
     }
 
     /// <inheritdoc />
-    public override global::System.Int32 GetHashCode()
+    public override int GetHashCode()
     {
         return (GetType(), Id).GetHashCode();
     }
 
     /// <inheritdoc />
-    public global::System.Int32 CompareTo(Payment? other)
+    public int CompareTo(Customer? other)
     {
         if (other is null) return 1;
         if (ReferenceEquals(this, other)) return 0;
@@ -63,8 +63,8 @@ public partial class Payment : global::Majal.IEntity<System.Guid>, global::Syste
     }
 
     /// <inheritdoc />
-    public global::System.Int32 CompareTo(global::System.Object? other)
+    public int CompareTo(object? other)
     {
-        return CompareTo(other as Payment);
+        return CompareTo(other as Customer);
     }
 }

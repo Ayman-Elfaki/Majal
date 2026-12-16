@@ -1,10 +1,5 @@
 using System.Collections.Immutable;
-using Majal.Generators.Aggregates;
-using Majal.Generators.SoftDeletables;
-using Majal.Generators.Auditables;
-using Majal.Generators.Entities;
-using Majal.Generators.Sortables;
-using Majal.Generators.Translatables;
+using Majal.Common.Abstractions;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Diagnostics;
 
@@ -40,27 +35,9 @@ public sealed class EntityAttributeRequiredAnalyzer : DiagnosticAnalyzer
         // only classes
         if (namedType.TypeKind != TypeKind.Class) return;
 
-        // look for Dependant Attributes
-        var hasAttribute = namedType.GetAttributes()
-            .Where(a => a.AttributeClass?.ContainingNamespace?.ToDisplayString() ==
-                        AggregateGenerator.AttributeNamespace)
-            .Any(a => a.AttributeClass is
-            {
-                Name: AggregateGenerator.AttributeName or AuditableGenerator.AttributeName
-                or SoftDeletableGenerator.AttributeName or SortableGenerator.AttributeName
-                or TranslatableGenerator.AttributeName
-            });
-
-        // look for EntityAttribute
-        var entityAttr = namedType.GetAttributes()
-            .FirstOrDefault(a =>
-                a.AttributeClass?.Name == EntityGenerator.EntityAttributeName &&
-                a.AttributeClass.ContainingNamespace?.ToDisplayString() == EntityGenerator.AttributeNamespace);
-
-        if (!hasAttribute) return;
-
-        // if attribute is present but Entity is not, report diagnostic
-        if (entityAttr is not null) return;
+        // The same rule the generators apply: entity-only traits generate nothing without [Entity].
+        var traits = DomainTraitReader.Read(namedType);
+        if ((traits & DomainTraits.RequiresEntity) == 0 || (traits & DomainTraits.Entity) != 0) return;
 
         // report diagnostic on the type identifier
         if (namedType.Locations.FirstOrDefault() is not { IsInSource: true } location) return;

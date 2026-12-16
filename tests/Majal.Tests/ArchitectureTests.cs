@@ -14,7 +14,17 @@ public sealed class ArchitectureTests
     private static readonly Assembly[] _generators =
     [
         typeof(Generators.Entities.EntityGenerator).Assembly,
+        typeof(Generators.Sortables.SortableEfCoreGenerator).Assembly,
+        typeof(Generators.Dtos.DtoForGenerator).Assembly,
     ];
+
+    [Fact]
+    public void KnownAttributes_NameRealTypes()
+    {
+        var missing = Common.Abstractions.KnownAttributes.All.Where(name => _types.GetType(name) is null);
+
+        Assert.Empty(missing);
+    }
 
     [Fact]
     public void PublicTypes_LiveInTheMajalNamespace()

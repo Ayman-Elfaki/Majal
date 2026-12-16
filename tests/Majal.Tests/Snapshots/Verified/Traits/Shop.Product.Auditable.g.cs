@@ -7,7 +7,7 @@ namespace Shop;
 /// <summary>
 /// Provides auditing timestamps for <see cref="Product"/>.
 /// </summary>
-public partial class Product : global::Majal.IAuditable
+partial class Product : global::Majal.IAuditable
 {
     /// <inheritdoc />
     public global::System.DateTimeOffset CreatedAt { get; private set; }

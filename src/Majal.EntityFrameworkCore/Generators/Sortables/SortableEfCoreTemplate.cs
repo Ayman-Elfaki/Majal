@@ -4,7 +4,7 @@ using static Majal.EntityFrameworkCore.Common.EfCoreConstants;
 
 namespace Majal.Generators.Sortables;
 
-public class SortableEfCoreTemplate(SortableBatchOptions options) : BaseTemplate
+public sealed class SortableEfCoreTemplate(SortableOptions options) : BaseTemplate
 {
     public override string TransformText()
     {

@@ -7,7 +7,7 @@ namespace Shop;
 /// <summary>
 /// Provides entity infrastructure for <see cref="Order"/>.
 /// </summary>
-public partial class Order : global::Majal.IEntity<System.Guid>, global::System.IComparable, global::System.IComparable<Order>
+partial class Order : global::Majal.IEntity<global::System.Guid>, global::System.IComparable, global::System.IComparable<Order>
 {
     /// <summary>
     /// Initializes a new instance of <see cref="Order"/>.
@@ -16,10 +16,10 @@ public partial class Order : global::Majal.IEntity<System.Guid>, global::System.
     {
     }
     /// <inheritdoc />
-    public System.Guid Id { get; protected init; } = global::System.Guid.CreateVersion7();
+    public global::System.Guid Id { get; protected init; } = global::System.Guid.CreateVersion7();
 
     /// <inheritdoc />
-    public override global::System.Boolean Equals(global::System.Object? obj)
+    public override bool Equals(object? obj)
     {
         if (obj is not Order other) return false;
         if (ReferenceEquals(this, other)) return true;
@@ -29,13 +29,13 @@ public partial class Order : global::Majal.IEntity<System.Guid>, global::System.
     }
 
     /// <summary>Determines whether this entity is transient (not yet persisted to the data store).</summary>
-    private global::System.Boolean IsTransient()
+    private bool IsTransient()
     {
-        return Id.Equals(default(System.Guid));
+        return Id.Equals(default(global::System.Guid));
     }
 
     /// <inheritdoc />
-    public static global::System.Boolean operator ==(Order? a, Order? b)
+    public static bool operator ==(Order? a, Order? b)
     {
         if (a is null && b is null) return true;
         if (a is null || b is null) return false;
@@ -43,19 +43,19 @@ public partial class Order : global::Majal.IEntity<System.Guid>, global::System.
     }
 
     /// <inheritdoc />
-    public static global::System.Boolean operator !=(Order? a, Order? b)
+    public static bool operator !=(Order? a, Order? b)
     {
         return !(a == b);
     }
 
     /// <inheritdoc />
-    public override global::System.Int32 GetHashCode()
+    public override int GetHashCode()
     {
         return (GetType(), Id).GetHashCode();
     }
 
     /// <inheritdoc />
-    public global::System.Int32 CompareTo(Order? other)
+    public int CompareTo(Order? other)
     {
         if (other is null) return 1;
         if (ReferenceEquals(this, other)) return 0;
@@ -63,7 +63,7 @@ public partial class Order : global::Majal.IEntity<System.Guid>, global::System.
     }
 
     /// <inheritdoc />
-    public global::System.Int32 CompareTo(global::System.Object? other)
+    public int CompareTo(object? other)
     {
         return CompareTo(other as Order);
     }

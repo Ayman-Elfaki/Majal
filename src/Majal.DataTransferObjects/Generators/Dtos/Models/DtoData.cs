@@ -26,7 +26,7 @@ public readonly record struct DtoData
     public bool IsSourceValueType { get; init; }
     public bool IsSourceValueObject { get; init; }
     public EquatableList<SourceMemberMap>? ForwardMappings { get; init; }
-    public EquatableList<DiagnosticInfo>? Diagnostics { get; init; }
+    public EquatableList<DtoDiagnostic>? Diagnostics { get; init; }
 
     public DtoData(string @namespace, string dtoName, string rawDtoName, string[] parentTypeDeclarations,
         Accessibility accessibility, string? xmlDocs, string? baseDtoName, bool isRecord,
@@ -38,7 +38,7 @@ public readonly record struct DtoData
         bool isSourceValueType = false,
         bool isSourceValueObject = false,
         SourceMemberMap[]? forwardMappings = null,
-        DiagnosticInfo[]? diagnostics = null)
+        DtoDiagnostic[]? diagnostics = null)
     {
         DtoName = dtoName;
         Namespace = @namespace;
@@ -67,6 +67,6 @@ public readonly record struct DtoData
             : new EquatableList<SourceMemberMap>(forwardMappings);
         Diagnostics = diagnostics is null
             ? null
-            : new EquatableList<DiagnosticInfo>(diagnostics);
+            : new EquatableList<DtoDiagnostic>(diagnostics);
     }
 }

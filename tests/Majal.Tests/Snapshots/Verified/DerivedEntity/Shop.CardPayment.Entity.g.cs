@@ -7,11 +7,11 @@ namespace Shop;
 /// <summary>
 /// Provides foreign keys for <see cref="CardPayment"/>.
 /// </summary>
-public partial class CardPayment
+partial class CardPayment
 {
 
     /// <summary>
     /// Gets or sets the foreign key for <see cref="Owner"/>.
     /// </summary>
-    public System.Guid OwnerId { get; set; }
+    public global::System.Guid OwnerId { get; set; }
 }

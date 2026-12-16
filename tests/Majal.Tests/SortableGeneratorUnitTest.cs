@@ -18,7 +18,7 @@ public class SortableGeneratorUnitTest
 
              [Entity<int>]
              [Sortable]
-             public partial class SortableEntity;
+             partial class SortableEntity;
              """;
 
         var compilation = CreateCompilation(source);
@@ -36,12 +36,12 @@ public class SortableGeneratorUnitTest
             $"global::{EntitiesNamespace}.ISortable"
         ];
 
-        var classDefinition = $"public partial class SortableEntity : {string.Join(", ", markers)}";
+        var classDefinition = $"partial class SortableEntity : {string.Join(", ", markers)}";
 
         Assert.NotNull(generated);
         Assert.Contains(classDefinition, generated);
-        Assert.Contains("public global::System.Int32 SortOrder { get; private set; }", generated);
-        Assert.Contains("public void MoveTo(global::System.Int32 sortOrder)", generated);
+        Assert.Contains("public int SortOrder { get; private set; }", generated);
+        Assert.Contains("public void MoveTo(int sortOrder)", generated);
     }
 
     private static CSharpCompilation CreateCompilation(string source)

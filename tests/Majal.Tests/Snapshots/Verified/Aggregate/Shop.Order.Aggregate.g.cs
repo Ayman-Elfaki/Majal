@@ -7,21 +7,21 @@ namespace Shop;
 /// <summary>
 /// Provides domain events and optimistic concurrency for the <see cref="Order"/> aggregate.
 /// </summary>
-public partial class Order : global::Majal.IAggregate<Shop.OrderEvent>
+partial class Order : global::Majal.IAggregate<global::Shop.OrderEvent>
 {
-    private readonly global::System.Collections.Generic.List<Shop.OrderEvent> _domainEvents = new();
+    private readonly global::System.Collections.Generic.List<global::Shop.OrderEvent> _domainEvents = new();
     private global::System.Boolean _touched;
 
     /// <inheritdoc />
     public global::System.UInt32 Version { get; private set; }
 
     /// <inheritdoc />
-    public global::System.Collections.Generic.IReadOnlyCollection<Shop.OrderEvent> DomainEvents => _domainEvents;
+    public global::System.Collections.Generic.IReadOnlyCollection<global::Shop.OrderEvent> DomainEvents => _domainEvents;
 
     /// <inheritdoc />
-    public global::System.Collections.Generic.IReadOnlyList<Shop.OrderEvent> DequeueDomainEvents()
+    public global::System.Collections.Generic.IReadOnlyList<global::Shop.OrderEvent> DequeueDomainEvents()
     {
-        if (_domainEvents.Count == 0) return global::System.Array.Empty<Shop.OrderEvent>();
+        if (_domainEvents.Count == 0) return global::System.Array.Empty<global::Shop.OrderEvent>();
 
         var events = _domainEvents.ToArray();
         _domainEvents.Clear();
@@ -54,7 +54,7 @@ public partial class Order : global::Majal.IAggregate<Shop.OrderEvent>
     /// <summary>
     /// Raises <paramref name="domainEvent"/>. It is dispatched when the aggregate is saved.
     /// </summary>
-    protected void Raise(Shop.OrderEvent domainEvent)
+    protected void Raise(global::Shop.OrderEvent domainEvent)
     {
         _domainEvents.Add(domainEvent);
     }

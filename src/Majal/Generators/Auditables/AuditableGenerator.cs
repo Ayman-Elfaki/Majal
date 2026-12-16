@@ -1,69 +1,27 @@
-using System.Runtime.CompilerServices;
-using System.Text;
 using Majal.Common.Abstractions;
+using Majal.Common.Diagnostics;
 using Microsoft.CodeAnalysis;
-using Microsoft.CodeAnalysis.Text;
 
 namespace Majal.Generators.Auditables;
 
+/// <summary>Implements <c>IAuditable</c> on <c>[Auditable]</c> entities.</summary>
 [Generator]
-public sealed class AuditableGenerator : BaseGenerator<AuditableGenerator.AuditableData>
+public sealed class AuditableGenerator : IIncrementalGenerator
 {
-    public readonly record struct AuditableData
-    {
-        public string TypeName { get; }
-        public string RawTypeName { get; }
-        public string Namespace { get; }
-        public EquatableList<string> Properties { get; }
-
-        public AuditableData(string typeName, string @namespace, string[] properties, string rawTypeName)
-        {
-            TypeName = typeName;
-            Namespace = @namespace;
-            RawTypeName = rawTypeName;
-            Properties = new EquatableList<string>(properties);
-        }
-    }
-
-    public const string AttributeNamespace = "Majal";
+    public const string AttributeNamespace = KnownAttributes.Namespace;
     public const string AttributeName = nameof(AuditableAttribute);
 
-    private const string FilenameSuffix = ".Auditable.g.cs";
-    protected override string AttributeFullName => $"{AttributeNamespace}.{AttributeName}";
-
-    public override void Initialize(IncrementalGeneratorInitializationContext context)
+    public static readonly Feature<TypeShape, bool, TypeShape> Feature = new()
     {
-        var provider = context.SyntaxProvider
-            .ForAttributeWithMetadataName(AttributeFullName, Filter, Transform)
-            .WithTrackingName(TrackingNames.InitialExtraction)
-            .Where(static m => m is not null)
-            .Select(static (m, _) => m!.Value)
-            .WithTrackingName(TrackingNames.Transform)
-            .Collect();
+        Attributes = [KnownAttributes.Auditable],
+        Suffix = "Auditable",
+        Predicate = FeaturePipeline.IsClass,
+        Extract = static (context, ct) => Targets.CheckEntityTrait(context, "Auditable", ct),
+        Options = static _ => true,
+        Resolve = static (shape, _) => shape,
+        Shape = static shape => shape,
+        Render = static shape => new AuditableTemplate(shape).TransformText()
+    };
 
-        context.RegisterImplementationSourceOutput(provider, (productionContext, source) =>
-        {
-            AuditableData[] entities = [..source];
-
-            foreach (var data in entities)
-            {
-                var template = new AuditableTemplate { Data = data };
-                var code = template.TransformText();
-                productionContext.AddSource($"{data.RawTypeName}{FilenameSuffix}", SourceText.From(code, Encoding.UTF8));
-            }
-        });
-    }
-
-
-    protected override AuditableData? Transform(GeneratorAttributeSyntaxContext context, CancellationToken ct)
-    {
-        if (context.TargetSymbol is not INamedTypeSymbol classSymbol) return null;
-
-        return new AuditableData(
-            typeName: classSymbol.GetTypeNameWithGenerics(),
-            rawTypeName: classSymbol.Name,
-            @namespace: classSymbol.GetNamespace(),
-            properties: classSymbol.GetPropertyNames()
-        );
-    }
+    public void Initialize(IncrementalGeneratorInitializationContext context) => context.Register(Feature);
 }

@@ -5,69 +5,55 @@
 namespace Shop;
 
 /// <summary>
-/// Provides value-object infrastructure for <see cref="CustomerTier"/>.
+/// Provides value-object infrastructure for <see cref="Email"/>.
 /// </summary>
-[global::System.Text.Json.Serialization.JsonConverterAttribute(typeof(CustomerTier.JsonValueObjectConverter))]
-[global::System.ComponentModel.TypeConverterAttribute(typeof(CustomerTier.ValueObjectTypeConverter))]
-public partial struct CustomerTier : global::System.IEquatable<CustomerTier>, global::System.IComparable, global::System.IComparable<CustomerTier>, global::Majal.IValueObject<Shop.Tier>, global::System.IParsable<CustomerTier>
+[global::System.Text.Json.Serialization.JsonConverterAttribute(typeof(Email.JsonValueObjectConverter))]
+[global::System.ComponentModel.TypeConverterAttribute(typeof(Email.ValueObjectTypeConverter))]
+partial struct Email : global::System.IEquatable<Email>, global::System.IComparable, global::System.IComparable<Email>, global::Majal.IValueObject<string>, global::System.IParsable<Email>
 {
     /// <summary>Gets the underlying primitive value encapsulated by this value object.</summary>
-    public required Shop.Tier Value { get; init; }
+    public required string Value { get; init; }
 
     /// <summary>
-    /// Creates a new <see cref="CustomerTier"/> wrapping the specified <paramref name="value"/>.
+    /// Creates a new <see cref="Email"/> wrapping the specified <paramref name="value"/>.
     /// </summary>
     /// <param name="value">The primitive value to wrap.</param>
-    /// <returns>A new <see cref="CustomerTier"/> instance.</returns>
-    public static CustomerTier Create(Shop.Tier value) => new() { Value = value };
-
-    /// <summary>
-    /// Represents the <see cref="Shop.Tier.Bronze"/> value.
-    /// </summary>
-    public static readonly CustomerTier Bronze = new() { Value = Shop.Tier.Bronze };
-
-    /// <summary>
-    /// Represents the <see cref="Shop.Tier.Silver"/> value.
-    /// </summary>
-    public static readonly CustomerTier Silver = new() { Value = Shop.Tier.Silver };
+    /// <returns>A new <see cref="Email"/> instance.</returns>
+    public static Email Create(string value) => new() { Value = value };
 
     /// <summary>Returns the sequence of components used for structural equality comparisons.</summary>
     private global::System.Collections.Generic.IEnumerable<global::System.Object?> GetEqualityComponents() { yield return Value; }
 
     /// <summary>Implicitly converts a <see cref="Value"/> to its underlying primitive type.</summary>
-    public static implicit operator Shop.Tier(CustomerTier valueObject) => valueObject.Value;
+    public static implicit operator string(Email valueObject) => valueObject.Value;
 
     /// <summary>Explicitly converts a primitive value to a <see cref="Value"/>.</summary>
-    public static explicit operator CustomerTier(Shop.Tier value) => Create(value);
+    public static explicit operator Email(string value) => Create(value);
 
     /// <inheritdoc />
-    public static CustomerTier Parse(global::System.String s, global::System.IFormatProvider? provider)
+    public static Email Parse(global::System.String s, global::System.IFormatProvider? provider)
     {
         if (TryParse(s, provider, out var result)) return result;
 
-        var errorMessage = $"'{s}' is not a valid CustomerTier.";
+        var errorMessage = $"'{s}' is not a valid Email.";
         throw new global::System.FormatException(errorMessage);
     }
 
     /// <inheritdoc />
-    public static global::System.Boolean TryParse([global::System.Diagnostics.CodeAnalysis.NotNullWhen(true)] global::System.String? s, global::System.IFormatProvider? provider, [global::System.Diagnostics.CodeAnalysis.MaybeNullWhen(false)] out CustomerTier result)
+    public static global::System.Boolean TryParse([global::System.Diagnostics.CodeAnalysis.NotNullWhen(true)] global::System.String? s, global::System.IFormatProvider? provider, [global::System.Diagnostics.CodeAnalysis.MaybeNullWhen(false)] out Email result)
     {
         result = default;
         if (global::System.String.IsNullOrWhiteSpace(s)) return false;
-        if (global::System.Enum.TryParse<Shop.Tier>(s, true, out var value) && global::System.Enum.IsDefined(typeof(Shop.Tier), value))
-        {
-            result = Create(value);
-            return true;
-        }
-        return false;
+        result = Create(s);
+        return true;
     }
 
     /// <inheritdoc />
-    public static CustomerTier Parse(global::System.String s) => 
+    public static Email Parse(global::System.String s) => 
         Parse(s, global::System.Globalization.CultureInfo.CurrentCulture);
 
     /// <inheritdoc />
-    public static global::System.Boolean TryParse([global::System.Diagnostics.CodeAnalysis.NotNullWhen(true)] global::System.String? s, [global::System.Diagnostics.CodeAnalysis.MaybeNullWhen(false)] out CustomerTier result) =>
+    public static global::System.Boolean TryParse([global::System.Diagnostics.CodeAnalysis.NotNullWhen(true)] global::System.String? s, [global::System.Diagnostics.CodeAnalysis.MaybeNullWhen(false)] out Email result) =>
         TryParse(s, global::System.Globalization.CultureInfo.CurrentCulture, out result);
 
     /// <summary>A <see cref="global::System.ComponentModel.TypeConverter"/> that converts string values to this value object and back.</summary>
@@ -83,31 +69,31 @@ public partial struct CustomerTier : global::System.IEquatable<CustomerTier>, gl
         public override global::System.Object? ConvertFrom(global::System.ComponentModel.ITypeDescriptorContext? context, global::System.Globalization.CultureInfo? culture, global::System.Object value)
         {
             return value is string s ? 
-                CustomerTier.Parse(s) : base.ConvertFrom(context, culture, value);
+                Email.Parse(s) : base.ConvertFrom(context, culture, value);
         }
 
     }
 
     /// <summary>A <see cref="global::System.Text.Json.Serialization.JsonConverter"/> for serializing this value object as a JSON string.</summary>
-    public sealed class JsonValueObjectConverter : global::System.Text.Json.Serialization.JsonConverter<CustomerTier> 
+    public sealed class JsonValueObjectConverter : global::System.Text.Json.Serialization.JsonConverter<Email> 
     {
         /// <inheritdoc />
-        public override CustomerTier Read(ref global::System.Text.Json.Utf8JsonReader reader, global::System.Type typeToConvert, global::System.Text.Json.JsonSerializerOptions options)
+        public override Email Read(ref global::System.Text.Json.Utf8JsonReader reader, global::System.Type typeToConvert, global::System.Text.Json.JsonSerializerOptions options)
         {
             var value = reader.TokenType == global::System.Text.Json.JsonTokenType.Number
                 ? (reader.TryGetInt64(out var intVal) ? intVal.ToString() : reader.GetDecimal().ToString())
                 : reader.GetString();
             var culture =  global::System.Globalization.CultureInfo.InvariantCulture;
 
-            if (CustomerTier.TryParse(value, culture, out var result))
+            if (Email.TryParse(value, culture, out var result))
                 return result;
 
-            var errorMessage = $"Unable to parse '{value}' as CustomerTier."; 
+            var errorMessage = $"Unable to parse '{value}' as Email."; 
             throw new global::System.Text.Json.JsonException(errorMessage);
         }
 
         /// <inheritdoc />
-        public override void Write(global::System.Text.Json.Utf8JsonWriter writer, CustomerTier value, global::System.Text.Json.JsonSerializerOptions options)
+        public override void Write(global::System.Text.Json.Utf8JsonWriter writer, Email value, global::System.Text.Json.JsonSerializerOptions options)
         {
             writer.WriteStringValue(value.ToString());
         }
@@ -123,7 +109,7 @@ public partial struct CustomerTier : global::System.IEquatable<CustomerTier>, gl
             return "[" + global::System.String.Join(", ", global::System.Linq.Enumerable.Cast<global::System.Object>(enumerable)) + "]"; 
         }
 
-        return Value.ToString();
+        return Value;
     }
 
 
@@ -149,7 +135,7 @@ public partial struct CustomerTier : global::System.IEquatable<CustomerTier>, gl
     }
 
     /// <inheritdoc />
-    public global::System.Int32 CompareTo(CustomerTier other)
+    public global::System.Int32 CompareTo(Email other)
     {
         using var thisEnumerator = GetEqualityComponents().GetEnumerator();
         using var otherEnumerator = other.GetEqualityComponents().GetEnumerator();
@@ -173,11 +159,11 @@ public partial struct CustomerTier : global::System.IEquatable<CustomerTier>, gl
     /// <inheritdoc />
     public global::System.Int32 CompareTo(global::System.Object? obj)
     {
-        return obj is CustomerTier other ? this.CompareTo(other) : 0;
+        return obj is Email other ? this.CompareTo(other) : 0;
     }
 
     /// <inheritdoc />
-    public global::System.Boolean Equals(CustomerTier other)
+    public global::System.Boolean Equals(Email other)
     {
         using var thisEnumerator = this.GetEqualityComponents().GetEnumerator();
         using var otherEnumerator = other.GetEqualityComponents().GetEnumerator();
@@ -205,29 +191,29 @@ public partial struct CustomerTier : global::System.IEquatable<CustomerTier>, gl
     /// <inheritdoc />
     public override global::System.Boolean Equals(global::System.Object? obj)
     {
-        return obj is CustomerTier other && Equals(other);
+        return obj is Email other && Equals(other);
     }
 
     /// <inheritdoc />
-    public static global::System.Boolean operator ==(CustomerTier left, CustomerTier right)
+    public static global::System.Boolean operator ==(Email left, Email right)
     {
         return left.Equals(right);
     }
 
     /// <inheritdoc />
-    public static global::System.Boolean operator !=(CustomerTier left, CustomerTier right)
+    public static global::System.Boolean operator !=(Email left, Email right)
     {
         return !(left == right);
     }
 
     /// <inheritdoc />
-    public static global::System.Boolean operator <(CustomerTier left, CustomerTier right)
+    public static global::System.Boolean operator <(Email left, Email right)
     {
         return left.CompareTo(right) < 0;
     }
 
     /// <inheritdoc />
-    public static global::System.Boolean operator >(CustomerTier left, CustomerTier right)
+    public static global::System.Boolean operator >(Email left, Email right)
     {
         return left.CompareTo(right) > 0;
     }

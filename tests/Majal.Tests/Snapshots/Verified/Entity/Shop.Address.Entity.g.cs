@@ -5,23 +5,23 @@
 namespace Shop;
 
 /// <summary>
-/// Provides entity infrastructure for <see cref="Ticket"/>.
+/// Provides entity infrastructure for <see cref="Address"/>.
 /// </summary>
-public partial class Ticket : global::Majal.IEntity<System.Guid>, global::System.IComparable, global::System.IComparable<Ticket>
+partial class Address : global::Majal.IEntity<int>, global::System.IComparable, global::System.IComparable<Address>
 {
     /// <summary>
-    /// Initializes a new instance of <see cref="Ticket"/>.
+    /// Initializes a new instance of <see cref="Address"/>.
     /// </summary>
-    protected Ticket()
+    private Address()
     {
     }
     /// <inheritdoc />
-    public System.Guid Id { get; protected init; } = global::System.Guid.CreateVersion7();
+    public int Id { get; private init; } = default!;
 
     /// <inheritdoc />
-    public override global::System.Boolean Equals(global::System.Object? obj)
+    public override bool Equals(object? obj)
     {
-        if (obj is not Ticket other) return false;
+        if (obj is not Address other) return false;
         if (ReferenceEquals(this, other)) return true;
         if (other.GetType() != GetType()) return false;
         if (IsTransient() || other.IsTransient()) return false;
@@ -29,13 +29,13 @@ public partial class Ticket : global::Majal.IEntity<System.Guid>, global::System
     }
 
     /// <summary>Determines whether this entity is transient (not yet persisted to the data store).</summary>
-    private global::System.Boolean IsTransient()
+    private bool IsTransient()
     {
-        return Id.Equals(default(System.Guid));
+        return Id.Equals(default(int));
     }
 
     /// <inheritdoc />
-    public static global::System.Boolean operator ==(Ticket? a, Ticket? b)
+    public static bool operator ==(Address? a, Address? b)
     {
         if (a is null && b is null) return true;
         if (a is null || b is null) return false;
@@ -43,19 +43,19 @@ public partial class Ticket : global::Majal.IEntity<System.Guid>, global::System
     }
 
     /// <inheritdoc />
-    public static global::System.Boolean operator !=(Ticket? a, Ticket? b)
+    public static bool operator !=(Address? a, Address? b)
     {
         return !(a == b);
     }
 
     /// <inheritdoc />
-    public override global::System.Int32 GetHashCode()
+    public override int GetHashCode()
     {
         return (GetType(), Id).GetHashCode();
     }
 
     /// <inheritdoc />
-    public global::System.Int32 CompareTo(Ticket? other)
+    public int CompareTo(Address? other)
     {
         if (other is null) return 1;
         if (ReferenceEquals(this, other)) return 0;
@@ -63,8 +63,8 @@ public partial class Ticket : global::Majal.IEntity<System.Guid>, global::System
     }
 
     /// <inheritdoc />
-    public global::System.Int32 CompareTo(global::System.Object? other)
+    public int CompareTo(object? other)
     {
-        return CompareTo(other as Ticket);
+        return CompareTo(other as Address);
     }
 }

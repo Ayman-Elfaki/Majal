@@ -7,8 +7,8 @@ namespace Shop;
 /// <summary>
 /// Provides locale-based filtering support for <see cref="Product"/>.
 /// </summary>
-public partial class Product : global::Majal.ITranslatable<global::System.String>
+partial class Product : global::Majal.ITranslatable<string>
 {
     /// <inheritdoc />
-    public required global::System.String Locale { get; set; }
+    public required string Locale { get; set; }
 }

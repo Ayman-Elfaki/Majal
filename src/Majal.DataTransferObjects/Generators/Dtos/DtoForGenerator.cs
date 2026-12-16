@@ -12,7 +12,7 @@ using static Majal.Generators.Dtos.ParameterHandlers.ParameterResolution;
 namespace Majal.Generators.Dtos;
 
 [Generator]
-public sealed class DtoForGenerator : BaseGenerator<DtoData>
+public sealed class DtoForGenerator : IIncrementalGenerator
 {
     private static readonly IParameterHandler[] Handlers =
     [
@@ -33,10 +33,21 @@ public sealed class DtoForGenerator : BaseGenerator<DtoData>
 
     private const string DtoAttribute = $"Majal.{nameof(DtoForAttribute<object>)}`1";
 
-    protected override string AttributeFullName => DtoAttribute;
-    protected override string GenericAttributeFullName => $"{nameof(DtoForAttribute<object>)}`1";
+    /// <summary>The attribute's metadata name without namespace, as <c>AttributeClass.MetadataName</c> reports it.</summary>
+    private const string GenericAttributeFullName = $"{nameof(DtoForAttribute<object>)}`1";
 
-    protected override void Generate(SourceProductionContext context, DtoData data)
+    public void Initialize(IncrementalGeneratorInitializationContext context)
+    {
+        var dtos = context.SyntaxProvider
+            .ForAttributeWithMetadataName(DtoAttribute, Filter, Transform)
+            .Where(static d => d is not null)
+            .Select(static (d, _) => d!.Value)
+            .WithTrackingName(System.Runtime.CompilerServices.TrackingNames.Extract);
+
+        context.RegisterSourceOutput(dtos, Generate);
+    }
+
+    private static void Generate(SourceProductionContext context, DtoData data)
     {
         if (data.Diagnostics is not null)
         {
@@ -50,7 +61,7 @@ public sealed class DtoForGenerator : BaseGenerator<DtoData>
                     diag.Severity,
                     isEnabledByDefault: true);
 
-                context.ReportDiagnostic(Diagnostic.Create(descriptor, diag.Location ?? Location.None));
+                context.ReportDiagnostic(Diagnostic.Create(descriptor, diag.Location?.ToLocation() ?? Location.None));
             }
         }
 
@@ -61,10 +72,14 @@ public sealed class DtoForGenerator : BaseGenerator<DtoData>
 
     private static string GetSourceFileName(DtoData data)
     {
-        if (data.ParentTypeDeclarations.Count == 0) return $"{data.RawDtoName}.g.cs";
+        // The namespace keeps DTOs with the same name in different namespaces from colliding.
+        var ns = data.Namespace.Replace("namespace ", "").TrimEnd(';').Trim();
+        var prefix = ns.Length == 0 ? "" : $"{ns}.";
+
+        if (data.ParentTypeDeclarations.Count == 0) return $"{prefix}{data.RawDtoName}.g.cs";
 
         var parentNames = string.Join("_", data.ParentTypeDeclarations.Select(GetSanitizeTypeDeclaration));
-        return $"{parentNames}_{data.RawDtoName}.g.cs";
+        return $"{prefix}{parentNames}_{data.RawDtoName}.g.cs";
 
         static string GetSanitizeTypeDeclaration(string declaration) =>
             declaration.Split([' '], StringSplitOptions.RemoveEmptyEntries).Last()
@@ -72,10 +87,10 @@ public sealed class DtoForGenerator : BaseGenerator<DtoData>
                 .Replace(" ", "_").Replace(".", "_");
     }
 
-    protected override bool Filter(SyntaxNode node, CancellationToken token) =>
+    private static bool Filter(SyntaxNode node, CancellationToken token) =>
         node is ClassDeclarationSyntax or RecordDeclarationSyntax;
 
-    protected override DtoData? Transform(GeneratorAttributeSyntaxContext context, CancellationToken ct)
+    private static DtoData? Transform(GeneratorAttributeSyntaxContext context, CancellationToken ct)
     {
         if (context.TargetSymbol is not INamedTypeSymbol dtoSymbol) return null;
 
@@ -344,7 +359,7 @@ public sealed class DtoForGenerator : BaseGenerator<DtoData>
 
         var (forwardMappings, diagnostics) = context.Directions.HasFlag(MapDirection.ToDto)
             ? ForwardMappingBuilder.BuildForwardMappings(context.SourceSymbol, parameters, context)
-            : (new List<SourceMemberMap>(), new List<DiagnosticInfo>());
+            : (new List<SourceMemberMap>(), new List<DtoDiagnostic>());
 
         return new DtoData(
             context.Namespace,
