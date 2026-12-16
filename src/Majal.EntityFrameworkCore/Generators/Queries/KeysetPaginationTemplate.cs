@@ -21,15 +21,24 @@ public class KeysetPaginationTemplate : BaseTemplate
         /// <param name="After">The id of the last row of the previous page; the next page follows it.</param>
         /// <param name="Before">The id of the first row of the following page; the page precedes it. Ignored when <paramref name="After"/> is set.</param>
         /// <param name="Size">The most rows to return; at least 1.</param>
-        public sealed record KeysetRequest<TId>(TId? After = null, TId? Before = null, int Size = 20)
+        /// <param name="Last">Asks for the last page instead of the first. Ignored when <paramref name="After"/> or <paramref name="Before"/> is set.</param>
+        /// <param name="IncludeTotal">Also counts every row of the query, in one more query, into <see cref="KeysetPage{T}.TotalCount"/>.</param>
+        public sealed record KeysetRequest<TId>(TId? After = null, TId? Before = null, int Size = 20, bool Last = false, bool IncludeTotal = false)
             where TId : struct
         {
             /// <summary>The first page of <paramref name="size"/> rows.</summary>
             public static KeysetRequest<TId> First(int size = 20) => new(Size: size);
+
+            /// <summary>The last page of <paramref name="size"/> rows.</summary>
+            public static KeysetRequest<TId> LastPage(int size = 20) => new(Size: size, Last: true);
         }
 
         /// <summary>A page of rows, and whether more rows come before or after it.</summary>
-        public sealed record KeysetPage<T>(global::System.Collections.Generic.IReadOnlyList<T> Items, bool HasPrevious, bool HasNext);
+        /// <param name="Items">The rows of the page, in the requested order.</param>
+        /// <param name="HasPrevious">Whether rows come before the page.</param>
+        /// <param name="HasNext">Whether rows come after the page.</param>
+        /// <param name="TotalCount">How many rows the whole query has, when the request asked for it; otherwise <c>null</c>.</param>
+        public sealed record KeysetPage<T>(global::System.Collections.Generic.IReadOnlyList<T> Items, bool HasPrevious, bool HasNext, int? TotalCount = null);
 
         /// <summary>
         /// The order of a keyset query, key by key. The entity's id is always added as the last key, so the order is total
@@ -107,16 +116,34 @@ public class KeysetPaginationTemplate : BaseTemplate
             /// row <paramref name="request"/> names, and projects it with <paramref name="map"/> after paging.
             /// </summary>
             /// <exception cref="NotFoundException">The reference row is not in <paramref name="source"/>.</exception>
-            public static async global::System.Threading.Tasks.Task<KeysetPage<TOut>> ToKeysetPageAsync<TEntity, TId, TOut>(
+            public static global::System.Threading.Tasks.Task<KeysetPage<TOut>> ToKeysetPageAsync<TEntity, TId, TOut>(
                 this global::System.Linq.IQueryable<TEntity> source,
                 KeysetRequest<TId> request,
                 global::System.Action<KeysetOrder<TEntity>>? order,
                 global::System.Func<global::System.Linq.IQueryable<TEntity>, global::System.Linq.IQueryable<TOut>> map,
                 global::System.Threading.CancellationToken cancellationToken = default)
                 where TEntity : class, IEntity<TId>
+                where TId : struct =>
+                source.ToKeysetPageAsync(request, order, map, source, cancellationToken);
+
+            /// <summary>
+            /// Reads one page of <paramref name="source"/> like the overload without <paramref name="references"/>, but finds
+            /// the reference row in <paramref name="references"/>, usually the entity's <c>DbSet</c>. A cursor then stays
+            /// usable after the client changes a filter that leaves its row out: the page starts from that row's place.
+            /// </summary>
+            /// <exception cref="NotFoundException">The reference row is not in <paramref name="references"/>.</exception>
+            public static async global::System.Threading.Tasks.Task<KeysetPage<TOut>> ToKeysetPageAsync<TEntity, TId, TOut>(
+                this global::System.Linq.IQueryable<TEntity> source,
+                KeysetRequest<TId> request,
+                global::System.Action<KeysetOrder<TEntity>>? order,
+                global::System.Func<global::System.Linq.IQueryable<TEntity>, global::System.Linq.IQueryable<TOut>> map,
+                global::System.Linq.IQueryable<TEntity> references,
+                global::System.Threading.CancellationToken cancellationToken = default)
+                where TEntity : class, IEntity<TId>
                 where TId : struct
             {
                 if (source is null) throw new global::System.ArgumentNullException(nameof(source));
+                if (references is null) throw new global::System.ArgumentNullException(nameof(references));
                 if (request is null) throw new global::System.ArgumentNullException(nameof(request));
                 if (map is null) throw new global::System.ArgumentNullException(nameof(map));
                 if (request.Size < 1) throw new global::System.ArgumentOutOfRangeException(nameof(request), "The page size must be at least 1.");
@@ -131,14 +158,15 @@ public class KeysetPaginationTemplate : BaseTemplate
                         global::System.Linq.Expressions.Expression.Property(idParameter, nameof(IEntity<TId>.Id)), idParameter),
                     idDescending));
 
-                var backward = request.After is null && request.Before is not null;
                 var referenceId = request.After ?? request.Before;
+                var last = referenceId is null && request.Last;
+                var backward = last || (request.After is null && request.Before is not null);
                 var query = source;
 
                 if (referenceId is { } id)
                 {
                     var reference = await global::Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions.FirstOrDefaultAsync(
-                                        global::Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions.AsNoTracking(source),
+                                        global::Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions.AsNoTracking(references),
                                         IdEquals<TEntity, TId>(id), cancellationToken).ConfigureAwait(false)
                                     ?? throw NotFoundException.For<TEntity>(id);
                     query = global::System.Linq.Queryable.Where(query, Beyond(keys, reference, backward));
@@ -154,9 +182,14 @@ public class KeysetPaginationTemplate : BaseTemplate
                 if (more) rows.RemoveAt(rows.Count - 1);
                 if (backward) rows.Reverse();
 
+                int? total = request.IncludeTotal
+                    ? await global::Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions.CountAsync(source, cancellationToken).ConfigureAwait(false)
+                    : null;
+
+                // Rows after a "before" row exist (that row, at least), unless it was left out by the query's filters.
                 return backward
-                    ? new KeysetPage<TOut>(rows, HasPrevious: more, HasNext: true)
-                    : new KeysetPage<TOut>(rows, HasPrevious: referenceId is not null, HasNext: more);
+                    ? new KeysetPage<TOut>(rows, HasPrevious: more, HasNext: !last, total)
+                    : new KeysetPage<TOut>(rows, HasPrevious: referenceId is not null, HasNext: more, total);
             }
 
             /// <summary>Reads one page of <paramref name="source"/>; see the overload with a projection.</summary>

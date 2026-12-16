@@ -308,7 +308,8 @@ Use `[Translatable<TLocale>]` (usually `TLocale` is `CultureInfo` or `string`) f
   the command and a throw aborts it. Publish events after the commit for anything else.
 - `[Cached("tag")]` on an entity plus one `ICacheInvalidator` service invalidates those tags after the commit.
 - `ToKeysetPageAsync(new KeysetRequest<Guid>(after, before, size), order => order.Descending(...), map, ct)` for
-  paging; ids are the cursors. `Localized<T>` holds non-text values per locale.
+  paging; ids are the cursors. `Last: true` gives the last page, `IncludeTotal: true` fills `TotalCount`, and passing
+  the `DbSet` as `references` finds a cursor row that the current filters leave out. `Localized<T>` holds non-text values per locale.
 
 ## Interaction Guidelines for AI
 
@@ -1599,7 +1600,7 @@ the same as the first, and rows inserted meanwhile never shift a page.
 
 ```csharp
 // Newest first: with no keys the order is by id, and UUID v7 ids follow creation time (to the millisecond).
-var page = await db.Orders.ToKeysetPageAsync(new KeysetRequest<Guid>(After: lastSeenId, Size: 20), ct);
+var page = await db.Orders.ToKeysetPageAsync(new KeysetRequest<Guid>(After: lastSeenId, Size: 20), cancellationToken: ct);
 
 // Any order: the id is added as the last key, so ties are broken and the order is total.
 var page = await db.Products.ToKeysetPageAsync(
@@ -1608,10 +1609,23 @@ var page = await db.Products.ToKeysetPageAsync(
     query => query.Select(p => new ProductRow(p.Id, p.Slug)),   // projected after paging
     ct);
 
-page.Items; page.HasPrevious; page.HasNext;
+page.Items; page.HasPrevious; page.HasNext; page.TotalCount;   // TotalCount is null unless asked for
+
+// The last page, with the total row count (one more COUNT query).
+var tail = await db.Orders.ToKeysetPageAsync(KeysetRequest<Guid>.LastPage(20) with { IncludeTotal = true }, cancellationToken: ct);
+
+// Find the cursor row in the whole set, so a cursor survives a filter change that leaves its row out.
+var page = await db.Orders.Where(o => o.Status == status).ToKeysetPageAsync(
+    new KeysetRequest<Guid>(after, before, size), order: null, query => query, references: db.Orders, ct);
 ```
 
-- The reference row is looked up in the same query, so a stale or foreign id is a `NotFoundException`.
+- The reference row is looked up in the same query, so a stale or foreign id is a `NotFoundException`. Pass
+  `references` (usually the `DbSet`) to look it up there instead; the page then starts from that row's place in the
+  order. `HasPrevious` after such a row (and `HasNext` before it) is assumed true.
+- `Last: true` reads the last page when neither `After` nor `Before` is set: `HasNext` is false and `HasPrevious` says
+  whether earlier rows exist.
+- `IncludeTotal: true` counts every row of the query, filters applied, into `TotalCount`. It costs a full count, so ask
+  for it only when the client shows it.
 - Keys must be non-null columns: numbers, strings, `Guid`, dates, enums, or Majal value objects such as a
   `CategoryName`. A value object's generated `<` and `>` operators let EF Core compare the converted column in SQL, so
   rows are ordered and compared by the stored value. (SQLite cannot compare `DateTimeOffset`; other providers can.)

@@ -79,7 +79,8 @@ Use `[Translatable<TLocale>]` (usually `TLocale` is `CultureInfo` or `string`) f
   the command and a throw aborts it. Publish events after the commit for anything else.
 - `[Cached("tag")]` on an entity plus one `ICacheInvalidator` service invalidates those tags after the commit.
 - `ToKeysetPageAsync(new KeysetRequest<Guid>(after, before, size), order => order.Descending(...), map, ct)` for
-  paging; ids are the cursors. `Localized<T>` holds non-text values per locale.
+  paging; ids are the cursors. `Last: true` gives the last page, `IncludeTotal: true` fills `TotalCount`, and passing
+  the `DbSet` as `references` finds a cursor row that the current filters leave out. `Localized<T>` holds non-text values per locale.
 
 ## Interaction Guidelines for AI
 
