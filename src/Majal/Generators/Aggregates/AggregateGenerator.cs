@@ -21,6 +21,7 @@ public sealed class AggregateGenerator : BaseGenerator<AggregateGenerator.Aggreg
     private const string OptionsAttributeName = nameof(AggregateOptionsAttribute);
 
     private const string FilenameSuffix = ".Aggregate.g.cs";
+    private const string DefaultDomainEventType = "global::Majal.IDomainEvent";
     private const string EntityAttributeName = nameof(EntityAttribute);
 
     protected override string AttributeFullName => $"{AttributeNamespace}.{AttributeName}";
@@ -54,7 +55,7 @@ public sealed class AggregateGenerator : BaseGenerator<AggregateGenerator.Aggreg
             var ((generics, nonGenerics), defaultDomainEventType) = source;
 
             var resolvedNonGenerics = nonGenerics.Select(a =>
-                string.Equals(a.DomainEventType, "object", StringComparison.Ordinal) &&
+                string.Equals(a.DomainEventType, DefaultDomainEventType, StringComparison.Ordinal) &&
                 defaultDomainEventType is not null
                     ? a with { DomainEventType = defaultDomainEventType }
                     : a
@@ -82,7 +83,7 @@ public sealed class AggregateGenerator : BaseGenerator<AggregateGenerator.Aggreg
 
         if (!hasEntityAttribute) return null;
 
-        var domainEventType = "object";
+        var domainEventType = DefaultDomainEventType;
 
         if (attribute?.AttributeClass is { TypeArguments.Length: > 0 })
             domainEventType = attribute.AttributeClass.TypeArguments[0].ToDisplayString();

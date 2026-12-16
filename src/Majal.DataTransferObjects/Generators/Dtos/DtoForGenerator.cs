@@ -471,37 +471,38 @@ public sealed class DtoForGenerator : BaseGenerator<DtoData>
                 return new ParameterData(("Id", idType), isNullable, null);
             }
 
-            if (string.Equals(propName, "CreatedOn", StringComparison.OrdinalIgnoreCase) &&
+            if (string.Equals(propName, "CreatedAt", StringComparison.OrdinalIgnoreCase) &&
                 curr.HasAnyMajaAttribute("AuditableAttribute"))
             {
-                var isNullable = nullableProperties.Contains("CreatedOn");
-                return new ParameterData(("CreatedOn", "global::System.DateTimeOffset"), isNullable, null);
+                var isNullable = nullableProperties.Contains("CreatedAt");
+                return new ParameterData(("CreatedAt", "global::System.DateTimeOffset"), isNullable, null);
             }
 
-            if (string.Equals(propName, "UpdatedOn", StringComparison.OrdinalIgnoreCase) &&
+            if (string.Equals(propName, "UpdatedAt", StringComparison.OrdinalIgnoreCase) &&
                 curr.HasAnyMajaAttribute("AuditableAttribute"))
             {
-                return new ParameterData(("UpdatedOn", "global::System.DateTimeOffset?"), true, null);
+                var isNullable = nullableProperties.Contains("UpdatedAt");
+                return new ParameterData(("UpdatedAt", "global::System.DateTimeOffset"), isNullable, null);
             }
 
-            if (string.Equals(propName, "Ordinal", StringComparison.OrdinalIgnoreCase) &&
-                curr.HasAnyMajaAttribute("OrdinalAttribute"))
+            if (string.Equals(propName, "SortOrder", StringComparison.OrdinalIgnoreCase) &&
+                curr.HasAnyMajaAttribute("SortableAttribute"))
             {
-                var isNullable = nullableProperties.Contains("Ordinal");
-                return new ParameterData(("Ordinal", "global::System.UInt32"), isNullable, null);
+                var isNullable = nullableProperties.Contains("SortOrder");
+                return new ParameterData(("SortOrder", "global::System.Int32"), isNullable, null);
             }
 
-            if (string.Equals(propName, "IsArchived", StringComparison.OrdinalIgnoreCase) &&
-                curr.HasAnyMajaAttribute("ArchivableAttribute"))
+            if (string.Equals(propName, "IsDeleted", StringComparison.OrdinalIgnoreCase) &&
+                curr.HasAnyMajaAttribute("SoftDeletableAttribute"))
             {
-                var isNullable = nullableProperties.Contains("IsArchived");
-                return new ParameterData(("IsArchived", "global::System.Boolean"), isNullable, null);
+                var isNullable = nullableProperties.Contains("IsDeleted");
+                return new ParameterData(("IsDeleted", "global::System.Boolean"), isNullable, null);
             }
 
-            if (string.Equals(propName, "ArchivedOn", StringComparison.OrdinalIgnoreCase) &&
-                curr.HasAnyMajaAttribute("ArchivableAttribute"))
+            if (string.Equals(propName, "DeletedAt", StringComparison.OrdinalIgnoreCase) &&
+                curr.HasAnyMajaAttribute("SoftDeletableAttribute"))
             {
-                return new ParameterData(("ArchivedOn", "global::System.DateTimeOffset?"), true, null);
+                return new ParameterData(("DeletedAt", "global::System.DateTimeOffset?"), true, null);
             }
         }
 

@@ -87,7 +87,7 @@ public class ValueObjectFunctionalTests
     {
         Assert.Equal(ProductStatus.Draft, Status.Draft.Value);
         Assert.Equal(ProductStatus.Active, Status.Active.Value);
-        Assert.Equal(ProductStatus.Archived, Status.Archived.Value);
+        Assert.Equal(ProductStatus.Deleted, Status.Deleted.Value);
         Assert.Equal(Status.Active, Status.Create(ProductStatus.Active));
     }
 
@@ -111,7 +111,7 @@ public class ValueObjectFunctionalTests
         Assert.True(Status.Draft < Status.Active);
         Assert.True(Status.Active > Status.Draft);
         Assert.Equal(-1, Status.Draft.CompareTo(Status.Active));
-        Assert.Equal(1, Status.Archived.CompareTo(Status.Active));
+        Assert.Equal(1, Status.Deleted.CompareTo(Status.Active));
         Assert.Equal(0, Status.Active.CompareTo(Status.Create(ProductStatus.Active)));
     }
 
@@ -212,7 +212,7 @@ public enum ProductStatus
 {
     Draft = 0,
     Active = 1,
-    Archived = 2
+    Deleted = 2
 }
 
 [ValueObject<ProductStatus>]

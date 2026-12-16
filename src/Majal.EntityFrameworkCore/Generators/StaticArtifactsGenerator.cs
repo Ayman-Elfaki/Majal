@@ -1,7 +1,7 @@
 using System.Text;
 using Majal.Generators;
-using Majal.Generators.Archivables;
-using Majal.Generators.Auditables;
+using Majal.Generators.SoftDeletables;
+using Majal.Generators.Persistence;
 using Majal.Generators.Translatables;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -31,12 +31,12 @@ public sealed class StaticArtifactsGenerator : IIncrementalGenerator
         {
             if (declarations.IsDefaultOrEmpty) return;
 
-            ctx.AddSource("ArchivableSaveChangesInterceptor.g.cs",
-                SourceText.From(new ArchivableInterceptorTemplate().TransformText(), Encoding.UTF8));
-            ctx.AddSource("ArchivableFilterConvention.g.cs",
-                SourceText.From(new ArchivableConventionTemplate().TransformText(), Encoding.UTF8));
-            ctx.AddSource("AuditableSaveChangesInterceptor.g.cs",
-                SourceText.From(new AuditableInterceptorTemplate().TransformText(), Encoding.UTF8));
+            ctx.AddSource("MajalModelConvention.g.cs",
+                SourceText.From(new ModelConventionTemplate().TransformText(), Encoding.UTF8));
+            ctx.AddSource("MajalSaveChangesInterceptor.g.cs",
+                SourceText.From(new SaveChangesInterceptorTemplate().TransformText(), Encoding.UTF8));
+            ctx.AddSource("SoftDeleteFilterConvention.g.cs",
+                SourceText.From(new SoftDeleteConventionTemplate().TransformText(), Encoding.UTF8));
             ctx.AddSource("TranslatableFilterConvention.g.cs",
                 SourceText.From(new TranslatableConventionTemplate().TransformText(), Encoding.UTF8));
             ctx.AddSource("MajalDbContext.g.cs",

@@ -2,9 +2,9 @@ using Majal.Common.Abstractions;
 using static Majal.Common.Abstractions.Constants;
 using static Majal.EntityFrameworkCore.Common.EfCoreConstants;
 
-namespace Majal.Generators.Ordinals;
+namespace Majal.Generators.Sortables;
 
-public class OrdinalEfCoreTemplate(OrdinalBatchOptions options) : BaseTemplate
+public class SortableEfCoreTemplate(SortableBatchOptions options) : BaseTemplate
 {
     public override string TransformText()
     {
@@ -15,8 +15,8 @@ public class OrdinalEfCoreTemplate(OrdinalBatchOptions options) : BaseTemplate
         WriteLine("");
         WriteLine("#nullable enable");
         WriteLine("");
-        WriteLine("/// <summary>Provides EF Core extension methods for persisting <see cref=\"IOrdinal\"/> orderings.</summary>");
-        WriteLine("public static class OrdinalEfCoreExtensions");
+        WriteLine("/// <summary>Provides EF Core extension methods for persisting <see cref=\"ISortable\"/> orderings.</summary>");
+        WriteLine("public static class SortableEfCoreExtensions");
         WriteLine("{");
         PushIndent();
 
@@ -28,7 +28,7 @@ public class OrdinalEfCoreTemplate(OrdinalBatchOptions options) : BaseTemplate
         WriteLine("");
 
         WriteLine("/// <summary>");
-        WriteLine("/// Persists an ordinal ordering for entities matching the supplied ids, using one or more");
+        WriteLine("/// Persists a sort order ordering for entities matching the supplied ids, using one or more");
         WriteLine("/// set-based EF Core bulk updates issued via <c>ExecuteUpdateAsync</c>. No entities are loaded");
         WriteLine("/// into memory or attached to the change tracker.");
         WriteLine("/// </summary>");
@@ -36,7 +36,7 @@ public class OrdinalEfCoreTemplate(OrdinalBatchOptions options) : BaseTemplate
         WriteLine("/// When <paramref name=\"idsInOrder\"/> has more entries than the configured batch threshold,");
         WriteLine("/// the update is split into fixed-size batches, each issued as its own <c>UPDATE</c> statement,");
         WriteLine("/// to keep the generated SQL CASE expression and IN list bounded. Regardless of batching, the");
-        WriteLine("/// ordinal persisted for each entity is always its absolute (zero-based) position within");
+        WriteLine("/// sort order persisted for each entity is always its absolute (zero-based) position within");
         WriteLine("/// <paramref name=\"idsInOrder\"/>.");
         WriteLine("/// </remarks>");
         WriteLine("/// <exception cref=\"global::System.ArgumentNullException\">");
@@ -50,7 +50,7 @@ public class OrdinalEfCoreTemplate(OrdinalBatchOptions options) : BaseTemplate
         WriteLine($"    this {LinqNamespace}.IQueryable<TEntity> source,");
         WriteLine($"    {GenericsNamespace}.IReadOnlyList<TId> idsInOrder,");
         WriteLine($"    {ThreadingNamespace}.CancellationToken cancellationToken = default)");
-        WriteLine($"    where TEntity : class, {MajalNamespace}.IOrdinal, {MajalNamespace}.IEntity<TId>");
+        WriteLine($"    where TEntity : class, {MajalNamespace}.ISortable, {MajalNamespace}.IEntity<TId>");
         WriteLine("{");
         PushIndent();
         WriteLine($"if (source is null) throw new {SystemNamespace}.ArgumentNullException(nameof(source));");
@@ -83,12 +83,12 @@ public class OrdinalEfCoreTemplate(OrdinalBatchOptions options) : BaseTemplate
         PopIndent();
         WriteLine("}");
         WriteLine("");
-        WriteLine("var ordinalSelector = BuildOrdinalMappingExpression<TEntity, TId>(batchIds, batchStart);");
+        WriteLine("var sortOrderSelector = BuildSortOrderMappingExpression<TEntity, TId>(batchIds, batchStart);");
         WriteLine("");
         WriteLine($"await {EfCoreNamespace}.EntityFrameworkQueryableExtensions.ExecuteUpdateAsync(");
         PushIndent();
         WriteLine($"{LinqNamespace}.Queryable.Where(source, e => batchIds.Contains(e.Id)),");
-        WriteLine("setters => setters.SetProperty(e => e.Ordinal, ordinalSelector),");
+        WriteLine("setters => setters.SetProperty(e => e.SortOrder, sortOrderSelector),");
         WriteLine("cancellationToken);");
         PopIndent();
         PopIndent();
@@ -98,10 +98,10 @@ public class OrdinalEfCoreTemplate(OrdinalBatchOptions options) : BaseTemplate
         WriteLine("");
 
         WriteLine("/// <summary>");
-        WriteLine("/// Builds a lambda mapping each entity's id to its absolute ordinal within the original");
+        WriteLine("/// Builds a lambda mapping each entity's id to its absolute sort order within the original");
         WriteLine("/// idsInOrder list, using only the ids in the current batch for equality comparisons.");
         WriteLine("/// </summary>");
-        WriteLine($"private static {ExpressionsType}<{SystemNamespace}.Func<TEntity, {UIntType}>> BuildOrdinalMappingExpression<TEntity, TId>(");
+        WriteLine($"private static {ExpressionsType}<{SystemNamespace}.Func<TEntity, {IntType}>> BuildSortOrderMappingExpression<TEntity, TId>(");
         WriteLine($"    {GenericsNamespace}.IReadOnlyList<TId> batchIds, int batchStart)");
         WriteLine($"    where TEntity : {MajalNamespace}.IEntity<TId>");
         WriteLine("{");
@@ -112,20 +112,20 @@ public class OrdinalEfCoreTemplate(OrdinalBatchOptions options) : BaseTemplate
         WriteLine("// Nested Expression.Condition (rather than Expression.Switch) is used because EF Core's SQL");
         WriteLine("// translation of Expression.Switch inside SetProperty is not verified across providers;");
         WriteLine("// batching already bounds the nesting depth of each generated CASE expression.");
-        WriteLine($"{ExpressionsType} body = {ExpressionsType}.Constant((uint)(batchStart + batchIds.Count - 1));");
+        WriteLine($"{ExpressionsType} body = {ExpressionsType}.Constant((int)(batchStart + batchIds.Count - 1));");
         WriteLine("");
         WriteLine("for (var i = batchIds.Count - 2; i >= 0; i--)");
         WriteLine("{");
         PushIndent();
-        WriteLine("var absoluteOrdinal = batchStart + i;");
+        WriteLine("var absoluteSortOrder = batchStart + i;");
         WriteLine($"var isMatch = {ExpressionsType}.Equal(");
         WriteLine($"    idAccess, {ExpressionsType}.Constant(batchIds[i], typeof(TId)));");
         WriteLine($"body = {ExpressionsType}.Condition(");
-        WriteLine($"    isMatch, {ExpressionsType}.Constant((uint)absoluteOrdinal), body);");
+        WriteLine($"    isMatch, {ExpressionsType}.Constant((int)absoluteSortOrder), body);");
         PopIndent();
         WriteLine("}");
         WriteLine("");
-        WriteLine($"return {ExpressionsType}.Lambda<{SystemNamespace}.Func<TEntity, {UIntType}>>(body, parameter);");
+        WriteLine($"return {ExpressionsType}.Lambda<{SystemNamespace}.Func<TEntity, {IntType}>>(body, parameter);");
         PopIndent();
         WriteLine("}");
         PopIndent();

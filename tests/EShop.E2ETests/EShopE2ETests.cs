@@ -148,17 +148,17 @@ public class EShopE2ETests : IClassFixture<EShopApplicationFactory>
     }
 
     [Fact]
-    public async Task Products_ListArchived_UsesGeneratedProjections()
+    public async Task Products_ListDeleted_UsesGeneratedProjections()
     {
         var ct = TestContext.Current.CancellationToken;
 
-        // 1. Create category and an archived product directly
+        // 1. Create category and an deleted product directly
         using var scope = _factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<EShopDbContext>();
 
         var category = Category.Create(
-            CategoryName.Create("Archived Category"),
-            [CategoryTranslation.Create("Category for archived", "en-US")]);
+            CategoryName.Create("Deleted Category"),
+            [CategoryTranslation.Create("Category for deleted", "en-US")]);
         db.Categories.Add(category);
         await db.SaveChangesAsync(ct);
 
@@ -170,8 +170,8 @@ public class EShopE2ETests : IClassFixture<EShopApplicationFactory>
             [ProductTranslation.Create("Old Item", "Discontinued physical item", "en-US")],
             2.0m,
             5u);
-        physicalProduct.IsArchived = true;
-        physicalProduct.ArchivedOn = DateTimeOffset.UtcNow;
+        physicalProduct.IsDeleted = true;
+        physicalProduct.DeletedAt = DateTimeOffset.UtcNow;
 
         var digitalProduct = DigitalProduct.Create(
             ProductSku.Create("ARCH-DIG-01"),
@@ -181,33 +181,33 @@ public class EShopE2ETests : IClassFixture<EShopApplicationFactory>
             [ProductTranslation.Create("Old Ebook", "Discontinued ebook", "en-US")],
             "https://downloads.example.com/old.pdf",
             0u);
-        digitalProduct.IsArchived = true;
-        digitalProduct.ArchivedOn = DateTimeOffset.UtcNow;
+        digitalProduct.IsDeleted = true;
+        digitalProduct.DeletedAt = DateTimeOffset.UtcNow;
 
         db.Products.AddRange(physicalProduct, digitalProduct);
         await db.SaveChangesAsync(ct);
 
-        // 2. Query /admin/products/archived which uses ProductDto.ArchivedPhysicalProductDto.Projection
-        // and ProductDto.ArchivedDigitalProductDto.Projection
+        // 2. Query /admin/products/archived which uses ProductDto.DeletedPhysicalProductDto.Projection
+        // and ProductDto.DeletedDigitalProductDto.Projection
         var response = await _client.GetAsync("/admin/products/archived", ct);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 
         var json = await response.Content.ReadFromJsonAsync<JsonArray>(cancellationToken: ct);
         Assert.NotNull(json);
 
-        var archivedPhys = json.FirstOrDefault(item => item?["sku"]?.GetValue<string>() == "ARCH-PHYS-01");
-        Assert.NotNull(archivedPhys);
-        Assert.True(archivedPhys["id"]?.GetValue<int>() > 0);
-        Assert.Equal(49.99m, archivedPhys["priceAmount"]?.GetValue<decimal>());
-        Assert.Equal("USD", archivedPhys["priceCurrency"]?.GetValue<string>());
-        Assert.Equal(2.0m, archivedPhys["weightKg"]?.GetValue<decimal>());
-        Assert.Equal(5u, archivedPhys["initialStockQuantity"]?.GetValue<uint>());
+        var deletedPhys = json.FirstOrDefault(item => item?["sku"]?.GetValue<string>() == "ARCH-PHYS-01");
+        Assert.NotNull(deletedPhys);
+        Assert.True(deletedPhys["id"]?.GetValue<int>() > 0);
+        Assert.Equal(49.99m, deletedPhys["priceAmount"]?.GetValue<decimal>());
+        Assert.Equal("USD", deletedPhys["priceCurrency"]?.GetValue<string>());
+        Assert.Equal(2.0m, deletedPhys["weightKg"]?.GetValue<decimal>());
+        Assert.Equal(5u, deletedPhys["initialStockQuantity"]?.GetValue<uint>());
 
-        var archivedDig = json.FirstOrDefault(item => item?["sku"]?.GetValue<string>() == "ARCH-DIG-01");
-        Assert.NotNull(archivedDig);
-        Assert.True(archivedDig["id"]?.GetValue<int>() > 0);
-        Assert.Equal(9.99m, archivedDig["priceAmount"]?.GetValue<decimal>());
-        Assert.Equal("https://downloads.example.com/old.pdf", archivedDig["downloadUrl"]?.GetValue<string>());
+        var deletedDig = json.FirstOrDefault(item => item?["sku"]?.GetValue<string>() == "ARCH-DIG-01");
+        Assert.NotNull(deletedDig);
+        Assert.True(deletedDig["id"]?.GetValue<int>() > 0);
+        Assert.Equal(9.99m, deletedDig["priceAmount"]?.GetValue<decimal>());
+        Assert.Equal("https://downloads.example.com/old.pdf", deletedDig["downloadUrl"]?.GetValue<string>());
     }
 
     [Fact]

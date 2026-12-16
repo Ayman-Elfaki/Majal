@@ -124,6 +124,51 @@ public class TranslatableGeneratorUnitTest
     }
 
     [Fact]
+    public void GeneratesLocalizedText_WithAPropertyPerLocale_AndCompiles()
+    {
+        const string source =
+            $$"""
+             using {{MajalNamespace}};
+
+             [assembly: TranslatableOptions("en", "pt-BR", "ar")]
+
+             public static class Usage
+             {
+                 public static string Read(LocalizedText text, OptionalLocalizedText optional) =>
+                     text.En + text.PtBr + text.Ar + text.In("pt") + optional.In("ar");
+             }
+             """;
+
+        var compilation = CreateCompilation(source);
+
+        var driver = CSharpGeneratorDriver.Create(new TranslatableGenerator());
+        driver.RunGeneratorsAndUpdateCompilation(compilation, out var outputCompilation, out var diagnostics,
+            TestContext.Current.CancellationToken);
+
+        Assert.Empty(diagnostics);
+        var errors = outputCompilation.GetDiagnostics(TestContext.Current.CancellationToken)
+            .Where(d => d.Severity == DiagnosticSeverity.Error);
+        Assert.Empty(errors);
+    }
+
+    [Fact]
+    public void DoesNotGenerateLocalizedText_WhenTurnedOff()
+    {
+        const string source =
+            $"""
+             using {MajalNamespace};
+
+             [assembly: TranslatableOptions("en", "ar", GenerateLocalizedText = false)]
+             """;
+
+        var driver = CSharpGeneratorDriver.Create(new TranslatableGenerator());
+        var result = driver.RunGenerators(CreateCompilation(source), TestContext.Current.CancellationToken);
+
+        Assert.DoesNotContain(result.GetRunResult().GeneratedTrees,
+            t => t.FilePath.EndsWith("LocalizedText.g.cs", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void GeneratedTranslatableExtensions_CompilesWithoutDiagnostics()
     {
         const string source =

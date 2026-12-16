@@ -43,7 +43,7 @@ public class EntityGeneratorUnitTest
 
         Assert.True(generated != null, $"Generation failed. Diagnostics: {string.Join("\n", diagnostics)}");
         Assert.Contains(classDefinition, generated);
-        Assert.Contains("public int Id { get; set; }", generated);
+        Assert.Contains("public int Id { get; protected init; } = default!;", generated);
     }
 
     
@@ -78,7 +78,7 @@ public class EntityGeneratorUnitTest
 
         Assert.NotNull(generated);
         Assert.Contains(classDefinition, generated);
-        Assert.Contains("public string Id { get; set; }", generated);
+        Assert.Contains("public string Id { get; protected init; } = default!;", generated);
     }
 
     [Fact]
@@ -135,7 +135,7 @@ public class EntityGeneratorUnitTest
 
         Assert.NotNull(generated);
         Assert.Contains($"global::{EntitiesNamespace}.IEntity<System.Guid>", generated);
-        Assert.Contains("public System.Guid Id { get; set; }", generated);
+        Assert.Contains("public System.Guid Id { get; protected init; } = global::System.Guid.CreateVersion7();", generated);
     }
 
     [Fact]
@@ -381,7 +381,7 @@ public class EntityGeneratorUnitTest
 
         Assert.NotNull(generated);
         // Should not generate a duplicate Id property
-        Assert.DoesNotContain("public int Id { get; set; } = default!;", generated);
+        Assert.DoesNotContain("public int Id { get; protected init; }", generated);
     }
 
     [Fact]
@@ -411,7 +411,7 @@ public class EntityGeneratorUnitTest
 
         Assert.NotNull(generated);
         Assert.Contains($"global::{EntitiesNamespace}.IEntity<System.Guid>", generated);
-        Assert.Contains("public System.Guid Id { get; set; }", generated);
+        Assert.Contains("public System.Guid Id { get; protected init; } = global::System.Guid.CreateVersion7();", generated);
     }
 
     [Fact]
@@ -442,7 +442,7 @@ public class EntityGeneratorUnitTest
         Assert.NotNull(generated);
         // Generic attribute should win over options
         Assert.Contains($"global::{EntitiesNamespace}.IEntity<string>", generated);
-        Assert.Contains("public string Id { get; set; }", generated);
+        Assert.Contains("public string Id { get; protected init; } = default!;", generated);
     }
 
     [Fact]
@@ -568,7 +568,7 @@ public class EntityGeneratorUnitTest
             ?.ToString();
 
         Assert.NotNull(generated);
-        Assert.Contains("public int CategoryId { get; set; }", generated);
+        Assert.Contains("public System.Guid CategoryId { get; set; }", generated);
     }
 
     [Fact]
@@ -637,7 +637,7 @@ public class EntityGeneratorUnitTest
 
         Assert.NotNull(generated);
         // It should NOT contain a duplicate AuthorId definition
-        Assert.DoesNotContain("public int AuthorId { get; set; }", generated);
+        Assert.DoesNotContain("public System.Guid AuthorId { get; set; }", generated);
     }
 
     [Fact]
@@ -770,7 +770,7 @@ public class EntityGeneratorUnitTest
             ?.ToString();
 
         Assert.NotNull(generated);
-        Assert.Contains("public int AuthorId { get; set; }", generated);
+        Assert.Contains("public System.Guid AuthorId { get; set; }", generated);
     }
 
     [Fact]
@@ -977,6 +977,45 @@ public class EntityGeneratorUnitTest
         return result.GetRunResult().GeneratedTrees
             .FirstOrDefault(t => t.FilePath.Contains(fileName, StringComparison.OrdinalIgnoreCase))
             ?.ToString();
+    }
+
+    [Fact]
+    public void DefaultId_IsATimeOrderedGuidAssignedInCode()
+    {
+        const string source =
+            $"""
+             using {EntitiesNamespace};
+
+             [Entity]
+             public partial class DefaultIdEntity;
+             """;
+
+        var driver = CSharpGeneratorDriver.Create(new EntityGenerator());
+        var generated = driver.RunGenerators(CreateCompilation(source), TestContext.Current.CancellationToken)
+            .GetRunResult().GeneratedTrees.Single().ToString();
+
+        Assert.Contains("public System.Guid Id { get; protected init; } = global::System.Guid.CreateVersion7();", generated);
+        Assert.Contains("if (other.GetType() != GetType()) return false;", generated);
+    }
+
+    [Fact]
+    public void SealedEntity_UsesPrivateAccessors()
+    {
+        const string source =
+            $"""
+             using {EntitiesNamespace};
+
+             [Entity]
+             public sealed partial class SealedEntity;
+             """;
+
+        var driver = CSharpGeneratorDriver.Create(new EntityGenerator());
+        var generated = driver.RunGenerators(CreateCompilation(source), TestContext.Current.CancellationToken)
+            .GetRunResult().GeneratedTrees.Single().ToString();
+
+        Assert.Contains("private SealedEntity()", generated);
+        Assert.Contains("{ get; private init; }", generated);
+        Assert.DoesNotContain("protected", generated);
     }
 
     private static CSharpCompilation CreateCompilation(string source)

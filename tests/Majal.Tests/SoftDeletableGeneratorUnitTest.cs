@@ -1,47 +1,52 @@
+using Majal.Generators.SoftDeletables;
 using Majal.Generators.Entities;
-using Majal.Generators.Ordinals;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 
 namespace Majal.Tests;
 
-public class OrdinalGeneratorUnitTest
+public class SoftDeletableGeneratorUnitTest
 {
-    private const string EntitiesNamespace = OrdinalGenerator.AttributeNamespace;
+    private const string Namespace = SoftDeletableGenerator.AttributeNamespace;
 
     [Fact]
-    public void GeneratesOrdinalEntity()
+    public void GeneratesSoftDeletableEntity()
     {
         const string source =
             $"""
-             using {EntitiesNamespace};
+             using {Namespace};
 
              [Entity<int>]
-             [Ordinal]
-             public partial class OrdinalEntity;
+             [SoftDeletable]
+             public partial class SoftDeletableEntity;
              """;
 
         var compilation = CreateCompilation(source);
 
-        var driver = CSharpGeneratorDriver.Create(new OrdinalGenerator(), new EntityGenerator());
+
+        var driver = CSharpGeneratorDriver.Create(new SoftDeletableGenerator(), new EntityGenerator());
         var result = driver.RunGenerators(compilation, TestContext.Current.CancellationToken);
 
         var runResult = result.GetRunResult();
         var generated = runResult.GeneratedTrees
-            .FirstOrDefault(t => t.FilePath.Contains("Ordinal.g.cs", StringComparison.OrdinalIgnoreCase))
+            .FirstOrDefault(t => t.FilePath.Contains("SoftDeletable.g.cs", StringComparison.OrdinalIgnoreCase))
             ?.ToString();
 
         string[] markers =
         [
-            $"global::{EntitiesNamespace}.IOrdinal"
+            $"global::{Namespace}.ISoftDeletable"
         ];
 
-        var classDefinition = $"public partial class OrdinalEntity : {string.Join(", ", markers)}";
+        var classDefinition = $"public partial class SoftDeletableEntity : {string.Join(", ", markers)}";
 
         Assert.NotNull(generated);
         Assert.Contains(classDefinition, generated);
-        Assert.Contains("public required global::System.UInt32 Ordinal { get; set; }", generated);
+        Assert.Contains("public global::System.DateTimeOffset? DeletedAt { get; private set; }", generated);
+        Assert.Contains("public global::System.Boolean IsDeleted => DeletedAt is not null;", generated);
+        Assert.Contains("public void Delete(global::System.DateTimeOffset now)", generated);
+        Assert.Contains("public void Restore()", generated);
     }
+
 
     private static CSharpCompilation CreateCompilation(string source)
     {
@@ -51,8 +56,8 @@ public class OrdinalGeneratorUnitTest
         [
             MetadataReference.CreateFromFile(typeof(object).Assembly.Location),
             MetadataReference.CreateFromFile(typeof(List<>).Assembly.Location),
-            MetadataReference.CreateFromFile(typeof(OrdinalGenerator).Assembly.Location),
-            MetadataReference.CreateFromFile(typeof(OrdinalAttribute).Assembly.Location),
+            MetadataReference.CreateFromFile(typeof(EntityGenerator).Assembly.Location),
+            MetadataReference.CreateFromFile(typeof(EntityAttribute<>).Assembly.Location),
             MetadataReference.CreateFromFile(System.Reflection.Assembly.Load("netstandard").Location),
             MetadataReference.CreateFromFile(System.Reflection.Assembly.Load("System.Runtime").Location),
         ];

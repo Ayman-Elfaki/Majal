@@ -111,7 +111,7 @@ internal static class ParameterResolution
         var idProperty = compilation?.GetAssemblyDefaultValue<INamedTypeSymbol>(nameof(EntityOptionsAttribute),
             nameof(EntityOptionsAttribute.DefaultIdType));
 
-        return idProperty?.ToDisplayString(FullPropertyTypeFormat) ?? IntType;
+        return idProperty?.ToDisplayString(FullPropertyTypeFormat) ?? "global::System.Guid";
     }
 
     public static string ResolveNestedDtoElementType(ParameterType parameterType)

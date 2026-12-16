@@ -3,7 +3,7 @@ using System;
 namespace Majal;
 
 /// <summary>
-/// Specifies entity properties (such as <c>Id</c>, <c>CreatedOn</c>, or <c>Ordinal</c>) that should be
+/// Specifies entity properties (such as <c>Id</c>, <c>CreatedAt</c>, or <c>SortOrder</c>) that should be
 /// included on the generated DTO and mapped during forward mapping (<c>From</c> and <c>Projection</c>),
 /// even if they are not parameters of the domain type's factory method.
 /// </summary>

@@ -4,12 +4,12 @@ using Majal.Common.Abstractions;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Text;
 
-namespace Majal.Generators.Archivables;
+namespace Majal.Generators.Sortables;
 
 [Generator]
-public sealed class ArchivableGenerator : BaseGenerator<ArchivableGenerator.ArchivableData>
+public sealed class SortableGenerator : BaseGenerator<SortableGenerator.SortableData>
 {
-    public readonly record struct ArchivableData
+    public readonly record struct SortableData
     {
         public string TypeName { get; }
         public string RawTypeName { get; }
@@ -17,7 +17,7 @@ public sealed class ArchivableGenerator : BaseGenerator<ArchivableGenerator.Arch
         public string Namespace { get; }
         public EquatableList<string> Properties { get; }
 
-        public ArchivableData(string typeName, string @namespace, string[] properties, string rawTypeName)
+        public SortableData(string typeName, string @namespace, string[] properties, string rawTypeName)
         {
             TypeName = typeName;
             Namespace = @namespace;
@@ -27,9 +27,10 @@ public sealed class ArchivableGenerator : BaseGenerator<ArchivableGenerator.Arch
     }
 
     public const string AttributeNamespace = "Majal";
-    public const string AttributeName = nameof(ArchivableAttribute);
+    public const string AttributeName = nameof(SortableAttribute);
 
-    private const string FilenameSuffix = ".Archivable.g.cs";
+    private const string EntityAttributeName = "EntityAttribute";
+    private const string FilenameSuffix = ".Sortable.g.cs";
     protected override string AttributeFullName => $"{AttributeNamespace}.{AttributeName}";
 
     public override void Initialize(IncrementalGeneratorInitializationContext context)
@@ -44,22 +45,30 @@ public sealed class ArchivableGenerator : BaseGenerator<ArchivableGenerator.Arch
 
         context.RegisterImplementationSourceOutput(provider, (productionContext, source) =>
         {
-            ArchivableData[] entities = [..source];
+            SortableData[] entities = [..source];
 
             foreach (var data in entities)
             {
-                var template = new ArchivableTemplate { Data = data };
+                var template = new SortableTemplate { Data = data };
                 var code = template.TransformText();
                 productionContext.AddSource($"{data.RawTypeName}{FilenameSuffix}", SourceText.From(code, Encoding.UTF8));
             }
         });
     }
 
-    protected override ArchivableData? Transform(GeneratorAttributeSyntaxContext context, CancellationToken ct)
+    protected override SortableData? Transform(GeneratorAttributeSyntaxContext context, CancellationToken ct)
     {
         if (context.TargetSymbol is not INamedTypeSymbol classSymbol) return null;
 
-        return new ArchivableData(
+        var hasEntityAttribute = classSymbol.GetAttributes()
+            .Any(a =>
+                a.AttributeClass is { Name: EntityAttributeName } &&
+                a.AttributeClass.ContainingNamespace.ToDisplayString() == AttributeNamespace
+            );
+
+        if (!hasEntityAttribute) return null;
+
+        return new SortableData(
             typeName: classSymbol.GetTypeNameWithGenerics(),
             rawTypeName: classSymbol.Name,
             @namespace: classSymbol.GetNamespace(),

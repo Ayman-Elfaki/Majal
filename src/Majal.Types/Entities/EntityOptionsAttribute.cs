@@ -10,7 +10,7 @@ public sealed class EntityOptionsAttribute : Attribute
 {
     /// <summary>
     /// The default ID type for entities that use the non-generic [Entity] attribute.
-    /// When set, [Entity] will use this type instead of the default <c>int</c>.
+    /// When set, [Entity] uses this type instead of <see cref="System.Guid"/>, whose new values are time-ordered (UUID v7).
     /// </summary>
     public Type? DefaultIdType { get; set; }
 

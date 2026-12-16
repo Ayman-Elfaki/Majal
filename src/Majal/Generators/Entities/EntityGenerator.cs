@@ -23,7 +23,8 @@ public sealed class EntityGenerator : BaseGenerator<EntityGenerator.EntityData>
     private readonly record struct EntityOptionData(
         string DefaultIdType,
         bool IsDefaultIdTypeValueType,
-        bool GenerateForeignKeys
+        bool GenerateForeignKeys,
+        bool SupportsGuidVersion7
     );
 
     public readonly record struct EntityData
@@ -33,6 +34,8 @@ public sealed class EntityGenerator : BaseGenerator<EntityGenerator.EntityData>
         public string Namespace { get; }
         public string IdType { get; init; }
         public bool HasConstructor { get; }
+        public bool IsSealed { get; }
+        public string? IdInitializer { get; init; }
         public bool? ExplicitGenerateForeignKeys { get; }
         public EquatableList<string> Properties { get; }
         public EquatableList<ForeignKeyData> ForeignKeys { get; init; }
@@ -44,6 +47,7 @@ public sealed class EntityGenerator : BaseGenerator<EntityGenerator.EntityData>
             string[] properties,
             string idType,
             bool hasConstructor,
+            bool isSealed,
             bool? explicitGenerateForeignKeys,
             ForeignKeyData[] foreignKeys)
         {
@@ -52,6 +56,7 @@ public sealed class EntityGenerator : BaseGenerator<EntityGenerator.EntityData>
             Namespace = @namespace;
             IdType = idType;
             HasConstructor = hasConstructor;
+            IsSealed = isSealed;
             ExplicitGenerateForeignKeys = explicitGenerateForeignKeys;
             Properties = new EquatableList<string>(properties);
             ForeignKeys = new EquatableList<ForeignKeyData>(foreignKeys);
@@ -91,6 +96,7 @@ public sealed class EntityGenerator : BaseGenerator<EntityGenerator.EntityData>
     public const string EntityAttributeName = nameof(EntityAttribute);
     private const string EntityOptionsAttribute = nameof(Majal.EntityOptionsAttribute);
     private const string FileSuffix = ".Entity.g.cs";
+    private const string DefaultIdType = "System.Guid";
 
     protected override string AttributeFullName => $"{AttributeNamespace}.{EntityAttributeName}";
     protected override string GenericAttributeFullName => $"{AttributeNamespace}.{EntityAttributeName}`1";
@@ -104,14 +110,20 @@ public sealed class EntityGenerator : BaseGenerator<EntityGenerator.EntityData>
                     .GetAssemblyDefaultValue<INamedTypeSymbol>(EntityOptionsAttribute,
                         nameof(Majal.EntityOptionsAttribute.DefaultIdType));
 
-                var defaultIdType = defaultIdTypeSymbol?.ToDisplayString() ?? "int";
+                var defaultIdType = defaultIdTypeSymbol?.ToDisplayString() ?? DefaultIdType;
                 var isDefaultIdTypeValueType = defaultIdTypeSymbol?.IsValueType ?? true;
 
                 var generateForeignKeys = compilation
                     .GetAssemblyDefaultValue<bool?>(EntityOptionsAttribute,
                         nameof(Majal.EntityOptionsAttribute.GenerateForeignKeys)) ?? true;
 
-                return new EntityOptionData(defaultIdType, isDefaultIdTypeValueType, generateForeignKeys);
+                var guid = compilation.GetTypeByMetadataName("System.Guid");
+                var supportsGuidVersion7 = guid?.GetMembers("CreateVersion7")
+                    .OfType<IMethodSymbol>()
+                    .Any(m => m.IsStatic && m.Parameters.Length == 0) ?? false;
+
+                return new EntityOptionData(defaultIdType, isDefaultIdTypeValueType, generateForeignKeys,
+                    supportsGuidVersion7);
             });
 
         var genericProvider = context.SyntaxProvider
@@ -147,7 +159,8 @@ public sealed class EntityGenerator : BaseGenerator<EntityGenerator.EntityData>
                 var generateFks = data.ExplicitGenerateForeignKeys ?? optionData.GenerateForeignKeys;
                 var finalData = data with
                 {
-                    ForeignKeys = ResolveForeignKeys(data.ForeignKeys, generateFks, optionData)
+                    ForeignKeys = ResolveForeignKeys(data.ForeignKeys, generateFks, optionData),
+                    IdInitializer = IdInitializerFor(data.IdType, optionData.SupportsGuidVersion7)
                 };
 
                 var template = new EntityTemplate(finalData);
@@ -186,6 +199,17 @@ public sealed class EntityGenerator : BaseGenerator<EntityGenerator.EntityData>
             });
     }
 
+    /// <summary>
+    /// Guid ids are assigned in code when the entity is created, time-ordered (UUID v7) where the target framework
+    /// supports it, so they index well and can break ties in keyset pagination. Other id types are left to the
+    /// database.
+    /// </summary>
+    private static string? IdInitializerFor(string idType, bool supportsGuidVersion7)
+    {
+        if (idType is not ("System.Guid" or "global::System.Guid" or "Guid")) return null;
+        return supportsGuidVersion7 ? "global::System.Guid.CreateVersion7()" : "global::System.Guid.NewGuid()";
+    }
+
     private static EquatableList<ForeignKeyData> ResolveForeignKeys(
         EquatableList<ForeignKeyData> foreignKeys,
         bool generateForeignKeys,
@@ -216,7 +240,7 @@ public sealed class EntityGenerator : BaseGenerator<EntityGenerator.EntityData>
 
         var attribute = classSymbol.GetAnyMajalAttribute(EntityAttributeName);
 
-        var idType = "int";
+        var idType = DefaultIdType;
         if (attribute?.AttributeClass is { TypeArguments.Length: > 0 })
             idType = attribute.AttributeClass.TypeArguments[0].ToDisplayString();
 
@@ -234,6 +258,7 @@ public sealed class EntityGenerator : BaseGenerator<EntityGenerator.EntityData>
             classSymbol.GetPropertyNames(),
             idType,
             hasConstructor,
+            classSymbol.IsSealed,
             GetExplicitGenerateForeignKeys(attribute),
             CollectForeignKeys(classSymbol, existingMemberNames)
         );
@@ -364,7 +389,7 @@ public sealed class EntityGenerator : BaseGenerator<EntityGenerator.EntityData>
                     }
                     else
                     {
-                        targetIdType = "int";
+                        targetIdType = DefaultIdType;
                         isValueType = true;
                         usesDefaultIdType = true;
                     }

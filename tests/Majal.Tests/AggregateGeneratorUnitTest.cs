@@ -44,10 +44,11 @@ public class AggregateGeneratorUnitTest
 
         Assert.NotNull(generated);
         Assert.Contains(classDefinition, generated);
-        Assert.Contains("private readonly global::System.Collections.Generic.List<object> _events = [];", generated);
-        Assert.Contains("public global::System.Collections.Generic.IEnumerable<object> Events => _events;", generated);
-        Assert.Contains("public void Publish(object @event)", generated);
-        Assert.Contains("public void Clear()", generated);
+        Assert.Contains("public global::System.Collections.Generic.IReadOnlyCollection<object> DomainEvents => _domainEvents;", generated);
+        Assert.Contains("public global::System.Collections.Generic.IReadOnlyList<object> DequeueDomainEvents()", generated);
+        Assert.Contains("protected void Raise(object domainEvent)", generated);
+        Assert.Contains("protected void Touch()", generated);
+        Assert.Contains("public global::System.UInt32 Version { get; private set; }", generated);
     }
 
     private static CSharpCompilation CreateCompilation(string source)

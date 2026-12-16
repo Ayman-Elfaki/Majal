@@ -5,10 +5,10 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 
 namespace Majal.EntityFrameworkCore.Tests;
 
-public class OrdinalEfCoreExtensionTests
+public class SortableEfCoreExtensionTests
 {
     [Fact]
-    public async Task ReorderAsync_PersistsOrdinalsMatchingSuppliedOrder_WithoutLoadingEntitiesFirst()
+    public async Task ReorderAsync_PersistsSortOrdersMatchingSuppliedOrder_WithoutLoadingEntitiesFirst()
     {
         using var connection = new SqliteConnection("Data Source=:memory:");
         connection.Open();
@@ -20,9 +20,9 @@ public class OrdinalEfCoreExtensionTests
         {
             context.Database.EnsureCreated();
 
-            var first = new Todo { Title = "First", Ordinal = 0 };
-            var second = new Todo { Title = "Second", Ordinal = 1 };
-            var third = new Todo { Title = "Third", Ordinal = 2 };
+            var first = Todo.Create("First", 0);
+            var second = Todo.Create("Second", 1);
+            var third = Todo.Create("Third", 2);
             context.Todos.AddRange(first, second, third);
             context.SaveChanges();
 
@@ -37,11 +37,11 @@ public class OrdinalEfCoreExtensionTests
         }
 
         using var readContext = new TestDbContext(options);
-        var todos = readContext.Todos.ToDictionary(t => t.Id, t => t.Ordinal);
+        var todos = readContext.Todos.ToDictionary(t => t.Id, t => t.SortOrder);
 
-        Assert.Equal(0u, todos[thirdId]);
-        Assert.Equal(1u, todos[firstId]);
-        Assert.Equal(2u, todos[secondId]);
+        Assert.Equal(0, todos[thirdId]);
+        Assert.Equal(1, todos[firstId]);
+        Assert.Equal(2, todos[secondId]);
     }
 
     [Fact]
@@ -56,7 +56,7 @@ public class OrdinalEfCoreExtensionTests
         using (var context = new TestDbContext(options))
         {
             context.Database.EnsureCreated();
-            var todo = new Todo { Title = "Only", Ordinal = 0 };
+            var todo = Todo.Create("Only", 0);
             context.Todos.Add(todo);
             context.SaveChanges();
             id = todo.Id;
@@ -80,9 +80,9 @@ public class OrdinalEfCoreExtensionTests
         {
             setupContext.Database.EnsureCreated();
 
-            var first = new Todo { Title = "First", Ordinal = 0 };
-            var second = new Todo { Title = "Second", Ordinal = 1 };
-            var third = new Todo { Title = "Third", Ordinal = 2 };
+            var first = Todo.Create("First", 0);
+            var second = Todo.Create("Second", 1);
+            var third = Todo.Create("Third", 2);
             setupContext.Todos.AddRange(first, second, third);
             setupContext.SaveChanges();
 
@@ -115,9 +115,9 @@ public class OrdinalEfCoreExtensionTests
         {
             setupContext.Database.EnsureCreated();
 
-            var first = new Todo { Title = "First", Ordinal = 0 };
-            var second = new Todo { Title = "Second", Ordinal = 1 };
-            var third = new Todo { Title = "Third", Ordinal = 2 };
+            var first = Todo.Create("First", 0);
+            var second = Todo.Create("Second", 1);
+            var third = Todo.Create("Third", 2);
             setupContext.Todos.AddRange(first, second, third);
             setupContext.SaveChanges();
 
@@ -138,7 +138,7 @@ public class OrdinalEfCoreExtensionTests
         var expectedSql =
             $"""
              UPDATE "Todos" AS "t"
-             SET "Ordinal" = CASE
+             SET "SortOrder" = CASE
                  WHEN "t"."Id" = {thirdId} THEN 0
                  WHEN "t"."Id" = {firstId} THEN 1
                  ELSE 2
@@ -192,7 +192,7 @@ public class OrdinalEfCoreExtensionTests
     public async Task ReorderAsync_ThrowsOnNullSource()
     {
         var exception = await Assert.ThrowsAsync<ArgumentNullException>(
-            () => OrdinalEfCoreExtensions.ReorderAsync<Todo, int>(null!, [1], TestContext.Current.CancellationToken));
+            () => SortableEfCoreExtensions.ReorderAsync<Todo, int>(null!, [1], TestContext.Current.CancellationToken));
 
         Assert.Equal("source", exception.ParamName);
     }
@@ -229,7 +229,7 @@ public class OrdinalEfCoreExtensionTests
             setupContext.Database.EnsureCreated();
 
             var todos = Enumerable.Range(0, count)
-                .Select(i => new Todo { Title = $"Todo {i}", Ordinal = (uint)i })
+                .Select(i => Todo.Create($"Todo {i}", i))
                 .ToArray();
             setupContext.Todos.AddRange(todos);
             setupContext.SaveChanges();
@@ -237,7 +237,7 @@ public class OrdinalEfCoreExtensionTests
             ids = [.. todos.Select(t => t.Id)];
         }
 
-        // Reverse the order so every ordinal actually changes.
+        // Reverse the order so every sort order actually changes.
         var idsInOrder = ids.Reverse().ToArray();
 
         var counter = new NonQueryCommandCounter();
@@ -252,15 +252,15 @@ public class OrdinalEfCoreExtensionTests
         Assert.Equal(1, counter.Count);
 
         using var readContext = new TestDbContext(options);
-        var ordinals = readContext.Todos.ToDictionary(t => t.Id, t => t.Ordinal);
+        var sortOrders = readContext.Todos.ToDictionary(t => t.Id, t => t.SortOrder);
 
-        Assert.Equal(0u, ordinals[idsInOrder[0]]);
-        Assert.Equal((uint)(count / 2), ordinals[idsInOrder[count / 2]]);
-        Assert.Equal((uint)(count - 1), ordinals[idsInOrder[^1]]);
+        Assert.Equal(0, sortOrders[idsInOrder[0]]);
+        Assert.Equal((int)(count / 2), sortOrders[idsInOrder[count / 2]]);
+        Assert.Equal((int)(count - 1), sortOrders[idsInOrder[^1]]);
     }
 
     [Fact]
-    public async Task ReorderAsync_AboveBatchThreshold_IssuesMultipleUpdateStatementsWithAbsoluteOrdinals()
+    public async Task ReorderAsync_AboveBatchThreshold_IssuesMultipleUpdateStatementsWithAbsoluteSortOrders()
     {
         const int count = 2500;
 
@@ -274,7 +274,7 @@ public class OrdinalEfCoreExtensionTests
             setupContext.Database.EnsureCreated();
 
             var todos = Enumerable.Range(0, count)
-                .Select(i => new Todo { Title = $"Todo {i}", Ordinal = (uint)i })
+                .Select(i => Todo.Create($"Todo {i}", i))
                 .ToArray();
             setupContext.Todos.AddRange(todos);
             setupContext.SaveChanges();
@@ -297,11 +297,11 @@ public class OrdinalEfCoreExtensionTests
         Assert.Equal(3, counter.Count);
 
         using var readContext = new TestDbContext(options);
-        var ordinals = readContext.Todos.ToDictionary(t => t.Id, t => t.Ordinal);
+        var sortOrders = readContext.Todos.ToDictionary(t => t.Id, t => t.SortOrder);
 
         for (var i = 0; i < idsInOrder.Length; i++)
         {
-            Assert.Equal((uint)i, ordinals[idsInOrder[i]]);
+            Assert.Equal((int)i, sortOrders[idsInOrder[i]]);
         }
     }
 

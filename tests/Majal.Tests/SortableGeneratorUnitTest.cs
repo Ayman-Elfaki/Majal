@@ -1,50 +1,48 @@
-using Majal.Generators.Archivables;
 using Majal.Generators.Entities;
+using Majal.Generators.Sortables;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 
 namespace Majal.Tests;
 
-public class ArchivableGeneratorUnitTest
+public class SortableGeneratorUnitTest
 {
-    private const string Namespace = ArchivableGenerator.AttributeNamespace;
+    private const string EntitiesNamespace = SortableGenerator.AttributeNamespace;
 
     [Fact]
-    public void GeneratesArchivableEntity()
+    public void GeneratesSortableEntity()
     {
         const string source =
             $"""
-             using {Namespace};
+             using {EntitiesNamespace};
 
              [Entity<int>]
-             [Archivable]
-             public partial class ArchivableEntity;
+             [Sortable]
+             public partial class SortableEntity;
              """;
 
         var compilation = CreateCompilation(source);
 
-
-        var driver = CSharpGeneratorDriver.Create(new ArchivableGenerator(), new EntityGenerator());
+        var driver = CSharpGeneratorDriver.Create(new SortableGenerator(), new EntityGenerator());
         var result = driver.RunGenerators(compilation, TestContext.Current.CancellationToken);
 
         var runResult = result.GetRunResult();
         var generated = runResult.GeneratedTrees
-            .FirstOrDefault(t => t.FilePath.Contains("Archivable.g.cs", StringComparison.OrdinalIgnoreCase))
+            .FirstOrDefault(t => t.FilePath.Contains("Sortable.g.cs", StringComparison.OrdinalIgnoreCase))
             ?.ToString();
 
         string[] markers =
         [
-            $"global::{Namespace}.IArchivable"
+            $"global::{EntitiesNamespace}.ISortable"
         ];
 
-        var classDefinition = $"public partial class ArchivableEntity : {string.Join(", ", markers)}";
+        var classDefinition = $"public partial class SortableEntity : {string.Join(", ", markers)}";
 
         Assert.NotNull(generated);
         Assert.Contains(classDefinition, generated);
-        Assert.Contains("public global::System.Boolean IsArchived { get; set; }", generated);
-        Assert.Contains("public global::System.DateTimeOffset? ArchivedOn { get; set; }", generated);
+        Assert.Contains("public global::System.Int32 SortOrder { get; private set; }", generated);
+        Assert.Contains("public void MoveTo(global::System.Int32 sortOrder)", generated);
     }
-
 
     private static CSharpCompilation CreateCompilation(string source)
     {
@@ -54,8 +52,8 @@ public class ArchivableGeneratorUnitTest
         [
             MetadataReference.CreateFromFile(typeof(object).Assembly.Location),
             MetadataReference.CreateFromFile(typeof(List<>).Assembly.Location),
-            MetadataReference.CreateFromFile(typeof(EntityGenerator).Assembly.Location),
-            MetadataReference.CreateFromFile(typeof(EntityAttribute<>).Assembly.Location),
+            MetadataReference.CreateFromFile(typeof(SortableGenerator).Assembly.Location),
+            MetadataReference.CreateFromFile(typeof(SortableAttribute).Assembly.Location),
             MetadataReference.CreateFromFile(System.Reflection.Assembly.Load("netstandard").Location),
             MetadataReference.CreateFromFile(System.Reflection.Assembly.Load("System.Runtime").Location),
         ];

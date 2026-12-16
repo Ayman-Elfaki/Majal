@@ -78,7 +78,7 @@ public class EntityTemplate(EntityGenerator.EntityData data) : EntityTemplateBas
             WriteLine("/// <summary>");
             WriteLine($"/// Initializes a new instance of <see cref=\"{data.RawTypeName}\"/>.");
             WriteLine("/// </summary>");
-            WriteLine($"protected {data.RawTypeName}()");
+            WriteLine($"{(data.IsSealed ? "private" : "protected")} {data.RawTypeName}()");
             WriteLine("{");
             WriteLine("}");
         }
@@ -86,7 +86,9 @@ public class EntityTemplate(EntityGenerator.EntityData data) : EntityTemplateBas
         if (!data.Properties.Contains("Id"))
         {
             WriteLine("/// <inheritdoc />");
-            WriteLine($"public {data.IdType} Id {{ get; set; }} = default!;");
+            var setter = data.IsSealed ? "private init" : "protected init";
+            var initializer = data.IdInitializer ?? "default!";
+            WriteLine($"public {data.IdType} Id {{ get; {setter}; }} = {initializer};");
         }
 
         WriteForeignKeys(data.ForeignKeys, data.Properties);
@@ -98,6 +100,7 @@ public class EntityTemplate(EntityGenerator.EntityData data) : EntityTemplateBas
         PushIndent();
         WriteLine($"if (obj is not {data.TypeName} other) return false;");
         WriteLine("if (ReferenceEquals(this, other)) return true;");
+        WriteLine("if (other.GetType() != GetType()) return false;");
         WriteLine("if (IsTransient() || other.IsTransient()) return false;");
         WriteLine("return Id.Equals(other.Id);");
         PopIndent();
@@ -133,7 +136,7 @@ public class EntityTemplate(EntityGenerator.EntityData data) : EntityTemplateBas
         WriteLine($"public override {IntType} GetHashCode()");
         WriteLine("{");
         PushIndent();
-        WriteLine("return (GetType().ToString() + Id).GetHashCode();");
+        WriteLine("return (GetType(), Id).GetHashCode();");
         PopIndent();
         WriteLine("}");
         WriteLine("");

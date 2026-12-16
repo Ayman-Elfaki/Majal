@@ -56,7 +56,7 @@ public class TranslatableConventionTemplate : BaseTemplate
         WriteLine($"var lambda = {ExpressionsType}.Lambda(body, parameter);");
         WriteLine("");
         WriteLine("// Set the query filter");
-        WriteLine("entityType.SetQueryFilter(nameof(ITranslatable<>), lambda);");
+        WriteLine("entityType.SetQueryFilter(MajalQueryFilters.Translation, lambda);");
         PopIndent();
         WriteLine("}");
         PopIndent();
@@ -78,7 +78,7 @@ public class TranslatableConventionTemplate : BaseTemplate
         WriteLine("{");
         PushIndent();
         WriteLine($"return {EfCoreNamespace}.EntityFrameworkQueryableExtensions");
-        WriteLine($"    .IgnoreQueryFilters(source, [nameof({MajalNamespace}.ITranslatable<> )]);");
+        WriteLine($"    .IgnoreQueryFilters(source, MajalQueryFilters.TranslationOnly);");
         PopIndent();
         WriteLine("}");
         PopIndent();

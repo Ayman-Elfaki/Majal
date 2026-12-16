@@ -4,12 +4,12 @@ using Majal.Common.Abstractions;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Text;
 
-namespace Majal.Generators.Ordinals;
+namespace Majal.Generators.SoftDeletables;
 
 [Generator]
-public sealed class OrdinalGenerator : BaseGenerator<OrdinalGenerator.OrdinalData>
+public sealed class SoftDeletableGenerator : BaseGenerator<SoftDeletableGenerator.SoftDeletableData>
 {
-    public readonly record struct OrdinalData
+    public readonly record struct SoftDeletableData
     {
         public string TypeName { get; }
         public string RawTypeName { get; }
@@ -17,7 +17,7 @@ public sealed class OrdinalGenerator : BaseGenerator<OrdinalGenerator.OrdinalDat
         public string Namespace { get; }
         public EquatableList<string> Properties { get; }
 
-        public OrdinalData(string typeName, string @namespace, string[] properties, string rawTypeName)
+        public SoftDeletableData(string typeName, string @namespace, string[] properties, string rawTypeName)
         {
             TypeName = typeName;
             Namespace = @namespace;
@@ -27,10 +27,9 @@ public sealed class OrdinalGenerator : BaseGenerator<OrdinalGenerator.OrdinalDat
     }
 
     public const string AttributeNamespace = "Majal";
-    public const string AttributeName = nameof(OrdinalAttribute);
+    public const string AttributeName = nameof(SoftDeletableAttribute);
 
-    private const string EntityAttributeName = "EntityAttribute";
-    private const string FilenameSuffix = ".Ordinal.g.cs";
+    private const string FilenameSuffix = ".SoftDeletable.g.cs";
     protected override string AttributeFullName => $"{AttributeNamespace}.{AttributeName}";
 
     public override void Initialize(IncrementalGeneratorInitializationContext context)
@@ -45,30 +44,22 @@ public sealed class OrdinalGenerator : BaseGenerator<OrdinalGenerator.OrdinalDat
 
         context.RegisterImplementationSourceOutput(provider, (productionContext, source) =>
         {
-            OrdinalData[] entities = [..source];
+            SoftDeletableData[] entities = [..source];
 
             foreach (var data in entities)
             {
-                var template = new OrdinalTemplate { Data = data };
+                var template = new SoftDeletableTemplate { Data = data };
                 var code = template.TransformText();
                 productionContext.AddSource($"{data.RawTypeName}{FilenameSuffix}", SourceText.From(code, Encoding.UTF8));
             }
         });
     }
 
-    protected override OrdinalData? Transform(GeneratorAttributeSyntaxContext context, CancellationToken ct)
+    protected override SoftDeletableData? Transform(GeneratorAttributeSyntaxContext context, CancellationToken ct)
     {
         if (context.TargetSymbol is not INamedTypeSymbol classSymbol) return null;
 
-        var hasEntityAttribute = classSymbol.GetAttributes()
-            .Any(a =>
-                a.AttributeClass is { Name: EntityAttributeName } &&
-                a.AttributeClass.ContainingNamespace.ToDisplayString() == AttributeNamespace
-            );
-
-        if (!hasEntityAttribute) return null;
-
-        return new OrdinalData(
+        return new SoftDeletableData(
             typeName: classSymbol.GetTypeNameWithGenerics(),
             rawTypeName: classSymbol.Name,
             @namespace: classSymbol.GetNamespace(),

@@ -149,7 +149,7 @@ internal static class ForwardMappingBuilder
             return BuildExpressionForMember(src, directMatch, dtoPropName, dtoPropType, isNullable, context);
         }
 
-        // 3b. Synthesized member from entity / audit / ordinal / archivable attributes
+        // 3b. Synthesized member from entity / audit / sort order / soft-deletable attributes
         if (IsSynthesizedMember(sourceSymbol, dtoPropName))
         {
             var src = $"source.{dtoPropName}";
@@ -479,24 +479,24 @@ internal static class ForwardMappingBuilder
             if (string.Equals(propName, "Id", StringComparison.OrdinalIgnoreCase) && IsEntityType(curr))
                 return true;
 
-            if (string.Equals(propName, "CreatedOn", StringComparison.OrdinalIgnoreCase) &&
+            if (string.Equals(propName, "CreatedAt", StringComparison.OrdinalIgnoreCase) &&
                 curr.HasAnyMajaAttribute("AuditableAttribute"))
                 return true;
 
-            if (string.Equals(propName, "UpdatedOn", StringComparison.OrdinalIgnoreCase) &&
+            if (string.Equals(propName, "UpdatedAt", StringComparison.OrdinalIgnoreCase) &&
                 curr.HasAnyMajaAttribute("AuditableAttribute"))
                 return true;
 
-            if (string.Equals(propName, "Ordinal", StringComparison.OrdinalIgnoreCase) &&
-                curr.HasAnyMajaAttribute("OrdinalAttribute"))
+            if (string.Equals(propName, "SortOrder", StringComparison.OrdinalIgnoreCase) &&
+                curr.HasAnyMajaAttribute("SortableAttribute"))
                 return true;
 
-            if (string.Equals(propName, "IsArchived", StringComparison.OrdinalIgnoreCase) &&
-                curr.HasAnyMajaAttribute("ArchivableAttribute"))
+            if (string.Equals(propName, "IsDeleted", StringComparison.OrdinalIgnoreCase) &&
+                curr.HasAnyMajaAttribute("SoftDeletableAttribute"))
                 return true;
 
-            if (string.Equals(propName, "ArchivedOn", StringComparison.OrdinalIgnoreCase) &&
-                curr.HasAnyMajaAttribute("ArchivableAttribute"))
+            if (string.Equals(propName, "DeletedAt", StringComparison.OrdinalIgnoreCase) &&
+                curr.HasAnyMajaAttribute("SoftDeletableAttribute"))
                 return true;
         }
 

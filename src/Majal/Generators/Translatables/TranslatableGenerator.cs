@@ -36,7 +36,8 @@ public sealed class TranslatableGenerator : BaseGenerator<TranslatableGenerator.
         EquatableList<string>? SupportedLocales,
         string? Namespace,
         string? ExceptionType = null,
-        bool ExceptionHasStringConstructor = true
+        bool ExceptionHasStringConstructor = true,
+        bool GenerateLocalizedText = true
     );
 
     public const string AttributeNamespace = "Majal";
@@ -89,6 +90,18 @@ public sealed class TranslatableGenerator : BaseGenerator<TranslatableGenerator.
             var code = template.TransformText();
             productionContext.AddSource("TranslatableExtensions.g.cs",
                 SourceText.From(code, Encoding.UTF8));
+
+            if (!options.GenerateLocalizedText) return;
+
+            var localizedText = new LocalizedTextTemplate
+            {
+                Namespace = ns,
+                Locales = [.. locales],
+                ExceptionType = options.ExceptionType,
+                ExceptionHasStringConstructor = options.ExceptionHasStringConstructor
+            };
+            productionContext.AddSource("LocalizedText.g.cs",
+                SourceText.From(localizedText.TransformText(), Encoding.UTF8));
         });
 
         var provider = genericProvider.Combine(nonGenericProvider).Combine(optionsProvider);
@@ -149,6 +162,7 @@ public sealed class TranslatableGenerator : BaseGenerator<TranslatableGenerator.
         string? customNamespace = null;
         string? exceptionType = null;
         var exceptionHasStringConstructor = true;
+        var generateLocalizedText = true;
 
         var exceptionBaseSymbol = compilation.GetTypeByMetadataName("System.Exception");
 
@@ -172,6 +186,10 @@ public sealed class TranslatableGenerator : BaseGenerator<TranslatableGenerator.
                 exceptionHasStringConstructor = exType.Constructors.Any(c =>
                     c.Parameters.Length == 1 &&
                     c.Parameters[0].Type.SpecialType == SpecialType.System_String);
+            }
+            else if (arg is { Key: nameof(TranslatableOptionsAttribute.GenerateLocalizedText), Value.Value: bool generate })
+            {
+                generateLocalizedText = generate;
             }
             else if (arg.Key == nameof(TranslatableOptionsAttribute.SupportedLocales))
             {
@@ -238,7 +256,8 @@ public sealed class TranslatableGenerator : BaseGenerator<TranslatableGenerator.
             locales is not null ? new EquatableList<string>(locales) : null,
             customNamespace,
             exceptionType,
-            exceptionHasStringConstructor
+            exceptionHasStringConstructor,
+            generateLocalizedText
         );
     }
-}
+}

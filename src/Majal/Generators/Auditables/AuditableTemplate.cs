@@ -23,10 +23,25 @@ public class AuditableTemplate : BaseTemplate
         WriteLine("{");
         PushIndent();
         WriteLine("/// <inheritdoc />");
-        WriteLine($"public {SystemNamespace}.DateTimeOffset CreatedOn {{ get; set; }}");
+        WriteLine($"public {SystemNamespace}.DateTimeOffset CreatedAt {{ get; private set; }}");
         WriteLine("");
         WriteLine("/// <inheritdoc />");
-        WriteLine($"public {SystemNamespace}.DateTimeOffset? UpdatedOn {{ get; set; }}");
+        WriteLine($"public {SystemNamespace}.DateTimeOffset UpdatedAt {{ get; private set; }}");
+        WriteLine("");
+        WriteLine($"void {MajalNamespace}.IAuditable.StampCreated({SystemNamespace}.DateTimeOffset now)");
+        WriteLine("{");
+        PushIndent();
+        WriteLine("CreatedAt = now;");
+        WriteLine("UpdatedAt = now;");
+        PopIndent();
+        WriteLine("}");
+        WriteLine("");
+        WriteLine($"void {MajalNamespace}.IAuditable.StampUpdated({SystemNamespace}.DateTimeOffset now)");
+        WriteLine("{");
+        PushIndent();
+        WriteLine("UpdatedAt = now;");
+        PopIndent();
+        WriteLine("}");
         PopIndent();
         WriteLine("}");
 

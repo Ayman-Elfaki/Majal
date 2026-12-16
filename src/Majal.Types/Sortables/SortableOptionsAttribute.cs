@@ -6,7 +6,7 @@ namespace Majal;
 /// Sets assembly-level defaults for <c>ReorderAsync</c> batching.
 /// </summary>
 [AttributeUsage(AttributeTargets.Assembly)]
-public sealed class OrdinalOptionsAttribute : Attribute
+public sealed class SortableOptionsAttribute : Attribute
 {
     /// <summary>
     /// Gets or sets the <c>idsInOrder</c> count above which <c>ReorderAsync</c> splits its work

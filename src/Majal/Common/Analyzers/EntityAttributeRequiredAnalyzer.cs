@@ -1,9 +1,9 @@
 using System.Collections.Immutable;
 using Majal.Generators.Aggregates;
-using Majal.Generators.Archivables;
+using Majal.Generators.SoftDeletables;
 using Majal.Generators.Auditables;
 using Majal.Generators.Entities;
-using Majal.Generators.Ordinals;
+using Majal.Generators.Sortables;
 using Majal.Generators.Translatables;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Diagnostics;
@@ -47,7 +47,7 @@ public sealed class EntityAttributeRequiredAnalyzer : DiagnosticAnalyzer
             .Any(a => a.AttributeClass is
             {
                 Name: AggregateGenerator.AttributeName or AuditableGenerator.AttributeName
-                or ArchivableGenerator.AttributeName or OrdinalGenerator.AttributeName
+                or SoftDeletableGenerator.AttributeName or SortableGenerator.AttributeName
                 or TranslatableGenerator.AttributeName
             });
 
