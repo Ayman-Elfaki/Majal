@@ -18,7 +18,7 @@ public class SortableFunctionalTests
     {
         var step = new Step { Name = "Step 1" };
 
-        Assert.Throws<ArgumentOutOfRangeException>(() => step.MoveTo(-1));
+        Assert.Equal("negative", Assert.Throws<DomainException>(() => step.MoveTo(-1)).Code);
     }
 }
 

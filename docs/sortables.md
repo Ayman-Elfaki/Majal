@@ -26,7 +26,7 @@ public partial class MenuItem : global::Majal.ISortable
 {
     public int SortOrder { get; private set; }
 
-    public void MoveTo(int sortOrder);   // rejects a negative position
+    public void MoveTo(int sortOrder);   // a negative position throws DomainException ("negative")
 }
 ```
 
@@ -40,4 +40,5 @@ await db.MenuItems.Where(i => i.MenuId == menuId).ReorderAsync(idsInOrder, ct);
 ```
 
 It issues `UPDATE ... SET SortOrder = CASE ...` statements through `ExecuteUpdateAsync`, split into batches for long
-lists. Tune the batching with `[assembly: SortableOptions(BatchThreshold = 1000, BatchSize = 100)]`.
+lists. Rows of the query that the list leaves out then move after the listed ones, keeping their relative order, so
+no two rows share a position. The statements bypass interceptors, so invalidate any cached data yourself. Tune the batching with `[assembly: SortableOptions(BatchThreshold = 1000, BatchSize = 100)]`.

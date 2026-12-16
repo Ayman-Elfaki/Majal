@@ -94,7 +94,7 @@ public class EShopE2ETests : IClassFixture<EShopApplicationFactory>
             var items = page["items"]!.AsArray();
             names.AddRange(items.Select(i => i!["name"]!.GetValue<string>()));
             if (!page["hasNext"]!.GetValue<bool>()) break;
-            after = items[^1]!["id"]!.GetValue<Guid>().ToString();
+            after = Uri.EscapeDataString(page["endCursor"]!.GetValue<string>());
         }
 
         var all = JsonNode.Parse(await _client.GetStringAsync("/categories", ct))!.AsArray();

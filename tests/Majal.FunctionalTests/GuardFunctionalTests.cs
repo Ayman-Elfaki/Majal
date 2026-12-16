@@ -1,5 +1,13 @@
 namespace Majal.FunctionalTests;
 
+[Flags]
+public enum Permission
+{
+    None = 0,
+    Read = 1,
+    Write = 2,
+}
+
 public class GuardFunctionalTests
 {
     [Fact]
@@ -76,5 +84,34 @@ public class GuardFunctionalTests
         Assert.Equal(nameof(Document), missing.Resource);
         Assert.Equal("conflict", conflict.Code);
         Assert.IsAssignableFrom<DomainException>(conflict);
+    }
+
+    [Fact]
+    public void Defined_AcceptsCombinationsOfFlags_ButNotUnknownBits()
+    {
+        Assert.Equal(Permission.Read | Permission.Write, Guard.Defined(Permission.Read | Permission.Write, "Permission"));
+        Assert.Throws<DomainException>(() => Guard.Defined((Permission)4, "Permission"));
+    }
+
+    [Fact]
+    public void Url_KeepsPercentEncoding()
+    {
+        Assert.Equal("https://x.com/a%20b?q=1&r=%26", Guard.Url("https://x.com/a%20b?q=1&r=%26"));
+    }
+
+    [Theory]
+    [InlineData("a@b")]
+    [InlineData("a@b.")]
+    [InlineData("a@.com")]
+    public void Email_RequiresADottedDomain(string email)
+    {
+        Assert.Equal("invalid_email", Assert.Throws<DomainException>(() => Guard.Email(email)).Code);
+    }
+
+    [Fact]
+    public void MaxLength_UsesItsCodeForTheLength_AndRequiredForBlank()
+    {
+        Assert.Equal("required", Assert.Throws<DomainException>(() => Guard.MaxLength(" ", 5, "Name", "name_too_long")).Code);
+        Assert.Equal("name_too_long", Assert.Throws<DomainException>(() => Guard.MaxLength("toolong", 5, "Name", "name_too_long")).Code);
     }
 }

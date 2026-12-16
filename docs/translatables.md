@@ -110,7 +110,7 @@ name.In("ar-SA");   // "جناح الحديقة"; matched on the language, unkno
 ```
 
 - `LocalizedText` trims each value and throws (`DomainException` with code `required`, or your `ExceptionType`) when one is blank, so
-  readers never get an empty string.
+  new values are never empty. Reading a stored value does not re-run the check, so one bad row cannot break a query.
 - `OptionalLocalizedText` stores blanks as `null`, and `In(...)` falls back to another locale that has text.
   `OptionalLocalizedText.Empty` has none.
 - Locale codes become property names: `en` → `En`, `pt-BR` → `PtBr`.
@@ -131,7 +131,8 @@ logo.In("ar");     // englishLogoId: a missing locale falls back to the first pr
 logo.Values();     // the distinct present values, e.g. to check that every referenced asset exists
 ```
 
-A locale left at `default` is missing, so use a nullable `T`. Map it like `LocalizedText`, as a JSON or complex column.
+A locale is missing when it is `null` (or a blank string), so use a nullable `T` when a locale may have no value; a `0`
+in a `Localized<int>` is a value. Map it like `LocalizedText`, as a JSON or complex column.
 
 ## Benefits
 

@@ -70,17 +70,27 @@ public class QueryableExtensionsTemplate : BaseTemplate
             /// <paramref name="except"/> matches <paramref name="clash"/>, such as a name or slug that must be unique. Pass the
             /// entity being edited as <paramref name="except"/>, or <see langword="null"/> when creating one.
             /// </summary>
+            /// <remarks>
+            /// By default the check ignores the query filters, so that soft-deleted rows and rows outside the current scope
+            /// clash too, exactly as a plain unique index sees them. Pass <paramref name="ignoreQueryFilters"/> as
+            /// <see langword="false"/> when the index is filtered the same way (for example
+            /// <c>HasFilter(""DeletedAt" IS NULL")</c>), or put the scope into <paramref name="clash"/>. Keep the unique index
+            /// either way: two concurrent requests can both pass the check.
+            /// </remarks>
             public static async global::System.Threading.Tasks.Task EnsureUniqueAsync<TEntity>(
                 this global::System.Linq.IQueryable<TEntity> source,
                 global::System.Linq.Expressions.Expression<global::System.Func<TEntity, bool>> clash,
                 TEntity? except,
                 string message,
                 string? code = "not_unique",
+                bool ignoreQueryFilters = true,
                 global::System.Threading.CancellationToken cancellationToken = default)
                 where TEntity : class
             {
                 if (source is null) throw new global::System.ArgumentNullException(nameof(source));
 
+                if (ignoreQueryFilters)
+                    source = global::Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions.IgnoreQueryFilters(source);
                 var candidates = global::System.Linq.Queryable.Where(source, clash);
                 if (except is not null)
                     candidates = global::System.Linq.Queryable.Where(candidates, e => e != except);

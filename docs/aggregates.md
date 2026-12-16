@@ -102,8 +102,13 @@ builder.Services.AddScoped<IDomainEventReaction<OrderPlaced>, ReserveStock>();
 
 - Reactions run before the save writes anything, and their changes are saved with the command's. A reaction that
   throws aborts the save.
-- Each event is reacted to once, even across several saves. Events a reaction raises get their own reactions in the
-  same save, up to `MajalDomainEventInterceptor.MaxReactionPasses` rounds.
+- Each reaction handles an event once, even across several saves. When one throws, the next save of the same context
+  runs that reaction again, but not the ones that already succeeded. Events a reaction raises get their own reactions
+  in the same save, up to `MajalDomainEventInterceptor.MaxReactionPasses` rounds.
+- A reaction must not call `SaveChanges`: its changes are saved with the command's, and a save from inside a reaction
+  throws `InvalidOperationException` (otherwise it would commit half the command).
+- Reactions are resolved from the context's services; see
+  [EF Core Integration](ef-core.md#domain-event-reactions-majaldomaineventinterceptor) for pooled and hand-made contexts.
 - Events stay on the aggregate, so you can still `DequeueDomainEvents()` after the commit and publish them for work
   that calls other services or may run later.
 - Events must be reference types (records or classes), which `IDomainEvent` records are.

@@ -69,7 +69,7 @@ public class SortableEfCoreExtensionTests
     }
 
     [Fact]
-    public async Task ReorderAsync_IssuesASingleUpdateStatement()
+    public async Task ReorderAsync_IssuesOneUpdate_PlusOneForUnlistedRows()
     {
         using var connection = new SqliteConnection("Data Source=:memory:");
         connection.Open();
@@ -100,7 +100,7 @@ public class SortableEfCoreExtensionTests
         using var context = new TestDbContext(options);
         await context.Todos.ReorderAsync([thirdId, firstId, secondId], TestContext.Current.CancellationToken);
 
-        Assert.Equal(1, counter.Count);
+        Assert.Equal(2, counter.Count);
     }
 
     [Fact]
@@ -215,7 +215,7 @@ public class SortableEfCoreExtensionTests
     }
 
     [Fact]
-    public async Task ReorderAsync_AtBatchThreshold_IssuesSingleUpdateStatement()
+    public async Task ReorderAsync_AtBatchThreshold_IssuesOneUpdate_PlusOneForUnlistedRows()
     {
         const int count = 1000;
 
@@ -249,7 +249,7 @@ public class SortableEfCoreExtensionTests
         using var context = new TestDbContext(options);
         await context.Todos.ReorderAsync(idsInOrder, TestContext.Current.CancellationToken);
 
-        Assert.Equal(1, counter.Count);
+        Assert.Equal(2, counter.Count);
 
         using var readContext = new TestDbContext(options);
         var sortOrders = readContext.Todos.ToDictionary(t => t.Id, t => t.SortOrder);
@@ -294,7 +294,7 @@ public class SortableEfCoreExtensionTests
         await context.Todos.ReorderAsync(idsInOrder, TestContext.Current.CancellationToken);
 
         // 2500 ids exceeds the 1000 default threshold, so it splits into 1000/1000/500 batches.
-        Assert.Equal(3, counter.Count);
+        Assert.Equal(4, counter.Count);
 
         using var readContext = new TestDbContext(options);
         var sortOrders = readContext.Todos.ToDictionary(t => t.Id, t => t.SortOrder);
@@ -316,8 +316,11 @@ public class SortableEfCoreExtensionTests
             InterceptionResult<int> result,
             CancellationToken cancellationToken = default)
         {
-            CommandText = command.CommandText;
-            ParameterValues = [.. command.Parameters.Cast<DbParameter>().Select(p => p.Value)];
+            if (CommandText is null)
+            {
+                CommandText = command.CommandText;
+                ParameterValues = [.. command.Parameters.Cast<DbParameter>().Select(p => p.Value)];
+            }
             return base.NonQueryExecutingAsync(command, eventData, result, cancellationToken);
         }
     }
@@ -335,5 +338,27 @@ public class SortableEfCoreExtensionTests
             Count++;
             return base.NonQueryExecutingAsync(command, eventData, result, cancellationToken);
         }
+    }
+
+    [Fact]
+    public async Task ReorderAsync_MovesUnlistedRowsAfterTheListedOnes_KeepingThemUnique()
+    {
+        using var connection = new SqliteConnection("Data Source=:memory:");
+        connection.Open();
+        var options = new DbContextOptionsBuilder<TestDbContext>().UseSqlite(connection).Options;
+        using var db = new TestDbContext(options);
+        db.Database.EnsureCreated();
+        var a = Todo.Create("a", 0);
+        var b = Todo.Create("b", 1);
+        var c = Todo.Create("c", 2);
+        db.Todos.AddRange(a, b, c);
+        db.SaveChanges();
+
+        await db.Todos.ReorderAsync([c.Id], TestContext.Current.CancellationToken);
+
+        using var read = new TestDbContext(options);
+        Assert.Equal(["c", "a", "b"], read.Todos.OrderBy(t => t.SortOrder).Select(t => t.Title).ToList());
+        var orders = read.Todos.Select(t => t.SortOrder).ToList();
+        Assert.Equal(orders.Count, orders.Distinct().Count());
     }
 }

@@ -74,4 +74,12 @@ public class LocalizedTextFunctionalTests
         Assert.Equal("banner-en.png", banner.In("fr"));
         Assert.Equal(new Localized<string?>("banner-en.png", "banner-ar.png"), banner);
     }
+
+    [Fact]
+    public void Localized_TreatsNullAndBlankAsMissing_ButNotZero()
+    {
+        Assert.Equal("مرحبا", new Localized<string?>(" ", "مرحبا").In("en"));
+        Assert.Equal(0, new Localized<int>(0, 5).In("en"));
+        Assert.False(new Localized<int>(0, 0).IsEmpty);
+    }
 }

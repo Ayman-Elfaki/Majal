@@ -37,7 +37,9 @@ public class SortableEfCoreTemplate(SortableBatchOptions options) : BaseTemplate
         WriteLine("/// the update is split into fixed-size batches, each issued as its own <c>UPDATE</c> statement,");
         WriteLine("/// to keep the generated SQL CASE expression and IN list bounded. Regardless of batching, the");
         WriteLine("/// sort order persisted for each entity is always its absolute (zero-based) position within");
-        WriteLine("/// <paramref name=\"idsInOrder\"/>.");
+        WriteLine("/// <paramref name=\"idsInOrder\"/>. Rows of <paramref name=\"source\"/> that the list leaves out keep their");
+        WriteLine("/// relative order after the listed ones, so positions stay unique. Pass a filtered query (one list's items)");
+        WriteLine("/// to reorder part of a table. The statements bypass interceptors, so cached data is not invalidated.");
         WriteLine("/// </remarks>");
         WriteLine("/// <exception cref=\"global::System.ArgumentNullException\">");
         WriteLine("/// <paramref name=\"source\"/> or <paramref name=\"idsInOrder\"/> is <see langword=\"null\"/>.");
@@ -93,6 +95,17 @@ public class SortableEfCoreTemplate(SortableBatchOptions options) : BaseTemplate
         PopIndent();
         PopIndent();
         WriteLine("}");
+        WriteLine("");
+        WriteLine("// Rows of source that idsInOrder leaves out move after the listed ones, keeping their relative order, so no");
+        WriteLine("// two rows end up with the same position.");
+        WriteLine("var listedIds = global::System.Linq.Enumerable.ToArray(idsInOrder);");
+        WriteLine("var listedCount = listedIds.Length;");
+        WriteLine($"await {EfCoreNamespace}.EntityFrameworkQueryableExtensions.ExecuteUpdateAsync(");
+        PushIndent();
+        WriteLine($"{LinqNamespace}.Queryable.Where(source, e => !listedIds.Contains(e.Id)),");
+        WriteLine("setters => setters.SetProperty(e => e.SortOrder, e => e.SortOrder + listedCount),");
+        WriteLine("cancellationToken);");
+        PopIndent();
         PopIndent();
         WriteLine("}");
         WriteLine("");

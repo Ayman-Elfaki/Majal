@@ -114,6 +114,54 @@ public class ScopeFilterConventionTemplate : BaseTemplate
                 return null;
             }
 
+            private static readonly global::System.Collections.Concurrent.ConcurrentDictionary<global::System.Type, ScopeKey?> Keys = new();
+
+            /// <summary>
+            /// Throws a <see cref="ScopeViolationException"/> when an added, modified or deleted entity's filtered scope key
+            /// (its current value, and for a modified or deleted row also its original one) is outside the context's
+            /// restricted scope. The query filter hides such rows from reads; this keeps them from being written too.
+            /// </summary>
+            public static void EnsureWritable(
+                global::Microsoft.EntityFrameworkCore.DbContext context,
+                global::Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry entry)
+            {
+                if (entry.Metadata.IsOwned()) return;
+                if (entry.State is not (global::Microsoft.EntityFrameworkCore.EntityState.Added
+                    or global::Microsoft.EntityFrameworkCore.EntityState.Modified
+                    or global::Microsoft.EntityFrameworkCore.EntityState.Deleted)) return;
+
+                var key = Keys.GetOrAdd(entry.Metadata.ClrType, FindScopeKey);
+                if (key is null || !key.Filtered) return;
+
+                var keyType = global::System.Nullable.GetUnderlyingType(key.Property.PropertyType) ?? key.Property.PropertyType;
+                var contract = typeof(IScopedDbContext<>).MakeGenericType(keyType);
+                if (!contract.IsInstanceOfType(context)) return;
+
+                var scope = contract.GetProperty(nameof(IScopedDbContext<object>.Scope))!.GetValue(context)!;
+                var scopeType = typeof(IDataScope<>).MakeGenericType(keyType);
+                if (!(bool)scopeType.GetProperty(nameof(IDataScope<object>.IsRestricted))!.GetValue(scope)!) return;
+                var allowed = (global::System.Collections.IEnumerable)scopeType.GetProperty(nameof(IDataScope<object>.Keys))!.GetValue(scope)!;
+
+                var property = entry.Property(key.Property.Name);
+                Check(entry, key, allowed, property.CurrentValue);
+                if (entry.State != global::Microsoft.EntityFrameworkCore.EntityState.Added)
+                    Check(entry, key, allowed, property.OriginalValue);
+            }
+
+            private static void Check(
+                global::Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry entry,
+                ScopeKey key,
+                global::System.Collections.IEnumerable allowed,
+                object? value)
+            {
+                if (value is not null)
+                    foreach (var allowedKey in allowed)
+                        if (Equals(allowedKey, value)) return;
+
+                throw new ScopeViolationException(
+                    $"{entry.Metadata.ClrType.Name} with {key.Property.Name} '{value ?? "(none)"}' is outside the current data scope.");
+            }
+
             /// <summary>One <see cref="ScopeFilterConvention{TKey}"/> for each <see cref="IScopedDbContext{TKey}"/> the context implements.</summary>
             public static global::System.Collections.Generic.IEnumerable<global::Microsoft.EntityFrameworkCore.Metadata.Conventions.IConvention> ConventionsFor(
                 global::Microsoft.EntityFrameworkCore.DbContext context)

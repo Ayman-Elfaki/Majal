@@ -38,6 +38,15 @@ public class LocalizedTextTemplate : BaseTemplate
         WriteLine("{");
         PushIndent();
         WriteLine("/// <summary>Creates the text; every value is trimmed and must not be blank.</summary>");
+        WriteLine("/// <summary>For EF Core: reading a stored value never re-runs the rules, so one bad row cannot break a query.</summary>");
+        WriteLine("private LocalizedText()");
+        WriteLine("{");
+        PushIndent();
+        foreach (var m in members)
+            WriteLine($"{m.Property} = string.Empty;");
+        PopIndent();
+        WriteLine("}");
+        WriteLine("");
         WriteLine($"public LocalizedText({parameters})");
         WriteLine("{");
         PushIndent();
@@ -93,6 +102,11 @@ public class LocalizedTextTemplate : BaseTemplate
         WriteLine($"public static readonly OptionalLocalizedText Empty = new({string.Join(", ", members.Select(_ => "null"))});");
         WriteLine("");
         WriteLine("/// <summary>Creates the text; blank values are stored as <see langword=\"null\"/>.</summary>");
+        WriteLine("/// <summary>For EF Core: reading a stored value keeps it as stored.</summary>");
+        WriteLine("private OptionalLocalizedText()");
+        WriteLine("{");
+        WriteLine("}");
+        WriteLine("");
         WriteLine($"public OptionalLocalizedText({optionalParameters})");
         WriteLine("{");
         PushIndent();
@@ -127,9 +141,9 @@ public class LocalizedTextTemplate : BaseTemplate
         WriteLine("");
 
         WriteLine("/// <summary>");
-        WriteLine("/// A value that differs per locale, such as an image with lettering in each language. A locale left at");
-        WriteLine("/// <see langword=\"default\"/> is missing, so use a nullable <typeparamref name=\"T\"/> (for example");
-        WriteLine("/// <c>Localized&lt;Guid?&gt;</c>). Reading a missing locale falls back to another one.");
+        WriteLine("/// A value that differs per locale, such as an image with lettering in each language. A locale is missing when");
+        WriteLine("/// it is <see langword=\"null\"/> (or a blank string), so use a nullable <typeparamref name=\"T\"/> such as");
+        WriteLine("/// <c>Localized&lt;Guid?&gt;</c> when a locale may have none. Reading a missing locale falls back to another one.");
         WriteLine("/// </summary>");
         WriteLine("public sealed record Localized<T>");
         WriteLine("{");
@@ -179,7 +193,7 @@ public class LocalizedTextTemplate : BaseTemplate
         PopIndent();
         WriteLine("}");
         WriteLine("");
-        WriteLine("private static bool IsMissing(T value) => global::System.Collections.Generic.EqualityComparer<T>.Default.Equals(value, default!);");
+        WriteLine("private static bool IsMissing(T value) => value is null || value is string text && string.IsNullOrWhiteSpace(text);");
         PopIndent();
         WriteLine("}");
         WriteLine("");

@@ -78,9 +78,10 @@ Use `[Translatable<TLocale>]` (usually `TLocale` is `CultureInfo` or `string`) f
 - `IDomainEventReaction<TEvent>` (scoped service) runs inside the save that raised the event; its changes commit with
   the command and a throw aborts it. Publish events after the commit for anything else.
 - `[Cached("tag")]` on an entity plus one `ICacheInvalidator` service invalidates those tags after the commit.
-- `ToKeysetPageAsync(new KeysetRequest<Guid>(after, before, size), order => order.Descending(...), map, ct)` for
-  paging; ids are the cursors. `Last: true` gives the last page, `IncludeTotal: true` fills `TotalCount`, and passing
-  the `DbSet` as `references` finds a cursor row that the current filters leave out. `Localized<T>` holds non-text values per locale.
+- `ToKeysetPageAsync(new KeysetRequest(after, before, size), order => order.Descending(...), e => new Row(...), ct)`
+  for paging; pass `page.EndCursor`/`StartCursor` back as `After`/`Before`. Keys must be non-null (`?? fallback`).
+  `Last: true` gives the last page and `IncludeTotal: true` fills `TotalCount`.
+- Reactions never call `SaveChanges`. A restricted scope cannot write outside it (`ScopeViolationException`). `Localized<T>` holds non-text values per locale.
 
 ## Interaction Guidelines for AI
 

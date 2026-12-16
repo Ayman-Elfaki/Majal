@@ -19,7 +19,8 @@ public class CacheInvalidationInterceptorTemplate : BaseTemplate
         /// <summary>
         /// Invalidates the cache tags of added, modified and deleted <see cref="CachedAttribute"/> entities once the
         /// changes are durably committed: right after the save, or when the explicit transaction around it commits. A
-        /// failed save or a rollback invalidates nothing.
+        /// failed save or a rollback invalidates nothing, and a failing invalidator is logged rather than failing the
+        /// already committed save, so give cached entries an expiry as a backstop.
         /// </summary>
         /// <remarks>
         /// The <see cref="ICacheInvalidator"/> is the one given to the constructor or, when there is none, the one
@@ -201,7 +202,32 @@ public class CacheInvalidationInterceptorTemplate : BaseTemplate
                 if (tags.Length == 0 || context is null) return global::System.Threading.Tasks.Task.CompletedTask;
 
                 var invalidator = _invalidator ?? (ICacheInvalidator?)MajalApplicationServices.Of(context)?.GetService(typeof(ICacheInvalidator));
-                return invalidator?.InvalidateAsync(tags, cancellationToken) ?? global::System.Threading.Tasks.Task.CompletedTask;
+                return invalidator is null ? global::System.Threading.Tasks.Task.CompletedTask : InvalidateSafelyAsync(context, invalidator, tags, cancellationToken);
+            }
+
+            // The changes are already committed here, so a cache failure must not surface as a failed save (a caller would
+            // retry and write twice). It is logged instead, and the entries expire on their own.
+            private static async global::System.Threading.Tasks.Task InvalidateSafelyAsync(
+                global::Microsoft.EntityFrameworkCore.DbContext context,
+                ICacheInvalidator invalidator,
+                string[] tags,
+                global::System.Threading.CancellationToken cancellationToken)
+            {
+                try
+                {
+                    await invalidator.InvalidateAsync(tags, cancellationToken).ConfigureAwait(false);
+                }
+                catch (global::System.Exception exception)
+                {
+                    var loggers = (global::Microsoft.Extensions.Logging.ILoggerFactory?)
+                        ((global::Microsoft.EntityFrameworkCore.Infrastructure.IInfrastructure<global::System.IServiceProvider>)context)
+                        .Instance.GetService(typeof(global::Microsoft.Extensions.Logging.ILoggerFactory));
+                    if (loggers is null) return;
+                    var logger = global::Microsoft.Extensions.Logging.LoggerFactoryExtensions.CreateLogger<MajalCacheInvalidationInterceptor>(loggers);
+                    global::Microsoft.Extensions.Logging.LoggerExtensions.LogError(logger, exception,
+                        "Invalidating the cache tags {Tags} failed after the changes were committed; cached entries stay stale until they expire.",
+                        string.Join(", ", tags));
+                }
             }
 
             private sealed class State
@@ -211,15 +237,29 @@ public class CacheInvalidationInterceptorTemplate : BaseTemplate
             }
         }
 
-        /// <summary>Finds the application service provider that created a context.</summary>
+        /// <summary>
+        /// A context that carries the service provider of the current scope, for the cases where EF Core's own application
+        /// service provider is the wrong one: pooled contexts (whose provider is the root) and contexts created with
+        /// <see langword="new"/> (which have none). <c>MajalDbContext</c> implements it.
+        /// </summary>
+        public interface IMajalServicesContext
+        {
+            /// <summary>Gets the provider Majal resolves reactions and the cache invalidator from, when set.</summary>
+            global::System.IServiceProvider? Services { get; }
+        }
+
+        /// <summary>Finds the service provider Majal resolves application services from for a context.</summary>
         public static class MajalApplicationServices
         {
             /// <summary>
-            /// Gets the application service provider <c>AddDbContext</c> (or <c>UseApplicationServiceProvider</c>) gave
-            /// <paramref name="context"/>, or <see langword="null"/> when it was configured without one.
+            /// Gets the context's <see cref="IMajalServicesContext.Services"/> when set, else the application service
+            /// provider <c>AddDbContext</c> (or <c>UseApplicationServiceProvider</c>) gave <paramref name="context"/>, else
+            /// <see langword="null"/>.
             /// </summary>
             public static global::System.IServiceProvider? Of(global::Microsoft.EntityFrameworkCore.DbContext context)
             {
+                if (context is IMajalServicesContext { Services: { } services }) return services;
+
                 var options = (global::Microsoft.EntityFrameworkCore.Infrastructure.IDbContextOptions?)
                     ((global::Microsoft.EntityFrameworkCore.Infrastructure.IInfrastructure<global::System.IServiceProvider>)context)
                     .Instance.GetService(typeof(global::Microsoft.EntityFrameworkCore.Infrastructure.IDbContextOptions));

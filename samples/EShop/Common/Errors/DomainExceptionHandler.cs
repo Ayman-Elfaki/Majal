@@ -4,7 +4,7 @@ namespace EShop.Common.Errors;
 
 /// <summary>
 /// Turns Majal's domain exceptions into problem details: <see cref="NotFoundException"/> is a 404,
-/// <see cref="ConflictException"/> a 409, and any other <see cref="DomainException"/> a 422 that carries its code.
+/// <see cref="ConflictException"/> a 409, <see cref="ScopeViolationException"/> a 403, and any other <see cref="DomainException"/> a 422 that carries its code.
 /// </summary>
 public sealed class DomainExceptionHandler(IProblemDetailsService problemDetails) : IExceptionHandler
 {
@@ -14,6 +14,7 @@ public sealed class DomainExceptionHandler(IProblemDetailsService problemDetails
         {
             NotFoundException => (StatusCodes.Status404NotFound, "not_found"),
             ConflictException conflict => (StatusCodes.Status409Conflict, conflict.Code),
+            ScopeViolationException outside => (StatusCodes.Status403Forbidden, outside.Code),
             DomainException rule => (StatusCodes.Status422UnprocessableEntity, rule.Code),
             _ => (0, null),
         };

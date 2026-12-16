@@ -243,15 +243,15 @@ public sealed class ReactionsCacheAndPagingTests : IDisposable
         Assert.Equal(7, expected.Count);
 
         var seen = new List<Guid>();
-        var request = KeysetRequest<Guid>.First(3);
+        var request = KeysetRequest.First(3);
         var pages = new List<KeysetPage<Guid>>();
         while (true)
         {
-            var page = await InScopeAsync(db => db.Stock.ToKeysetPageAsync(request, null, q => q.Select(s => s.Id), ct));
+            var page = await InScopeAsync(db => db.Stock.ToKeysetPageAsync(request, null, s => s.Id, ct));
             pages.Add(page);
             seen.AddRange(page.Items);
             if (!page.HasNext) break;
-            request = new KeysetRequest<Guid>(After: page.Items[^1], Size: 3);
+            request = new KeysetRequest(After: page.EndCursor, Size: 3);
         }
 
         Assert.Equal(expected, seen);
@@ -260,10 +260,24 @@ public sealed class ReactionsCacheAndPagingTests : IDisposable
         Assert.True(pages[2].HasPrevious);
 
         var back = await InScopeAsync(db => db.Stock.ToKeysetPageAsync(
-            new KeysetRequest<Guid>(Before: pages[2].Items[0], Size: 3), null, q => q.Select(s => s.Id), ct));
+            new KeysetRequest(Before: pages[2].StartCursor, Size: 3), null, s => s.Id, ct));
         Assert.Equal(pages[1].Items, back.Items);
         Assert.True(back.HasPrevious);
         Assert.True(back.HasNext);
+    }
+
+    private async Task<List<string>> WalkProducts(Action<KeysetOrder<StockItem>> order, int size = 2)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var products = new List<string>();
+        var request = KeysetRequest.First(size);
+        while (true)
+        {
+            var page = await InScopeAsync(db => db.Stock.ToKeysetPageAsync(request, order, s => s.Product, ct));
+            products.AddRange(page.Items);
+            if (!page.HasNext) return products;
+            request = new KeysetRequest(After: page.EndCursor, Size: size);
+        }
     }
 
     [Fact]
@@ -276,24 +290,8 @@ public sealed class ReactionsCacheAndPagingTests : IDisposable
             return await db.SaveChangesAsync(ct);
         });
 
-        void Order(KeysetOrder<StockItem> o) => o.Ascending(s => s.Quantity).Ascending(s => s.Product);
-
-        var first = await InScopeAsync(db => db.Stock.ToKeysetPageAsync(KeysetRequest<Guid>.First(2), Order, ct));
-        var second = await InScopeAsync(db => db.Stock.ToKeysetPageAsync(
-            new KeysetRequest<Guid>(After: first.Items[^1].Id, Size: 2), Order, ct));
-        var third = await InScopeAsync(db => db.Stock.ToKeysetPageAsync(
-            new KeysetRequest<Guid>(After: second.Items[^1].Id, Size: 2), Order, ct));
-
-        Assert.Equal(["Coffee", "Apple", "Banana", "Tea", "Cherry"],
-            first.Items.Concat(second.Items).Concat(third.Items).Select(s => s.Product));
-        Assert.False(third.HasNext);
-    }
-
-    [Fact]
-    public async Task KeysetPages_AfterAnUnknownRow_IsNotFound()
-    {
-        await Assert.ThrowsAsync<NotFoundException>(() => InScopeAsync(db => db.Stock.ToKeysetPageAsync(
-            new KeysetRequest<Guid>(After: Guid.CreateVersion7()), cancellationToken: TestContext.Current.CancellationToken)));
+        var products = await WalkProducts(o => o.Ascending(s => s.Quantity).Ascending(s => s.Product));
+        Assert.Equal(["Coffee", "Apple", "Banana", "Tea", "Cherry"], products);
     }
 
     [Fact]
@@ -306,33 +304,70 @@ public sealed class ReactionsCacheAndPagingTests : IDisposable
             return await db.SaveChangesAsync(ct);
         });
 
-        async Task<List<string>> Walk(Action<KeysetOrder<StockItem>> order)
-        {
-            var products = new List<string>();
-            var request = KeysetRequest<Guid>.First(2);
-            while (true)
-            {
-                var page = await InScopeAsync(db => db.Stock.ToKeysetPageAsync(request, order, ct));
-                products.AddRange(page.Items.Select(s => s.Product));
-                if (!page.HasNext) return products;
-                request = new KeysetRequest<Guid>(After: page.Items[^1].Id, Size: 2);
-            }
-        }
-
-        Assert.Equal(["Tea", "Coffee", "Cherry", "Banana", "Apple"], await Walk(o => o.Descending(s => s.Sku)));
+        Assert.Equal(["Tea", "Coffee", "Cherry", "Banana", "Apple"], await WalkProducts(o => o.Descending(s => s.Sku)));
         Assert.Equal(["Banana", "Coffee", "Tea", "Apple", "Cherry"],
-            await Walk(o => o.Ascending(s => s.Shelf).Ascending(s => s.Sku)));
+            await WalkProducts(o => o.Ascending(s => s.Shelf).Ascending(s => s.Sku)));
+    }
+
+    [Fact]
+    public async Task KeysetCursor_SurvivesDeletingTheRowItCameFrom()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await InScopeAsync(async db =>
+        {
+            db.Stock.AddRange(StockItem.Of("Apple", 1), StockItem.Of("Banana", 1));
+            return await db.SaveChangesAsync(ct);
+        });
+        void ByProduct(KeysetOrder<StockItem> o) => o.Ascending(s => s.Product);
+
+        var first = await InScopeAsync(db => db.Stock.ToKeysetPageAsync(KeysetRequest.First(2), ByProduct, ct));
+        Assert.Equal(["Apple", "Banana"], first.Items.Select(s => s.Product));
+        await InScopeAsync(async db =>
+        {
+            db.Stock.Remove(db.Stock.Single(s => s.Product == "Banana"));
+            return await db.SaveChangesAsync(ct);
+        });
+
+        var next = await InScopeAsync(db => db.Stock.ToKeysetPageAsync(new KeysetRequest(After: first.EndCursor, Size: 2), ByProduct, ct));
+        Assert.Equal(["Coffee", "Tea"], next.Items.Select(s => s.Product));
+    }
+
+    [Fact]
+    public async Task KeysetPages_RefuseANullableKey_ButTakeAFallback()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var error = await Assert.ThrowsAsync<ArgumentException>(() => InScopeAsync(db =>
+            db.Stock.ToKeysetPageAsync(KeysetRequest.First(), o => o.Ascending(s => (int?)s.Quantity), ct)));
+        Assert.Contains("can be null", error.Message);
+
+        Assert.Equal(["Coffee", "Tea"], await WalkProducts(o => o.Ascending(s => (int?)s.Quantity ?? 0), size: 1));
+    }
+
+    [Fact]
+    public async Task KeysetPages_RefuseAForeignCursor_AndTwoCursors()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var error = await Assert.ThrowsAsync<DomainException>(() => InScopeAsync(db =>
+            db.Stock.ToKeysetPageAsync(new KeysetRequest(After: "not-a-cursor"), cancellationToken: ct)));
+        Assert.Equal("invalid_cursor", error.Code);
+
+        var first = await InScopeAsync(db => db.Stock.ToKeysetPageAsync(KeysetRequest.First(1), cancellationToken: ct));
+        var wrongOrder = await Assert.ThrowsAsync<DomainException>(() => InScopeAsync(db =>
+            db.Stock.ToKeysetPageAsync(new KeysetRequest(After: first.EndCursor), o => o.Ascending(s => s.Product), ct)));
+        Assert.Equal("invalid_cursor", wrongOrder.Code);
+
+        await Assert.ThrowsAsync<ArgumentException>(() => InScopeAsync(db =>
+            db.Stock.ToKeysetPageAsync(new KeysetRequest(first.EndCursor, first.EndCursor), cancellationToken: ct)));
     }
 
     [Fact]
     public async Task KeysetPages_ExplainAKeyThatCannotBeCompared()
     {
-        var first = await InScopeAsync(db => db.Stock.ToKeysetPageAsync(KeysetRequest<Guid>.First(1),
-            o => o.Ascending(s => s.Quantity > 2), TestContext.Current.CancellationToken));
+        var ct = TestContext.Current.CancellationToken;
+        var first = await InScopeAsync(db => db.Stock.ToKeysetPageAsync(KeysetRequest.First(1), o => o.Ascending(s => s.Quantity > 2), ct));
 
         var error = await Assert.ThrowsAsync<InvalidOperationException>(() => InScopeAsync(db => db.Stock.ToKeysetPageAsync(
-            new KeysetRequest<Guid>(After: first.Items[0].Id), o => o.Ascending(s => s.Quantity > 2),
-            TestContext.Current.CancellationToken)));
+            new KeysetRequest(After: first.EndCursor), o => o.Ascending(s => s.Quantity > 2), ct)));
         Assert.Contains("needs the < and > operators", error.Message);
     }
 
@@ -349,29 +384,29 @@ public sealed class ReactionsCacheAndPagingTests : IDisposable
         var expected = InScope(db => db.Stock.OrderByDescending(s => s.Id).Select(s => s.Id).ToList());
 
         var last = await InScopeAsync(db => db.Stock.ToKeysetPageAsync(
-            KeysetRequest<Guid>.LastPage(3) with { IncludeTotal = true }, null, q => q.Select(s => s.Id), ct));
+            KeysetRequest.LastPage(3) with { IncludeTotal = true }, null, s => s.Id, ct));
         Assert.Equal(expected[^3..], last.Items);
         Assert.True(last.HasPrevious);
         Assert.False(last.HasNext);
         Assert.Equal(7, last.TotalCount);
 
-        var all = await InScopeAsync(db => db.Stock.ToKeysetPageAsync(KeysetRequest<Guid>.LastPage(10), cancellationToken: ct));
+        var all = await InScopeAsync(db => db.Stock.ToKeysetPageAsync(KeysetRequest.LastPage(10), cancellationToken: ct));
         Assert.Equal(expected, all.Items.Select(s => s.Id));
         Assert.False(all.HasPrevious);
         Assert.Null(all.TotalCount);
 
         var previous = await InScopeAsync(db => db.Stock.ToKeysetPageAsync(
-            new KeysetRequest<Guid>(Before: last.Items[0], Size: 3, IncludeTotal: true), null, q => q.Select(s => s.Id), ct));
+            new KeysetRequest(Before: last.StartCursor, Size: 3, IncludeTotal: true), null, s => s.Id, ct));
         Assert.Equal(expected[1..4], previous.Items);
         Assert.Equal(7, previous.TotalCount);
 
         var filtered = await InScopeAsync(db => db.Stock.Where(s => s.Quantity > 3).ToKeysetPageAsync(
-            KeysetRequest<Guid>.First(1) with { IncludeTotal = true }, cancellationToken: ct));
+            KeysetRequest.First(1) with { IncludeTotal = true }, cancellationToken: ct));
         Assert.Equal(InScope(db => db.Stock.Count(s => s.Quantity > 3)), filtered.TotalCount);
     }
 
     [Fact]
-    public async Task KeysetPages_CanFindTheReferenceRowOutsideTheFilter()
+    public async Task KeysetCursor_StillWorks_WhenAFilterLeavesItsRowOut()
     {
         var ct = TestContext.Current.CancellationToken;
         await InScopeAsync(async db =>
@@ -381,14 +416,11 @@ public sealed class ReactionsCacheAndPagingTests : IDisposable
         });
 
         void Order(KeysetOrder<StockItem> o) => o.Ascending(s => s.Product);
-        var apple = InScope(db => db.Stock.Single(s => s.Product == "Apple").Id);
-        var request = new KeysetRequest<Guid>(After: apple, Size: 10);
-
-        await Assert.ThrowsAsync<NotFoundException>(() => InScopeAsync(db => db.Stock.Where(s => s.Product != "Apple")
-            .ToKeysetPageAsync(request, Order, ct)));
+        var first = await InScopeAsync(db => db.Stock.ToKeysetPageAsync(KeysetRequest.First(1), Order, s => s.Product, ct));
+        Assert.Equal(["Apple"], first.Items);
 
         var page = await InScopeAsync(db => db.Stock.Where(s => s.Product != "Apple")
-            .ToKeysetPageAsync(request, Order, q => q.Select(s => s.Product), db.Stock, ct));
+            .ToKeysetPageAsync(new KeysetRequest(After: first.EndCursor, Size: 10), Order, s => s.Product, ct));
         Assert.Equal(["Banana", "Cherry", "Coffee", "Tea"], page.Items);
         Assert.False(page.HasNext);
     }

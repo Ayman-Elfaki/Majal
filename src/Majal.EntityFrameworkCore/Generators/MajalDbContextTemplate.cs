@@ -16,7 +16,7 @@ public class MajalDbContextTemplate : BaseTemplate
         WriteLine("#nullable enable");
         WriteLine("");
         WriteLine("/// <summary>Base DbContext that applies Majal's conventions and interceptors with a translatable locale.</summary>");
-        WriteLine("public abstract class MajalDbContext<TLocale> : Microsoft.EntityFrameworkCore.DbContext, ITranslatableDbContext<TLocale>");
+        WriteLine("public abstract class MajalDbContext<TLocale> : Microsoft.EntityFrameworkCore.DbContext, ITranslatableDbContext<TLocale>, IMajalServicesContext");
         WriteLine("{");
         PushIndent();
         WriteLine("/// <summary>Initializes a new instance of the <see cref=\"MajalDbContext{TLocale}\"/> class.</summary>");
@@ -44,6 +44,13 @@ public class MajalDbContextTemplate : BaseTemplate
         WriteLine("");
         WriteLine("/// <summary>Gets or sets the current locale used when applying translatable query filters.</summary>");
         WriteLine("public virtual TLocale Locale { get; set; } = default!;");
+        WriteLine("");
+        WriteLine("/// <summary>");
+        WriteLine("/// Gets or sets the service provider of the current scope, which domain event reactions and the cache invalidator");
+        WriteLine("/// are resolved from. Leave it unset with <c>AddDbContext</c>; set it for pooled contexts (whose own provider is");
+        WriteLine("/// the root one) and for contexts created with <see langword=\"new\"/>.");
+        WriteLine("/// </summary>");
+        WriteLine("public global::System.IServiceProvider? Services { get; set; }");
         WriteLine("");
         WriteLine("/// <summary>");
         WriteLine("/// Gets the clock used to stamp audit and deletion times. Override it (for example from an injected");
@@ -98,7 +105,9 @@ public class MajalDbContextTemplate : BaseTemplate
         WriteLine("/// Adds Majal's interceptors to the EF Core options, in order: <see cref=\"MajalDomainEventInterceptor\"/> (domain");
         WriteLine("/// event reactions), <see cref=\"MajalSaveChangesInterceptor\"/> (soft deletes, audit times, versions) and");
         WriteLine("/// <see cref=\"MajalCacheInvalidationInterceptor\"/> (cache tags after commit). Reactions and the cache invalidator");
-        WriteLine("/// are resolved from the context's application service provider.");
+        WriteLine("/// are resolved from the context's application service provider. Calling it again is a no-op, so with");
+        WriteLine("/// <c>AddDbContextPool</c> call it in the pool's options (the clock given there then replaces the context's");
+        WriteLine("/// <c>TimeProvider</c>).");
         WriteLine("/// </summary>");
         WriteLine("/// <param name=\"optionsBuilder\">The options builder to configure.</param>");
         WriteLine("/// <param name=\"timeProvider\">The clock for audit and deletion times; the system clock when <see langword=\"null\"/>.</param>");
@@ -108,6 +117,12 @@ public class MajalDbContextTemplate : BaseTemplate
         PushIndent();
         WriteLine("if (optionsBuilder is null)");
         WriteLine("    throw new System.ArgumentNullException(nameof(optionsBuilder));");
+        WriteLine("");
+        WriteLine("// Registering twice would run every rule twice (a version would grow by two), and a pooled context must not");
+        WriteLine("// change its options in OnConfiguring, so a second call is a no-op.");
+        WriteLine("var core = optionsBuilder.Options.FindExtension<Microsoft.EntityFrameworkCore.Infrastructure.CoreOptionsExtension>();");
+        WriteLine("if (core?.Interceptors is { } existing && global::System.Linq.Enumerable.Any(existing, i => i is MajalSaveChangesInterceptor))");
+        WriteLine("    return optionsBuilder;");
         WriteLine("");
         WriteLine("optionsBuilder.AddInterceptors(");
         WriteLine("    new MajalDomainEventInterceptor(),");

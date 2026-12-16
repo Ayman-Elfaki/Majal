@@ -27,6 +27,12 @@ public class DomainException : Exception
 }
 
 /// <summary>
+/// A write to a row outside the current data scope, such as a branch-restricted user saving another branch's row.
+/// Thrown on save by the EF Core integration; usually mapped to HTTP 403. The code is <c>out_of_scope</c>.
+/// </summary>
+public sealed class ScopeViolationException(string message) : DomainException(message, "out_of_scope");
+
+/// <summary>
 /// The operation conflicts with the current state, such as a slot taken concurrently. Usually mapped to HTTP 409.
 /// </summary>
 public sealed class ConflictException(string message, string? code = null)

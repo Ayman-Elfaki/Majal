@@ -37,7 +37,10 @@ The generated model follows the Hotel project's domain kernel:
 - **Scopes** (`[ScopeKey]`, `IScopedDbContext<TKey>`) are a named query filter read per query from the context.
 - **Domain event reactions** (`IDomainEventReaction<TEvent>`) run inside the save; events stay on the aggregate for
   publishing after the commit. `[Cached]` entities invalidate their tags through `ICacheInvalidator` after the commit.
-- **Paging is keyset-based** (`ToKeysetPageAsync`), with the id as cursor and final tie breaker.
+- **Paging is keyset-based** (`ToKeysetPageAsync`): opaque cursors carry the edge row's key values, the id is the final
+  tie breaker, and nullable keys are refused.
+- **Edge cases are pinned by tests** in `tests/Majal.EntityFrameworkCore.Tests/DesignGapTests.cs`: reaction retries and
+  re-entrant saves, scope writes, pooling, double registration, soft-delete cascades and uniqueness.
 - **No new package dependencies.** Generated code uses only the BCL and EF Core; app services such as reactions and
   the cache invalidator are resolved from the context's application service provider.
 - **No EF Core attributes in generated code.** Mapping lives in `MajalModelConvention` and the other conventions, so

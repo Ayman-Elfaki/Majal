@@ -41,16 +41,18 @@ public sealed partial class Coupon
 | `Against(condition, message, code)` | (throws when true) | `domain_rule` |
 | `NotBlank(value, name)` | the value, trimmed | `required` |
 | `Optional(value)` | the value trimmed, or null when blank | |
-| `MaxLength(value, max, name)` | the value, trimmed | `too_long` |
-| `Defined(enumValue, name)` | the value, when it is a declared member | `invalid` |
+| `MaxLength(value, max, name)` | the value, trimmed | `required` when blank, else `too_long` |
+| `Defined(enumValue, name)` | the value, when it is a declared member (any combination for `[Flags]`) | `invalid` |
 | `Positive` / `NotNegative(number, name)` | the number | `not_positive` / `negative` |
 | `NotEmpty(guid, name)` | the id | `required` |
-| `Email(value)` | the address, lower-case | `invalid_email` |
+| `Email(value)` | the address, lower-case; the domain needs a dot | `invalid_email` |
 | `Slug(value)` | the slug, lower-case | `invalid_slug` |
-| `Url(value)` | an absolute http(s) URL, or null when blank | `invalid_url` |
+| `Url(value)` | an absolute http(s) URL, percent-encoded, or null when blank | `invalid_url` |
 
-Every method takes an optional `code` to use instead. The generated `LocalizedText` also throws a `DomainException`
-(code `required`) for a blank locale.
+Every method takes an optional `code` to use instead (for `MaxLength`, only for the length). The generated
+`LocalizedText` also throws a `DomainException` (code `required`) for a blank locale, and `MoveTo` one (code
+`negative`) for a negative position. On save, a write outside the data scope throws `ScopeViolationException` (code
+`out_of_scope`).
 
 ## Mapping to HTTP
 
@@ -65,6 +67,7 @@ public sealed class DomainExceptionHandler(IProblemDetailsService problemDetails
         {
             NotFoundException => (404, "not_found"),
             ConflictException conflict => (409, conflict.Code),
+            ScopeViolationException outside => (403, outside.Code),
             DomainException rule => (422, rule.Code),
             _ => (0, null),
         };

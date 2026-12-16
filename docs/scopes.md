@@ -62,6 +62,11 @@ services.AddScoped<IDataScope<Guid>>(sp => staff.IsHotelWide
 
 The scope is read on every query, so one model serves every caller.
 
+Writes are checked too. On save, a restricted scope may only add, change or remove rows whose key is in `Scope.Keys`
+(for a changed or removed row, both before and after the change). Anything else throws a `ScopeViolationException`
+(code `out_of_scope`, usually a 403), even for a row read with `IgnoreQueryFilters()`. Keys marked
+`[ScopeKey(Filtered = false)]` are not checked; use `GetOwnedAsync` for those.
+
 Because the filter is named, hotel-wide work can lift it and keep the soft-delete filter:
 
 ```csharp

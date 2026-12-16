@@ -29,7 +29,7 @@ public class SortableTemplate : BaseTemplate
         WriteLine($"public void MoveTo({IntType} sortOrder)");
         WriteLine("{");
         PushIndent();
-        WriteLine($"if (sortOrder < 0) throw new {SystemNamespace}.ArgumentOutOfRangeException(nameof(sortOrder), sortOrder, \"The sort order cannot be negative.\");");
+        WriteLine("if (sortOrder < 0) throw new global::Majal.DomainException(\"The sort order cannot be negative.\", \"negative\");");
         WriteLine("SortOrder = sortOrder;");
         PopIndent();
         WriteLine("}");

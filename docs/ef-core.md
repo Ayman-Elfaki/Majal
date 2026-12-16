@@ -60,10 +60,13 @@ Without the base class, call `optionsBuilder.AddMajalInterceptors(clock)` in `On
 
 One pass over the change tracker on every save, with the time read once from the context's `TimeProvider`:
 
-1. A removed `ISoftDeletable` is kept and marked deleted (`Delete(now)`) instead.
-2. An added `IAuditable` gets `CreatedAt` and `UpdatedAt`; a modified one gets `UpdatedAt`.
-3. An aggregate that called `Touch()` is saved as modified even when only its children changed.
-4. A modified aggregate gets its `Version` incremented, so a concurrent save based on the old version fails with
+1. An added, modified or removed row whose filtered `[ScopeKey]` is outside a restricted scope is refused with a
+   `ScopeViolationException` (see the [Scopes Guide](scopes.md)).
+2. A removed `ISoftDeletable` is kept and marked deleted (`Delete(now)`) instead. The children it still holds are not
+   cascade-deleted: soft-deletable ones are soft-deleted with it, the others are kept for a later `Restore()`.
+3. An added `IAuditable` gets `CreatedAt` and `UpdatedAt`; a modified one gets `UpdatedAt`.
+4. An aggregate that called `Touch()` is saved as modified even when only its children changed.
+5. A modified aggregate gets its `Version` incremented, so a concurrent save based on the old version fails with
    `DbUpdateConcurrencyException`.
 
 ## Domain event reactions: `MajalDomainEventInterceptor`
@@ -73,8 +76,28 @@ event of the tracked aggregates. A reaction's changes are written in the same sa
 whole command. See [Aggregates](aggregates.md#reacting-in-the-same-save).
 
 Reactions come from the application service provider that created the context, which `AddDbContext` sets up. Register
-them as scoped services so they share the request's context. With `AddDbContextPool` the context's provider is the
-root one, so pass the request's provider to `new MajalDomainEventInterceptor(services)` yourself, or don't pool.
+them as scoped services so they share the request's context. Two cases need the scope's provider set on the context
+through `MajalDbContext.Services`:
+
+- **Pooled contexts.** `AddDbContextPool` gives every context the root provider. Register the interceptors in the pool's
+  options (`o.UseNpgsql(...).AddMajalInterceptors(clock)`; calling it again from the base class is a no-op) and set
+  `Services` per scope, for example from a scoped factory:
+
+  ```csharp
+  services.AddPooledDbContextFactory<AppDbContext>(o => o.UseNpgsql(connection).AddMajalInterceptors());
+  services.AddScoped(sp =>
+  {
+      var db = sp.GetRequiredService<IDbContextFactory<AppDbContext>>().CreateDbContext();
+      db.Services = sp;
+      return db;
+  });
+  ```
+
+- **Contexts created with `new`.** They have no provider, so set `Services` or no reaction runs. Majal logs a warning
+  when a context saves domain events without one.
+
+`AddMajalInterceptors` only registers once per options, so calling it in `AddDbContext` as well as through the base
+class does not apply the rules twice.
 
 ## Cache invalidation: `MajalCacheInvalidationInterceptor`
 
@@ -95,7 +118,9 @@ builder.Services.AddSingleton<ICacheInvalidator, HybridCacheInvalidator>();
 
 On save, the interceptor collects the tags of every added, modified or deleted `[Cached]` entity (the type name when
 the attribute lists none). It calls the invalidator once the changes are committed: right after the save, or when an
-explicit transaction around it commits. A failed save or a rollback invalidates nothing. Majal ships no cache, so
+explicit transaction around it commits. A failed save or a rollback invalidates nothing. If the invalidator itself
+throws, the error is logged and the save still succeeds, because the changes are already committed; give cached
+entries an expiry so they recover on their own. Majal ships no cache, so
 the invalidator decides what a tag means. Bulk `ExecuteUpdate` and `ExecuteDelete` calls (such as `ReorderAsync`)
 bypass interceptors, so invalidate after those yourself.
 
@@ -139,40 +164,47 @@ var wallet = await db.Wallets.GetOwnedAsync(customerId, walletId, ct);
 await db.Categories.EnsureUniqueAsync(c => c.Slug == slug, category, "The slug is taken.", cancellationToken: ct);
 ```
 
+`EnsureUniqueAsync` ignores the query filters by default, so a soft-deleted row or another branch's row clashes, as it
+does in a plain unique index. If the index is filtered the same way (for example `HasFilter("\"DeletedAt\" IS NULL")`),
+pass `ignoreQueryFilters: false`. Keep the unique index either way, because two concurrent requests can both pass the
+check.
+
 ## Keyset pagination
 
-`ToKeysetPageAsync` reads one page after (or before) a reference row that the client names by its id. Deep pages cost
-the same as the first, and rows inserted meanwhile never shift a page.
+`ToKeysetPageAsync` reads one page after (or before) a cursor. The cursor is an opaque string that carries the key
+values of the row at the edge of the previous page, so deep pages cost the same as the first, rows inserted meanwhile
+never shift a page, and deleting that row does not break the cursor.
 
 ```csharp
 // Newest first: with no keys the order is by id, and UUID v7 ids follow creation time (to the millisecond).
-var page = await db.Orders.ToKeysetPageAsync(new KeysetRequest<Guid>(After: lastSeenId, Size: 20), cancellationToken: ct);
+var page = await db.Orders.ToKeysetPageAsync(new KeysetRequest(After: cursor, Size: 20), cancellationToken: ct);
 
 // Any order: the id is added as the last key, so ties are broken and the order is total.
 var page = await db.Products.ToKeysetPageAsync(
-    new KeysetRequest<Guid>(after, before, size),
+    new KeysetRequest(after, before, size),
     order => order.Descending(p => p.Price).Ascending(p => p.Slug),
-    query => query.Select(p => new ProductRow(p.Id, p.Slug)),   // projected after paging
+    p => new ProductRow(p.Id, p.Slug),   // projected in the same query
     ct);
 
-page.Items; page.HasPrevious; page.HasNext; page.TotalCount;   // TotalCount is null unless asked for
+page.Items; page.HasPrevious; page.HasNext;
+page.EndCursor;    // pass as After for the next page
+page.StartCursor;  // pass as Before for the previous page
+page.TotalCount;   // null unless asked for
 
 // The last page, with the total row count (one more COUNT query).
-var tail = await db.Orders.ToKeysetPageAsync(KeysetRequest<Guid>.LastPage(20) with { IncludeTotal = true }, cancellationToken: ct);
-
-// Find the cursor row in the whole set, so a cursor survives a filter change that leaves its row out.
-var page = await db.Orders.Where(o => o.Status == status).ToKeysetPageAsync(
-    new KeysetRequest<Guid>(after, before, size), order: null, query => query, references: db.Orders, ct);
+var tail = await db.Orders.ToKeysetPageAsync(KeysetRequest.LastPage(20) with { IncludeTotal = true }, cancellationToken: ct);
 ```
 
-- The reference row is looked up in the same query, so a stale or foreign id is a `NotFoundException`. Pass
-  `references` (usually the `DbSet`) to look it up there instead; the page then starts from that row's place in the
-  order. `HasPrevious` after such a row (and `HasNext` before it) is assumed true.
-- `Last: true` reads the last page when neither `After` nor `Before` is set: `HasNext` is false and `HasPrevious` says
-  whether earlier rows exist.
-- `IncludeTotal: true` counts every row of the query, filters applied, into `TotalCount`. It costs a full count, so ask
-  for it only when the client shows it.
-- Keys must be non-null columns: numbers, strings, `Guid`, dates, enums, or Majal value objects such as a
+- Because a cursor carries key values rather than a row id, it keeps working after its row is deleted or after the
+  client changes a filter that leaves the row out: the page starts from that row's place in the order.
+- `Last: true` reads the last page when no cursor is set: `HasNext` is false and `HasPrevious` says whether earlier
+  rows exist. `IncludeTotal: true` counts every row of the query, filters applied, into `TotalCount`; it costs a full
+  count, so ask for it only when the client shows it.
+- A cursor only fits the order it was made with. A malformed or mismatched cursor is a `DomainException` with code
+  `invalid_cursor`, and setting both `After` and `Before` is an `ArgumentException`.
+- Keys must be non-null columns. A nullable key is refused, because a null never compares and would skip or repeat
+  rows; order by a fallback such as `p => p.Weight ?? 0` instead.
+- A key can be a number, string, `Guid`, date, enum, or Majal value object such as a
   `CategoryName`. A value object's generated `<` and `>` operators let EF Core compare the converted column in SQL, so
   rows are ordered and compared by the stored value. (SQLite cannot compare `DateTimeOffset`; other providers can.)
 - Add an index that matches the order, ending with the id.
