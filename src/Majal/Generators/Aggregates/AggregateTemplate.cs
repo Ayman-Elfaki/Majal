@@ -5,6 +5,9 @@ namespace Majal.Generators.Aggregates;
 
 public class AggregateTemplate(AggregateGenerator.AggregateData data) : BaseTemplate
 {
+    // A sealed aggregate gets private members: a new protected member of a sealed type is a warning (CS0628).
+    private string Access => data.IsSealed ? "private" : "protected";
+
     public override string TransformText()
     {
         Clear();
@@ -63,7 +66,7 @@ public class AggregateTemplate(AggregateGenerator.AggregateData data) : BaseTemp
         WriteLine("/// Records that a child of the aggregate changed, so the root's <c>UpdatedAt</c> and <c>Version</c> change on");
         WriteLine("/// save even when none of its own columns did.");
         WriteLine("/// </summary>");
-        WriteLine("protected void Touch()");
+        WriteLine($"{Access} void Touch()");
         WriteLine("{");
         PushIndent();
         WriteLine("_touched = true;");
@@ -73,7 +76,7 @@ public class AggregateTemplate(AggregateGenerator.AggregateData data) : BaseTemp
         WriteLine("/// <summary>");
         WriteLine("/// Raises <paramref name=\"domainEvent\"/>. It is dispatched when the aggregate is saved.");
         WriteLine("/// </summary>");
-        WriteLine($"protected void Raise({data.DomainEventType} domainEvent)");
+        WriteLine($"{Access} void Raise({data.DomainEventType} domainEvent)");
         WriteLine("{");
         PushIndent();
         WriteLine("_domainEvents.Add(domainEvent);");

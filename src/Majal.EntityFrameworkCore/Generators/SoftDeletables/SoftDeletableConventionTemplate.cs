@@ -72,6 +72,12 @@ public class SoftDeleteConventionTemplate : BaseTemplate
         WriteLine("");
         WriteLine("/// <summary>For <c>IgnoreQueryFilters</c>: shows every locale, keeping every other filter.</summary>");
         WriteLine("public static readonly string[] TranslationOnly = [Translation];");
+        WriteLine("");
+        WriteLine("/// <summary>");
+        WriteLine("/// For <c>IgnoreQueryFilters</c>: lifts every Majal filter. Unlike <c>IgnoreQueryFilters()</c> without names, it");
+        WriteLine("/// keeps filters added later under other names.");
+        WriteLine("/// </summary>");
+        WriteLine("public static readonly string[] All = [SoftDelete, Translation, Scope];");
         PopIndent();
         WriteLine("}");
         WriteLine("");

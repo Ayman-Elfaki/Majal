@@ -70,13 +70,22 @@ Use `[Translatable<TLocale>]` (usually `TLocale` is `CultureInfo` or `string`) f
 ### 6. Scopes and Domain Errors
 - `[ScopeKey]` on a `BranchId`/`TenantId`/`CustomerId` property scopes an entity. A context implementing
   `IScopedDbContext<TKey>` filters it to `Scope.Keys` (named `scope` filter); `[ScopeKey(Filtered = false)]` plus
-  `GetOwnedAsync(owner, id)` for per-query ownership.
-- Enforce rules with `Guard.*` (throws `DomainException` with a code); use `NotFoundException.For<T>(id)` and
-  `ConflictException`. Prefer `GetAsync(id)` and `EnsureUniqueAsync(...)` over hand-written lookups.
+  `GetOwnedAsync(owner, id)` for per-query ownership. `VisibleOrGlobal(db.Scope)` reads a scope's rows plus the
+  global (null-key) ones.
+- Enforce rules with `Guard.*` (throws `DomainException` with a code); use `NotFoundException.For<T>(id)`,
+  `ConflictException` and `ForbiddenException`. Prefer `GetAsync(id)` and `EnsureUniqueAsync(...)` over hand-written
+  lookups, and `LikePattern.Contains(term)` with `EF.Functions.Like(..., LikePattern.Escape)` for searches.
+- Name filters when lifting them: `IgnoreQueryFilters(MajalQueryFilters.SoftDeleteOnly)`, never `IgnoreQueryFilters()`
+  (analyzer `MJ010`).
+- Status enums: `[StateMachine]` on the enum and `[TransitionsTo(...)]` on members, then
+  `Status = Status.TransitionTo(target)` in the aggregate. Lifecycle history: `[Timeline]` and `Log(now, "event")`.
 
 ### 7. Reactions, Caching and Paging
 - `IDomainEventReaction<TEvent>` (scoped service) runs inside the save that raised the event; its changes commit with
-  the command and a throw aborts it. Publish events after the commit for anything else.
+  the command and a throw aborts it. Register them all with the generated `services.Add<Assembly>DomainEventReactions()`.
+  Publish events after the commit for anything else, with `db.AfterCommit(ct => ...)`.
+- An edit that sends back the `Version` it read calls `db.AssertVersion(aggregate, version)` before changing it.
+- Store a list or object as one JSON column with `.HasJsonConversion()`.
 - `[Cached("tag")]` on an entity plus one `ICacheInvalidator` service invalidates those tags after the commit.
 - `ToKeysetPageAsync(new KeysetRequest(after, before, size), order => order.Descending(...), e => new Row(...), ct)`
   for paging; pass `page.EndCursor`/`StartCursor` back as `After`/`Before`. Keys must be non-null (`?? fallback`).

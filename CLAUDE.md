@@ -37,6 +37,13 @@ The generated model follows the Hotel project's domain kernel:
 - **Scopes** (`[ScopeKey]`, `IScopedDbContext<TKey>`) are a named query filter read per query from the context.
 - **Domain event reactions** (`IDomainEventReaction<TEvent>`) run inside the save; events stay on the aggregate for
   publishing after the commit. `[Cached]` entities invalidate their tags through `ICacheInvalidator` after the commit.
+- **Status enums are state machines** (`[StateMachine]`, `[TransitionsTo]`): `TransitionTo` throws a `DomainException`
+  with code `invalid_<enum>_transition`; staying in the same state is allowed.
+- **Timelines** (`[Timeline]`) are an append-only `IReadOnlyList<TimelineEntry>` that `Log` replaces on every append,
+  stored as one JSON column through `MajalJsonConverter`/`MajalJsonComparer` (also offered as `HasJsonConversion()`).
+- **After-commit work** goes through `context.AfterCommit(...)`, which runs once the save or the explicit transaction
+  commits and is dropped on failure or rollback.
+- **Reactions are registered by generated code**: each project gets `Add<Assembly>DomainEventReactions()`.
 - **Paging is keyset-based** (`ToKeysetPageAsync`): opaque cursors carry the edge row's key values, the id is the final
   tie breaker, and nullable keys are refused.
 - **Edge cases are pinned by tests** in `tests/Majal.EntityFrameworkCore.Tests/DesignGapTests.cs`: reaction retries and

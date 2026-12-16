@@ -64,7 +64,7 @@ The scope is read on every query, so one model serves every caller.
 
 Writes are checked too. On save, a restricted scope may only add, change or remove rows whose key is in `Scope.Keys`
 (for a changed or removed row, both before and after the change). Anything else throws a `ScopeViolationException`
-(code `out_of_scope`, usually a 403), even for a row read with `IgnoreQueryFilters()`. Keys marked
+(code `out_of_scope`, usually a 403), even for a row read with `IgnoreQueryFilters(MajalQueryFilters.ScopeOnly)`. Keys marked
 `[ScopeKey(Filtered = false)]` are not checked; use `GetOwnedAsync` for those.
 
 Because the filter is named, hotel-wide work can lift it and keep the soft-delete filter:
@@ -72,6 +72,18 @@ Because the filter is named, hotel-wide work can lift it and keep the soft-delet
 ```csharp
 var allBranches = await db.Bookings.IgnoreQueryFilters(MajalQueryFilters.ScopeOnly).ToListAsync(ct);
 ```
+
+## Global rows
+
+Rows with a null key apply everywhere, but the filter shows them only to an unrestricted scope. To show a branch its
+own rows together with the global ones (hotel-wide announcements next to the branch's), use `VisibleOrGlobal`:
+
+```csharp
+var announcements = await db.Announcements.VisibleOrGlobal(db.Scope).ToListAsync(ct);
+```
+
+It lifts only the scope filter, so soft-deleted rows stay hidden. Writes are still checked against the context's
+scope, so a restricted caller can read a global row but not change it.
 
 ## Owned records
 

@@ -49,7 +49,7 @@ const docSections = [
         title: 'Aggregates Guide',
         file: 'docs/aggregates.md',
         anchor: 'aggregates-guide',
-        description: 'Aggregate roots: IDomainEvent, Raise, DequeueDomainEvents, IDomainEventReaction in-save reactions, Touch for child changes, and the Version concurrency token.'
+        description: 'Aggregate roots: IDomainEvent, Raise, DequeueDomainEvents, IDomainEventReaction in-save reactions and their generated registration, Touch for child changes, the Version concurrency token, AssertVersion, and publishing after commit.'
       },
       {
         title: 'Value Objects Guide',
@@ -79,13 +79,25 @@ const docSections = [
         title: 'Scopes Guide (Tenant, Branch & Owner Filters)',
         file: 'docs/scopes.md',
         anchor: 'scopes-guide',
-        description: '[ScopeKey] properties, IScoped<TKey>, IScopedDbContext<TKey> and IDataScope<TKey>, the named scope query filter, optional keys, and GetOwnedAsync.'
+        description: '[ScopeKey] properties, IScoped<TKey>, IScopedDbContext<TKey> and IDataScope<TKey>, the named scope query filter, optional keys, VisibleOrGlobal, and GetOwnedAsync.'
       },
       {
         title: 'Domain Errors Guide',
         file: 'docs/errors.md',
         anchor: 'domain-errors-guide',
-        description: 'Guard invariant checks, DomainException with stable codes, NotFoundException and ConflictException, and mapping them to HTTP problem details.'
+        description: 'Guard invariant checks, DomainException with stable codes, NotFoundException, ConflictException and ForbiddenException, and mapping them (plus concurrency and unique-index clashes) to HTTP problem details.'
+      },
+      {
+        title: 'State Machines Guide (Status Transitions)',
+        file: 'docs/state-machines.md',
+        anchor: 'state-machines-guide',
+        description: '[StateMachine] status enums with [TransitionsTo]: generated CanTransitionTo, TransitionTo, EnsureCanTransitionTo, NextStates and IsFinal, and the invalid_<enum>_transition error.'
+      },
+      {
+        title: 'Timelines Guide (Lifecycle History)',
+        file: 'docs/timelines.md',
+        anchor: 'timelines-guide',
+        description: '[Timeline] entities: an append-only Timeline of TimelineEntry steps written with Log(at, event, note, actor), stored as one JSON column.'
       },
       {
         title: 'Sortables Guide (Custom Sort Order)',

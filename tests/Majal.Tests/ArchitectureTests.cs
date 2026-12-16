@@ -14,6 +14,7 @@ public sealed class ArchitectureTests
     private static readonly Assembly[] _generators =
     [
         typeof(Generators.Entities.EntityGenerator).Assembly,
+        typeof(Generators.Events.DomainEventReactionRegistrationGenerator).Assembly,
     ];
 
     [Fact]
@@ -49,6 +50,7 @@ public sealed class ArchitectureTests
     [InlineData(typeof(ISoftDeletable))]
     [InlineData(typeof(ISortable))]
     [InlineData(typeof(IAggregate))]
+    [InlineData(typeof(ITimelined))]
     public void PersistenceState_IsNotSettableThroughItsInterface(Type contract)
     {
         var settable = contract.GetProperties().Where(p => p.CanWrite).Select(p => p.Name);

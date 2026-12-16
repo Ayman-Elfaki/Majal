@@ -23,8 +23,10 @@ Majal is a **C# source generator library** that helps you implement Domain-Drive
 - **Translatables** (translation rows, and inline `LocalizedText` and `Localized<T>` values)
 - **Sortables** (`SortOrder`, `MoveTo` and one-statement reordering)
 - **Scopes** (`[ScopeKey]` tenant, branch or owner keys with a named query filter, and `GetOwnedAsync`)
-- **Domain errors** (`Guard`, `DomainException` with stable codes, `NotFoundException`, `ConflictException`)
-- **EF Core helpers** (keyset pagination with `ToKeysetPageAsync`, and `[Cached]` tag invalidation after commit)
+- **State machines** (`[StateMachine]` status enums with `TransitionTo`, `CanTransitionTo` and `NextStates`)
+- **Timelines** (an append-only `Timeline` of lifecycle steps with `Log`, stored as one JSON column)
+- **Domain errors** (`Guard`, `DomainException` with stable codes, `NotFoundException`, `ConflictException`, `ForbiddenException`)
+- **EF Core helpers** (keyset pagination with `ToKeysetPageAsync`, `[Cached]` tag invalidation and `AfterCommit` work after commit, `AssertVersion`, JSON columns, `LikePattern`, and generated registration of domain event reactions)
 - **DTOs** (compile-time forward mapping with `From` & queryable `Projection`, reverse conversion via `To`, custom member mapping, flattening, and polymorphic hierarchies)
 
 The library ships as a set of Roslyn analyzer/source generator packages that can be referenced from any .NET project.

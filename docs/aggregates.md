@@ -79,6 +79,16 @@ With `Majal.EntityFrameworkCore` and `MajalDbContext<TLocale>`:
 
 - `Version` is a concurrency token. Saving increments it, and a save based on a stale copy throws
   `DbUpdateConcurrencyException`. On PostgreSQL you can map it to `xmin` instead.
+- When the caller read the aggregate earlier (an edit form sends back the `Version` it loaded), check that version
+  before changing anything. Otherwise the save compares against the copy just loaded, and a stale edit silently
+  overwrites newer changes:
+
+  ```csharp
+  var order = await db.Orders.GetAsync(id, ct);
+  db.AssertVersion(order, command.Version); // DbUpdateConcurrencyException (409) when it moved on; null skips the check
+  order.Rename(command.Name);
+  await db.SaveChangesAsync(ct);
+  ```
 - A root that called `Touch()` is saved even if only its children changed, so its `UpdatedAt` and `Version` move.
 - `DomainEvents` is not mapped.
 
@@ -100,6 +110,17 @@ public sealed class ReserveStock(AppDbContext db) : IDomainEventReaction<OrderPl
 builder.Services.AddScoped<IDomainEventReaction<OrderPlaced>, ReserveStock>();
 ```
 
+A reaction that isn't registered never runs, and nothing says so. With `Majal.EntityFrameworkCore`, each project gets a
+generated method that registers every reaction it declares (scoped, once even if called twice), named after the
+assembly:
+
+```csharp
+builder.Services.AddEShopDomainEventReactions(); // assembly "EShop"; "Hotel.Sales" gets AddHotelSalesDomainEventReactions
+```
+
+The analyzer `MJ011` (info) points out domain events that no reaction in the project handles. Reactions run by the
+event's **exact** type, so an `IDomainEventReaction<OrderEvent>` does not run for an `OrderPlaced : OrderEvent`.
+
 - Reactions run before the save writes anything, and their changes are saved with the command's. A reaction that
   throws aborts the save.
 - Each reaction handles an event once, even across several saves. When one throws, the next save of the same context
@@ -110,7 +131,14 @@ builder.Services.AddScoped<IDomainEventReaction<OrderPlaced>, ReserveStock>();
 - Reactions are resolved from the context's services; see
   [EF Core Integration](ef-core.md#domain-event-reactions-majaldomaineventinterceptor) for pooled and hand-made contexts.
 - Events stay on the aggregate, so you can still `DequeueDomainEvents()` after the commit and publish them for work
-  that calls other services or may run later.
+  that calls other services or may run later. `db.AfterCommit(...)` runs that work only once the save is committed
+  (see [EF Core Integration](ef-core.md#after-commit-work-majalaftercommitinterceptor)):
+
+  ```csharp
+  db.Orders.Add(order);
+  db.AfterCommit(ct => bus.PublishAsync(order.DequeueDomainEvents(), ct));
+  await db.SaveChangesAsync(ct);
+  ```
 - Events must be reference types (records or classes), which `IDomainEvent` records are.
 
 See [EF Core Integration](ef-core.md).

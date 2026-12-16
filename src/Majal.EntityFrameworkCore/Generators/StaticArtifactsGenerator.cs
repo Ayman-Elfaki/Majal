@@ -7,6 +7,8 @@ using Majal.Generators.Persistence;
 using Majal.Generators.Queries;
 using Majal.Generators.Scopes;
 using Majal.Generators.Translatables;
+using Majal.Generators.Json;
+using Majal.Generators.Transactions;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Text;
@@ -45,6 +47,10 @@ public sealed class StaticArtifactsGenerator : IIncrementalGenerator
                 SourceText.From(new DomainEventReactionInterceptorTemplate().TransformText(), Encoding.UTF8));
             ctx.AddSource("MajalCacheInvalidationInterceptor.g.cs",
                 SourceText.From(new CacheInvalidationInterceptorTemplate().TransformText(), Encoding.UTF8));
+            ctx.AddSource("MajalAfterCommitInterceptor.g.cs",
+                SourceText.From(new AfterCommitInterceptorTemplate().TransformText(), Encoding.UTF8));
+            ctx.AddSource("MajalJsonConversion.g.cs",
+                SourceText.From(new JsonConversionTemplate().TransformText(), Encoding.UTF8));
             ctx.AddSource("MajalModelConvention.g.cs",
                 SourceText.From(new ModelConventionTemplate().TransformText(), Encoding.UTF8));
             ctx.AddSource("MajalSaveChangesInterceptor.g.cs",

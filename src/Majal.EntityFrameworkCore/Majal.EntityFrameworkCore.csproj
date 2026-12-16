@@ -42,6 +42,11 @@
     </ItemGroup>
 
     <ItemGroup>
+        <AdditionalFiles Include="AnalyzerReleases.Shipped.md" Visible="false" />
+        <AdditionalFiles Include="AnalyzerReleases.Unshipped.md" Visible="false" />
+    </ItemGroup>
+
+    <ItemGroup>
         <ProjectReference Include="..\Majal.SourceGeneration.Common\Majal.SourceGeneration.Common.csproj" PrivateAssets="All" />
         <ProjectReference Include="..\Majal.Types\Majal.Types.csproj" PrivateAssets="All" />
     </ItemGroup>

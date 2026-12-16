@@ -27,10 +27,17 @@ public class DomainException : Exception
 }
 
 /// <summary>
+/// The caller may not perform the operation, such as a cashier voiding a paid invoice. Usually mapped to HTTP 403. The
+/// default code is <c>forbidden</c>.
+/// </summary>
+public class ForbiddenException(string message, string? code = null)
+    : DomainException(message, code ?? "forbidden");
+
+/// <summary>
 /// A write to a row outside the current data scope, such as a branch-restricted user saving another branch's row.
 /// Thrown on save by the EF Core integration; usually mapped to HTTP 403. The code is <c>out_of_scope</c>.
 /// </summary>
-public sealed class ScopeViolationException(string message) : DomainException(message, "out_of_scope");
+public sealed class ScopeViolationException(string message) : ForbiddenException(message, "out_of_scope");
 
 /// <summary>
 /// The operation conflicts with the current state, such as a slot taken concurrently. Usually mapped to HTTP 409.

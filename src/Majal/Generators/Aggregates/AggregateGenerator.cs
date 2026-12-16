@@ -13,7 +13,8 @@ public sealed class AggregateGenerator : BaseGenerator<AggregateGenerator.Aggreg
         string TypeName,
         string RawTypeName,
         string Namespace,
-        string DomainEventType
+        string DomainEventType,
+        bool IsSealed = false
     );
 
     public const string AttributeNamespace = "Majal";
@@ -92,7 +93,8 @@ public sealed class AggregateGenerator : BaseGenerator<AggregateGenerator.Aggreg
             TypeName: symbol.GetTypeNameWithGenerics(),
             RawTypeName: symbol.Name,
             Namespace: symbol.GetNamespace(),
-            DomainEventType: domainEventType
+            DomainEventType: domainEventType,
+            IsSealed: symbol.IsSealed
         );
     }
 

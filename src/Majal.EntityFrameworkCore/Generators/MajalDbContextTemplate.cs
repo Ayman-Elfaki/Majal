@@ -104,7 +104,8 @@ public class MajalDbContextTemplate : BaseTemplate
         WriteLine("/// <summary>");
         WriteLine("/// Adds Majal's interceptors to the EF Core options, in order: <see cref=\"MajalDomainEventInterceptor\"/> (domain");
         WriteLine("/// event reactions), <see cref=\"MajalSaveChangesInterceptor\"/> (soft deletes, audit times, versions) and");
-        WriteLine("/// <see cref=\"MajalCacheInvalidationInterceptor\"/> (cache tags after commit). Reactions and the cache invalidator");
+        WriteLine("/// <see cref=\"MajalCacheInvalidationInterceptor\"/> (cache tags after commit) and <see cref=\"MajalAfterCommitInterceptor\"/>");
+        WriteLine("/// (<c>AfterCommit</c> actions). Reactions and the cache invalidator");
         WriteLine("/// are resolved from the context's application service provider. Calling it again is a no-op, so with");
         WriteLine("/// <c>AddDbContextPool</c> call it in the pool's options (the clock given there then replaces the context's");
         WriteLine("/// <c>TimeProvider</c>).");
@@ -127,12 +128,13 @@ public class MajalDbContextTemplate : BaseTemplate
         WriteLine("optionsBuilder.AddInterceptors(");
         WriteLine("    new MajalDomainEventInterceptor(),");
         WriteLine("    new MajalSaveChangesInterceptor(timeProvider),");
-        WriteLine("    new MajalCacheInvalidationInterceptor());");
+        WriteLine("    new MajalCacheInvalidationInterceptor(),");
+        WriteLine("    new MajalAfterCommitInterceptor());");
         WriteLine("return optionsBuilder;");
         PopIndent();
         WriteLine("}");
         WriteLine("");
-        WriteLine("/// <summary>Applies Majal's model conventions, value object conversions, and the soft-delete, scope and locale query filters.</summary>");
+        WriteLine("/// <summary>Applies Majal's model conventions, value object and timeline conversions, and the soft-delete, scope and locale query filters.</summary>");
         WriteLine("/// <typeparam name=\"TLocale\">The locale type used by the translatable entities.</typeparam>");
         WriteLine("/// <typeparam name=\"TContext\">The DbContext type implementing <see cref=\"ITranslatableDbContext{TLocale}\"/>.</typeparam>");
         WriteLine("/// <param name=\"configurationBuilder\">The EF Core model configuration builder.</param>");
@@ -149,6 +151,8 @@ public class MajalDbContextTemplate : BaseTemplate
         WriteLine("    throw new System.ArgumentNullException(nameof(dbContext));");
         WriteLine("");
         WriteLine("configurationBuilder.RegisterValueObjectsConventions();");
+        WriteLine("configurationBuilder.Properties<global::System.Collections.Generic.IReadOnlyList<TimelineEntry>>()");
+        WriteLine("    .HaveConversion<MajalJsonConverter<global::System.Collections.Generic.IReadOnlyList<TimelineEntry>>, MajalJsonComparer<global::System.Collections.Generic.IReadOnlyList<TimelineEntry>>>();");
         WriteLine("configurationBuilder.Conventions.Add(_ => new MajalModelConvention());");
         WriteLine("configurationBuilder.Conventions.Add(_ => new SoftDeleteFilterConvention());");
         WriteLine("foreach (var scopeConvention in MajalScopes.ConventionsFor(dbContext))");
