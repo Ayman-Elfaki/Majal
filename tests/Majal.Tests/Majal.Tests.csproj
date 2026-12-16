@@ -20,6 +20,12 @@
     </ItemGroup>
 
     <ItemGroup>
+        <!-- Snapshots of generated code are compared as text, not compiled. -->
+        <Compile Remove="Snapshots/Verified/**" />
+        <None Include="Snapshots/Verified/**" />
+    </ItemGroup>
+
+    <ItemGroup>
         <Using Include="Xunit" />
     </ItemGroup>
 
