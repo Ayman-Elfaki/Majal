@@ -170,8 +170,7 @@ public class EShopE2ETests : IClassFixture<EShopApplicationFactory>
             [ProductTranslation.Create("Old Item", "Discontinued physical item", "en-US")],
             2.0m,
             5u);
-        physicalProduct.IsDeleted = true;
-        physicalProduct.DeletedAt = DateTimeOffset.UtcNow;
+        physicalProduct.Delete(DateTimeOffset.UtcNow);
 
         var digitalProduct = DigitalProduct.Create(
             ProductSku.Create("ARCH-DIG-01"),
@@ -181,15 +180,14 @@ public class EShopE2ETests : IClassFixture<EShopApplicationFactory>
             [ProductTranslation.Create("Old Ebook", "Discontinued ebook", "en-US")],
             "https://downloads.example.com/old.pdf",
             0u);
-        digitalProduct.IsDeleted = true;
-        digitalProduct.DeletedAt = DateTimeOffset.UtcNow;
+        digitalProduct.Delete(DateTimeOffset.UtcNow);
 
         db.Products.AddRange(physicalProduct, digitalProduct);
         await db.SaveChangesAsync(ct);
 
-        // 2. Query /admin/products/archived which uses ProductDto.DeletedPhysicalProductDto.Projection
+        // 2. Query /admin/products/deleted which uses ProductDto.DeletedPhysicalProductDto.Projection
         // and ProductDto.DeletedDigitalProductDto.Projection
-        var response = await _client.GetAsync("/admin/products/archived", ct);
+        var response = await _client.GetAsync("/admin/products/deleted", ct);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 
         var json = await response.Content.ReadFromJsonAsync<JsonArray>(cancellationToken: ct);
@@ -197,7 +195,7 @@ public class EShopE2ETests : IClassFixture<EShopApplicationFactory>
 
         var deletedPhys = json.FirstOrDefault(item => item?["sku"]?.GetValue<string>() == "ARCH-PHYS-01");
         Assert.NotNull(deletedPhys);
-        Assert.True(deletedPhys["id"]?.GetValue<int>() > 0);
+        Assert.True(deletedPhys["id"]?.GetValue<Guid>() is { } physId && physId != Guid.Empty);
         Assert.Equal(49.99m, deletedPhys["priceAmount"]?.GetValue<decimal>());
         Assert.Equal("USD", deletedPhys["priceCurrency"]?.GetValue<string>());
         Assert.Equal(2.0m, deletedPhys["weightKg"]?.GetValue<decimal>());
@@ -205,7 +203,7 @@ public class EShopE2ETests : IClassFixture<EShopApplicationFactory>
 
         var deletedDig = json.FirstOrDefault(item => item?["sku"]?.GetValue<string>() == "ARCH-DIG-01");
         Assert.NotNull(deletedDig);
-        Assert.True(deletedDig["id"]?.GetValue<int>() > 0);
+        Assert.True(deletedDig["id"]?.GetValue<Guid>() is { } digId && digId != Guid.Empty);
         Assert.Equal(9.99m, deletedDig["priceAmount"]?.GetValue<decimal>());
         Assert.Equal("https://downloads.example.com/old.pdf", deletedDig["downloadUrl"]?.GetValue<string>());
     }

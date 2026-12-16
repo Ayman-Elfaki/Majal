@@ -6,7 +6,7 @@ namespace EShop.Modules.Orders.Entities;
 
 /// <summary>
 /// Order aggregate root. Lets the generator add its own <c>Id</c> property (contrast with
-/// <see cref="Customer"/>, which pre-declares its own) and actually publishes and clears a domain event,
+/// <see cref="Customer"/>, which pre-declares its own) and actually raises a domain event that the endpoint dequeues and publishes,
 /// unlike <see cref="Products.Entities.Product"/>'s bare, unused <c>[Aggregate]</c> declaration.
 /// </summary>
 [Entity<Guid>(GenerateForeignKeys = false)]
@@ -39,13 +39,12 @@ public partial class Order
 
         var order = new Order
         {
-            Id = Guid.NewGuid(),
             CustomerId = customer.Id,
             LineItems = [.. lines],
             Payment = paymentMethod
         };
 
-        order.Publish(new OrderPlaced(order.Id, customer.Id, total));
+        order.Raise(new OrderPlaced(order.Id, customer.Id, total));
         return order;
     }
 }

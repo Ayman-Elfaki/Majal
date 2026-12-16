@@ -27,13 +27,13 @@ export interface CategoryView {
 }
 
 export interface CreateCategoryResponse {
-  id: number
+  id: string
   category: CategoryView
 }
 
 /** Item shape for `GET /categories`. */
 export interface AdminCategoryItem {
-  id: number
+  id: string
   category: CategoryView
 }
 
@@ -45,7 +45,7 @@ export interface ProductTranslation {
 
 /** Body for `POST /products/physical`. Price is flattened via `[DtoFlatten<Money>]`. */
 export interface CreatePhysicalProductRequest {
-  categoryId: number
+  categoryId: string
   sku: string
   priceAmount: number
   priceCurrency: string
@@ -57,7 +57,7 @@ export interface CreatePhysicalProductRequest {
 
 /** Body for `POST /products/digital`. Price is left as a nested object (unflattened). */
 export interface CreateDigitalProductRequest {
-  categoryId: number
+  categoryId: string
   sku: string
   price: Money
   tags: string[]
@@ -70,7 +70,7 @@ export interface PhysicalProductView {
   sku: string
   priceAmount: number
   priceCurrency: string
-  categoryId: number
+  categoryId: string
   tags: string[]
   translations?: ProductTranslation[]
   weightKg: number
@@ -80,7 +80,7 @@ export interface PhysicalProductView {
 export interface DigitalProductView {
   sku: string
   price: Money
-  categoryId: number
+  categoryId: string
   tags: string[]
   translations?: ProductTranslation[]
   downloadUrl: string
@@ -95,17 +95,17 @@ export function isDigitalProduct(product: ProductView): product is DigitalProduc
 
 /** Item shape for `GET /products`. */
 export interface ProductListItem {
-  id: number
+  id: string
   product: ProductView
-  createdOn?: string
-  updatedOn?: string | null
-  ordinal?: number
+  createdAt?: string
+  updatedAt?: string | null
+  sortOrder?: number
 }
 
-/** Item shape for direct polymorphic projection `GET /admin/products/archived`. */
-export type ArchivedProductItem = ProductView & {
-  id: number
-  archivedOn?: string | null
+/** Item shape for direct polymorphic projection `GET /admin/products/deleted`. */
+export type DeletedProductItem = ProductView & {
+  id: string
+  deletedAt?: string | null
 }
 
 /** Item shape for `GET /admin/products/translations`. */
@@ -134,7 +134,7 @@ export interface RegisterCustomerResponse {
 export type CustomerListItem = RegisterCustomerResponse
 
 export interface OrderLineRequest {
-  productId: number
+  productId: string
   quantity: number
   amountUnitPrice: number
   currencyUnitPrice: string
@@ -152,7 +152,7 @@ export interface PlaceOrderRequest {
 }
 
 export interface OrderLineView {
-  productId: number
+  productId: string
   quantity: number
   unitPrice: Money
 }
@@ -175,14 +175,14 @@ export interface PlaceOrderResponse {
 /** Response shape for `GET /orders/{id}`. */
 export interface GetOrderResponse {
   id: string
-  lineIds: number[]
+  lineIds: string[]
   order: OrderView
 }
 
 /** Item shape for `GET /orders`, newest first. */
 export interface OrderListItem {
   id: string
-  createdOn: string
-  lineIds: number[]
+  createdAt: string
+  lineIds: string[]
   order: OrderView
 }

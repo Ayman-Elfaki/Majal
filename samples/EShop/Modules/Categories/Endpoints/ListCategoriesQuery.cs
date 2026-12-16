@@ -17,7 +17,7 @@ public partial record ListCategoriesQuery
     [DtoFor<Category>(Prefix = "Admin")]
     public partial class AdminCategoryDto
     {
-        public int Id { get; set; }
+        public Guid Id { get; set; }
     }
 
     [Tags("Categories")]

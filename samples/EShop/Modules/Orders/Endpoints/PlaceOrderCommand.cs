@@ -53,7 +53,7 @@ public partial record PlaceOrderCommand
 
         var productIds = dto.Lines.Select(l => l.ProductId).Distinct().ToArray();
         var products = await db.Products
-            .Where(p => ((IEnumerable<int>)productIds).Contains(p.Id))
+            .Where(p => ((IEnumerable<Guid>)productIds).Contains(p.Id))
             .ToDictionaryAsync(p => p.Id, ct);
 
         if (products.Count != productIds.Length) return Results.NotFound("One or more products were not found.");
@@ -79,8 +79,7 @@ public partial record PlaceOrderCommand
         db.Orders.Add(order);
         await db.SaveChangesAsync(ct);
 
-        foreach (var domainEvent in order.Events) await bus.PublishAsync(domainEvent);
-        order.Clear();
+        foreach (var domainEvent in order.DequeueDomainEvents()) await bus.PublishAsync(domainEvent);
 
         return Results.Ok(new ResponseDto { Id = order.Id });
     }

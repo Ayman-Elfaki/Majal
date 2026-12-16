@@ -14,7 +14,7 @@ const toast = useToast()
 
 function emptyForm(): CreatePhysicalProductRequest {
   return {
-    categoryId: categoryOptions.value[0]?.value ?? 0,
+    categoryId: categoryOptions.value[0]?.value ?? '',
     sku: '',
     priceAmount: 0,
     priceCurrency: 'USD',
@@ -42,7 +42,7 @@ function removeTranslation(index: number) {
 async function onSubmit() {
   submitting.value = true
   try {
-    const result = await $eshop<{ id: number }>('products/physical', {
+    const result = await $eshop<{ id: string }>('products/physical', {
       method: 'POST',
       body: form.value
     })

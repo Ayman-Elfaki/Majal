@@ -17,7 +17,6 @@ public class DigitalProduct : Product
             TagList = tags,
             Translations = [.. translations],
             DownloadUrl = downloadUrl,
-            StockQuantity = initialStockQuantity,
-            Ordinal = 0
+            StockQuantity = initialStockQuantity
         };
 }

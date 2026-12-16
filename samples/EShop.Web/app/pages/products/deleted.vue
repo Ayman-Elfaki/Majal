@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import type { TableColumn } from '@nuxt/ui'
-import { isDigitalProduct, type ArchivedProductItem } from '~/types/eshop'
+import { isDigitalProduct, type DeletedProductItem } from '~/types/eshop'
 
-const { data: products, status } = await useEshopData<ArchivedProductItem[]>('admin/products/archived')
+const { data: products, status } = await useEshopData<DeletedProductItem[]>('admin/products/deleted')
 
-const columns: TableColumn<ArchivedProductItem>[] = [
+const columns: TableColumn<DeletedProductItem>[] = [
   { accessorKey: 'id', header: 'ID' },
   { id: 'type', header: 'Type' },
   { accessorKey: 'sku', header: 'SKU' },
@@ -17,10 +17,10 @@ const columns: TableColumn<ArchivedProductItem>[] = [
   <div class="flex flex-col gap-6">
     <div>
       <h1 class="text-2xl font-bold">
-        Archived products
+        Deleted products
       </h1>
       <p class="text-muted">
-        Uses <code>IgnoreArchivableFilter()</code> to bypass the default query filter, and a whole-type
+        Uses <code>IgnoreSoftDeleteFilter()</code> to bypass the default query filter, and a whole-type
         <code>[DtoIgnoreType&lt;ProductTranslation&gt;]</code> so this listing has no translations.
       </p>
     </div>
@@ -30,7 +30,7 @@ const columns: TableColumn<ArchivedProductItem>[] = [
       icon="i-lucide-info"
       color="neutral"
       variant="subtle"
-      title="Nothing archived yet"
+      title="Nothing deleted yet"
       description="Discontinue a product from the Products page to see it here."
     />
 

@@ -4,7 +4,7 @@ using EShop.Modules.Orders.Entities;
 namespace EShop.Modules.Customers.Entities;
 
 /// <summary>Marker base for domain events raised by <see cref="Customer"/>.</summary>
-public abstract record CustomerEvent;
+public abstract record CustomerEvent : IDomainEvent;
 
 /// <summary>
 /// Uses the explicit <c>[Aggregate&lt;CustomerEvent&gt;]</c> form and pre-declares its own <c>Id</c>
@@ -19,5 +19,5 @@ public partial class Customer
     public CustomerEmail Email { get; private init; } = default!;
 
     public static Customer Create(CustomerName name, CustomerEmail email) =>
-        new() { Id = Guid.NewGuid(), Name = name, Email = email };
+        new() { Id = Guid.CreateVersion7(), Name = name, Email = email };
 }

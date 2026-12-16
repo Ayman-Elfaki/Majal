@@ -12,7 +12,7 @@ public partial record ListProductTranslationsQuery
     [DtoFor<ProductTranslation>]
     public partial class ProductTranslationDto
     {
-        public int Id { get; set; }
+        public Guid Id { get; set; }
     }
 
     [Tags("Products")]

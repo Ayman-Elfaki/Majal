@@ -13,8 +13,8 @@ hand-mirrors EShop's actual JSON shapes.
 | Page | Demonstrates |
 |---|---|
 | `/categories` | `[DtoFor<Category>]` on an aggregate root |
-| `/products` | Physical (flattened price) vs. digital (nested price) product creation, `[Ordinal]` reordering, soft-delete |
-| `/products/archived` | `IgnoreArchivableFilter()`, whole-type `[DtoIgnoreType<T>]` |
+| `/products` | Physical (flattened price) vs. digital (nested price) product creation, `[Sortable]` reordering, soft-delete |
+| `/products/deleted` | `IgnoreSoftDeleteFilter()`, whole-type `[DtoIgnoreType<T>]` |
 | `/translations` | `IgnoreTranslatableFilter()` |
 | `/customers` | `GET /customers` reusing the create command's own `CustomerDto` (no supplied arguments needed) |
 | `/orders` | Polymorphic `PaymentMethod` DTO, reversed `[DtoFlatten<Money>]`, real domain-event dispatch, `GET /orders` reusing `GetOrderQuery.OrderDto` |

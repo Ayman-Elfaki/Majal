@@ -11,7 +11,7 @@ namespace EShop.Modules.Orders.Endpoints;
 public partial record GetOrderQuery
 {
     [DtoFor<Order>]
-    [DtoInclude(nameof(Order.Id), nameof(Order.CreatedOn))]
+    [DtoInclude(nameof(Order.Id), nameof(Order.CreatedAt))]
     [DtoFlatten<Money>]
     [DtoMember("Lines", MapFrom = "LineItems")]
     [DtoMember("PaymentMethod", MapFrom = "Payment")]
@@ -20,7 +20,7 @@ public partial record GetOrderQuery
     public class ResponseDto
     {
         public Guid Id { get; set; }
-        public IEnumerable<int> LineIds { get; set; } = [];
+        public IEnumerable<Guid> LineIds { get; set; } = [];
         public required OrderDto Order { get; set; }
     }
 
