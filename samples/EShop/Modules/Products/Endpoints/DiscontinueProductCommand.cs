@@ -14,8 +14,8 @@ public class DiscontinueProductCommand
     [WolverineDelete("/products/{id:guid}")]
     public static async Task<IResult> Discontinue(Guid id, [FromServices] EShopDbContext db, CancellationToken ct)
     {
-        var product = await db.Products.FindAsync([id], ct);
-        if (product is null) return Results.NotFound();
+        // GetAsync throws NotFoundException, which DomainExceptionHandler turns into a 404.
+        var product = await db.Products.GetAsync(id, ct);
 
         db.Products.Remove(product);
         await db.SaveChangesAsync(ct);

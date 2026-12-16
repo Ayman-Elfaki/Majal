@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json.Serialization;
+using EShop.Common.Errors;
 using EShop.Persistence;
 using EShop.Services;
 using FluentValidation;
@@ -17,6 +18,9 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddScoped<ILocaleProvider<string>, HttpLocaleProvider>();
 
 builder.Services.AddHttpContextAccessor();
+
+builder.Services.AddProblemDetails();
+builder.Services.AddExceptionHandler<DomainExceptionHandler>();
 
 builder.Services.AddDbContext<EShopDbContext>(option =>
 {
@@ -58,6 +62,8 @@ builder.Services.ConfigureHttpJsonOptions(options =>
 });
 
 var app = builder.Build();
+
+app.UseExceptionHandler();
 
 using (var scope = app.Services.CreateScope())
 {

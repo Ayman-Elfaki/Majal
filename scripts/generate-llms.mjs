@@ -76,6 +76,18 @@ const docSections = [
         description: 'Multi-language content: [Translatable<TLocale>] translation rows, [TranslatableOptions], completeness validation, and inline LocalizedText values.'
       },
       {
+        title: 'Scopes Guide (Tenant, Branch & Owner Filters)',
+        file: 'docs/scopes.md',
+        anchor: 'scopes-guide',
+        description: '[ScopeKey] properties, IScoped<TKey>, IScopedDbContext<TKey> and IDataScope<TKey>, the named scope query filter, optional keys, and GetOwnedAsync.'
+      },
+      {
+        title: 'Domain Errors Guide',
+        file: 'docs/errors.md',
+        anchor: 'domain-errors-guide',
+        description: 'Guard invariant checks, DomainException with stable codes, NotFoundException and ConflictException, and mapping them to HTTP problem details.'
+      },
+      {
         title: 'Sortables Guide (Custom Sort Order)',
         file: 'docs/sortables.md',
         anchor: 'sortables-guide',

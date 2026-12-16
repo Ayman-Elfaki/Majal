@@ -11,11 +11,13 @@
     </Folder>
     <Folder Name="/docs/">
         <File Path="docs/aggregates.md" />
+        <File Path="docs/scopes.md" />
         <File Path="docs/soft-deletes.md" />
         <File Path="docs/auditables.md" />
         <File Path="docs/dtos.md" />
         <File Path="docs/ef-core.md" />
         <File Path="docs/entities.md" />
+        <File Path="docs/errors.md" />
         <File Path="docs/getting-started.md" />
         <File Path="docs/majal.skill.md" />
         <File Path="docs/sortables.md" />

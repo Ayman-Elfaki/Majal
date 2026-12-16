@@ -18,6 +18,8 @@ Majal simplifies DDD in .NET applications by automatically generating boilerplat
 - [Soft Deletes Guide (Soft-Deletion)](/docs/soft-deletes.md): Soft deletion with ISoftDeletable: DeletedAt, Delete(now), Restore(), the named soft-delete query filter, and Remove-to-delete interception.
 - [Auditables Guide (Creation & Update Tracking)](/docs/auditables.md): Creation and update timestamps with IAuditable: CreatedAt and UpdatedAt stamped on save from a TimeProvider.
 - [Translatables Guide (Multi-Language Support)](/docs/translatables.md): Multi-language content: [Translatable<TLocale>] translation rows, [TranslatableOptions], completeness validation, and inline LocalizedText values.
+- [Scopes Guide (Tenant, Branch & Owner Filters)](/docs/scopes.md): [ScopeKey] properties, IScoped<TKey>, IScopedDbContext<TKey> and IDataScope<TKey>, the named scope query filter, optional keys, and GetOwnedAsync.
+- [Domain Errors Guide](/docs/errors.md): Guard invariant checks, DomainException with stable codes, NotFoundException and ConflictException, and mapping them to HTTP problem details.
 - [Sortables Guide (Custom Sort Order)](/docs/sortables.md): User-defined order with ISortable: int SortOrder, MoveTo(), and one-statement ReorderAsync.
 
 ### DTO Generation & Mapping

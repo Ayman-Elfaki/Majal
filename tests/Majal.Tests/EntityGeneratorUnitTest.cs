@@ -1018,6 +1018,33 @@ public class EntityGeneratorUnitTest
         Assert.DoesNotContain("protected", generated);
     }
 
+    [Fact]
+    public void ScopeKey_ImplementsIScopedThroughTheMarkedProperty()
+    {
+        const string source =
+            $$"""
+             using System;
+             using {{EntitiesNamespace}};
+
+             [Entity]
+             public partial class Ticket
+             {
+                 [ScopeKey]
+                 public Guid? BranchId { get; private init; }
+             }
+             """;
+
+        var driver = CSharpGeneratorDriver.Create(new EntityGenerator(), new Majal.Generators.Scopes.ScopeKeyGenerator());
+        driver.RunGeneratorsAndUpdateCompilation(CreateCompilation(source), out var output, out _,
+            TestContext.Current.CancellationToken);
+
+        var generated = output.SyntaxTrees.Single(t => t.FilePath.EndsWith("ScopeKey.g.cs", StringComparison.Ordinal)).ToString();
+        Assert.Contains("partial class Ticket : global::Majal.IScoped<global::System.Guid?>", generated);
+        Assert.Contains("global::Majal.IScoped<global::System.Guid?>.ScopeKey => BranchId;", generated);
+        Assert.Empty(output.GetDiagnostics(TestContext.Current.CancellationToken)
+            .Where(d => d.Severity == DiagnosticSeverity.Error && d.Id != "CS5001"));
+    }
+
     private static CSharpCompilation CreateCompilation(string source)
     {
         var syntaxTree = CSharpSyntaxTree.ParseText(source);

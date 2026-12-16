@@ -30,7 +30,8 @@ public class LocalizedTextFunctionalTests
     [Fact]
     public void LocalizedText_RequiresEveryLocale()
     {
-        Assert.Throws<ArgumentException>(() => new LocalizedText("Hello", " "));
+        var error = Assert.Throws<DomainException>(() => new LocalizedText("Hello", " "));
+        Assert.Equal("required", error.Code);
     }
 
     [Fact]

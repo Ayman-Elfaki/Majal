@@ -61,6 +61,12 @@ public class SoftDeleteConventionTemplate : BaseTemplate
         WriteLine("/// <summary>Keeps the rows in the context's current locale.</summary>");
         WriteLine("public const string Translation = \"translation\";");
         WriteLine("");
+        WriteLine("/// <summary>Limits <c>[ScopeKey]</c> entities to the context's current scope.</summary>");
+        WriteLine("public const string Scope = \"scope\";");
+        WriteLine("");
+        WriteLine("/// <summary>For <c>IgnoreQueryFilters</c>: shows every scope, keeping every other filter.</summary>");
+        WriteLine("public static readonly string[] ScopeOnly = [Scope];");
+        WriteLine("");
         WriteLine("/// <summary>For <c>IgnoreQueryFilters</c>: shows soft-deleted rows, keeping every other filter.</summary>");
         WriteLine("public static readonly string[] SoftDeleteOnly = [SoftDelete];");
         WriteLine("");

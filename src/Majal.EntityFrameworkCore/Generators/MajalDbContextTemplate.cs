@@ -109,7 +109,7 @@ public class MajalDbContextTemplate : BaseTemplate
         PopIndent();
         WriteLine("}");
         WriteLine("");
-        WriteLine("/// <summary>Applies Majal's model conventions, value object conversions, and soft-delete and locale query filters.</summary>");
+        WriteLine("/// <summary>Applies Majal's model conventions, value object conversions, and the soft-delete, scope and locale query filters.</summary>");
         WriteLine("/// <typeparam name=\"TLocale\">The locale type used by the translatable entities.</typeparam>");
         WriteLine("/// <typeparam name=\"TContext\">The DbContext type implementing <see cref=\"ITranslatableDbContext{TLocale}\"/>.</typeparam>");
         WriteLine("/// <param name=\"configurationBuilder\">The EF Core model configuration builder.</param>");
@@ -128,6 +128,8 @@ public class MajalDbContextTemplate : BaseTemplate
         WriteLine("configurationBuilder.RegisterValueObjectsConventions();");
         WriteLine("configurationBuilder.Conventions.Add(_ => new MajalModelConvention());");
         WriteLine("configurationBuilder.Conventions.Add(_ => new SoftDeleteFilterConvention());");
+        WriteLine("foreach (var scopeConvention in MajalScopes.ConventionsFor(dbContext))");
+        WriteLine("    configurationBuilder.Conventions.Add(_ => scopeConvention);");
         WriteLine("configurationBuilder.Conventions.Add(_ => new TranslatableFilterConvention<TLocale, TContext>(dbContext));");
         WriteLine("return configurationBuilder;");
         PopIndent();

@@ -19,7 +19,7 @@ EF Core support ships as a separate package, `Majal.EntityFrameworkCore`. Refere
 The recommended registration path is to inherit from `MajalDbContext<TLocale>` (or `MajalDbContext` for string
 locales). It applies everything below:
 
-- `UseMajal(...)` registers `MajalModelConvention`, the value object converters, and the named soft-delete and
+- `UseMajal(...)` registers `MajalModelConvention`, the value object converters, and the named soft-delete, scope and
   translation query filters.
 - `AddMajalInterceptors(timeProvider)` registers `MajalSaveChangesInterceptor`.
 
@@ -78,12 +78,30 @@ Majal's filters are **named**, so lifting one keeps the others (including your o
 | Filter | Name | Hides | Lift it with |
 | --- | --- | --- | --- |
 | Soft delete | `MajalQueryFilters.SoftDelete` | rows with a `DeletedAt` | `IgnoreSoftDeleteFilter()` |
+| Scope | `MajalQueryFilters.Scope` | rows outside the context's `Scope` ([Scopes Guide](scopes.md)) | `IgnoreQueryFilters(MajalQueryFilters.ScopeOnly)` |
 | Translation | `MajalQueryFilters.Translation` | rows in other locales | `IgnoreTranslatableFilter()` |
 
 ```csharp
 var everything = await db.Products
     .IgnoreQueryFilters([MajalQueryFilters.SoftDelete, MajalQueryFilters.Translation])
     .ToListAsync(ct);
+```
+
+## Query helpers
+
+`MajalQueryableExtensions` covers the lookups every command repeats. Each runs as one query and honors the query
+filters.
+
+```csharp
+// The entity, or NotFoundException (a 404 once mapped, see the Domain Errors Guide).
+var product = await db.Products.GetAsync(id, ct);
+
+// A customer's own record; another customer's looks missing.
+var wallet = await db.Wallets.GetOwnedAsync(customerId, walletId, ct);
+
+// A DomainException (code "not_unique") when another entity already uses the name.
+// Pass the entity being edited, or null when creating.
+await db.Categories.EnsureUniqueAsync(c => c.Slug == slug, category, "The slug is taken.", cancellationToken: ct);
 ```
 
 ## Multi-language Support (Translatables)

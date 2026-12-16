@@ -67,6 +67,13 @@ Use `[Translatable<TLocale>]` (usually `TLocale` is `CultureInfo` or `string`) f
 ### 5. Sorting
 - `[Sortable]`: Adds `int SortOrder` and `MoveTo(int)`. `ReorderAsync(idsInOrder)` saves a new order in one statement.
 
+### 6. Scopes and Domain Errors
+- `[ScopeKey]` on a `BranchId`/`TenantId`/`CustomerId` property scopes an entity. A context implementing
+  `IScopedDbContext<TKey>` filters it to `Scope.Keys` (named `scope` filter); `[ScopeKey(Filtered = false)]` plus
+  `GetOwnedAsync(owner, id)` for per-query ownership.
+- Enforce rules with `Guard.*` (throws `DomainException` with a code); use `NotFoundException.For<T>(id)` and
+  `ConflictException`. Prefer `GetAsync(id)` and `EnsureUniqueAsync(...)` over hand-written lookups.
+
 ## Interaction Guidelines for AI
 
 1.  **Always use `partial`**: When creating or modifying classes/records marked with Majal attributes, ensure they have the `partial` keyword.

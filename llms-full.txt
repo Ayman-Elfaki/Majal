@@ -20,6 +20,8 @@ This document contains the complete official documentation for the Majal source 
 - [Soft Deletes Guide (Soft-Deletion)](#soft-deletes-guide)
 - [Auditables Guide (Creation & Update Tracking)](#auditables-guide)
 - [Translatables Guide (Multi-Language Support)](#translatables-guide)
+- [Scopes Guide (Tenant, Branch & Owner Filters)](#scopes-guide)
+- [Domain Errors Guide](#domain-errors-guide)
 - [Sortables Guide (Custom Sort Order)](#sortables-guide)
 
 ### DTO Generation & Mapping
@@ -44,6 +46,8 @@ Majal is a **C# source generator library** that helps you implement Domain-Drive
 - **Auditables** (`CreatedAt`/`UpdatedAt`, stamped on save from a `TimeProvider`)
 - **Translatables** (translation rows, and inline `LocalizedText` values)
 - **Sortables** (`SortOrder`, `MoveTo` and one-statement reordering)
+- **Scopes** (`[ScopeKey]` tenant, branch or owner keys with a named query filter, and `GetOwnedAsync`)
+- **Domain errors** (`Guard`, `DomainException` with stable codes, `NotFoundException`, `ConflictException`)
 - **DTOs** (compile-time forward mapping with `From` & queryable `Projection`, reverse conversion via `To`, custom member mapping, flattening, and polymorphic hierarchies)
 
 The library ships as a set of Roslyn analyzer/source generator packages that can be referenced from any .NET project.
@@ -214,6 +218,8 @@ Explore the detailed guides for each component:
 - [Auditables Guide](#auditables-guide)
 - [Translatables Guide](#translatables-guide)
 - [Sortables Guide](#sortables-guide)
+- [Scopes Guide](#scopes-guide)
+- [Domain Errors Guide](#domain-errors-guide)
 - [EF Core Integration](#ef-core-integration)
 
 ---
@@ -288,6 +294,13 @@ Use `[Translatable<TLocale>]` (usually `TLocale` is `CultureInfo` or `string`) f
 
 ### 5. Sorting
 - `[Sortable]`: Adds `int SortOrder` and `MoveTo(int)`. `ReorderAsync(idsInOrder)` saves a new order in one statement.
+
+### 6. Scopes and Domain Errors
+- `[ScopeKey]` on a `BranchId`/`TenantId`/`CustomerId` property scopes an entity. A context implementing
+  `IScopedDbContext<TKey>` filters it to `Scope.Keys` (named `scope` filter); `[ScopeKey(Filtered = false)]` plus
+  `GetOwnedAsync(owner, id)` for per-query ownership.
+- Enforce rules with `Guard.*` (throws `DomainException` with a code); use `NotFoundException.For<T>(id)` and
+  `ConflictException`. Prefer `GetAsync(id)` and `EnsureUniqueAsync(...)` over hand-written lookups.
 
 ## Interaction Guidelines for AI
 
@@ -847,6 +860,184 @@ Both are records (value equality). Map them as a JSON or complex column, for exa
 
 ---
 
+<!-- anchor: scopes-guide -->
+## [Domain-Driven Design Core Generators] Scopes Guide (Tenant, Branch & Owner Filters)
+_Source: [docs/scopes.md](https://github.com/Ayman-Elfaki/Majal/blob/main/docs/scopes.md)_
+
+Many apps show each caller only part of the data: a tenant's rows, a branch's rows, a customer's own records. Majal
+turns that into one marked property and a named query filter, so no query can forget it.
+
+## Usage
+
+Mark the property that scopes an entity with `[ScopeKey]`. The class must be `partial`.
+
+```csharp
+[Entity]
+public sealed partial class Booking
+{
+    [ScopeKey]
+    public Guid BranchId { get; private init; }    // every booking belongs to a branch
+}
+
+[Entity]
+public sealed partial class Announcement
+{
+    [ScopeKey]
+    public Guid? BranchId { get; private init; }   // null: applies to every branch
+}
+
+[Entity]
+public sealed partial class Wallet
+{
+    [ScopeKey(Filtered = false)]                   // checked per query, not filtered globally
+    public Guid CustomerId { get; private init; }
+}
+```
+
+Majal implements `IScoped<TKey>` on each (`ScopeKey` returns the marked property).
+
+## Filtering with EF Core
+
+Have the context implement `IScopedDbContext<TKey>` with a **public** `Scope` property that reads the current
+caller's scope:
+
+```csharp
+public sealed class AppDbContext(DbContextOptions<AppDbContext> options, IDataScope<Guid> scope)
+    : MajalDbContext(options), IScopedDbContext<Guid>
+{
+    public IDataScope<Guid> Scope { get; } = scope;
+
+    public DbSet<Booking> Bookings => Set<Booking>();
+}
+
+// per request, for example from the signed-in staff member's branches:
+services.AddScoped<IDataScope<Guid>>(sp => staff.IsHotelWide
+    ? DataScope<Guid>.Unrestricted
+    : DataScope<Guid>.To(staff.BranchIds));
+```
+
+`MajalDbContext` then adds the filter named `MajalQueryFilters.Scope` (`"scope"`) to every entity whose filtered
+`[ScopeKey]` has type `TKey` or `TKey?`:
+
+- An **unrestricted** scope sees every row.
+- A **restricted** scope sees rows whose key is in `Scope.Keys`.
+- A row with a **null** key (an optional key) applies everywhere, so only an unrestricted scope sees it, and only an
+  unrestricted caller can change it.
+
+The scope is read on every query, so one model serves every caller.
+
+Because the filter is named, hotel-wide work can lift it and keep the soft-delete filter:
+
+```csharp
+var allBranches = await db.Bookings.IgnoreQueryFilters(MajalQueryFilters.ScopeOnly).ToListAsync(ct);
+```
+
+## Owned records
+
+For a key you check per query, such as a customer's own wallet, use `GetOwnedAsync`. Another owner's row looks exactly
+like a missing one (a `NotFoundException`), so callers can't probe for other people's ids:
+
+```csharp
+var wallet = await db.Wallets.GetOwnedAsync(currentCustomerId, walletId, ct);
+```
+
+See also `GetAsync` and `EnsureUniqueAsync` in [EF Core Integration](ef-core.md#query-helpers).
+
+---
+
+<!-- anchor: domain-errors-guide -->
+## [Domain-Driven Design Core Generators] Domain Errors Guide
+_Source: [docs/errors.md](https://github.com/Ayman-Elfaki/Majal/blob/main/docs/errors.md)_
+
+Majal ships the small error vocabulary a domain needs, in the `Majal` namespace, so that broken rules surface as client
+errors with a stable code instead of as server errors.
+
+| Type | Meaning | Usual HTTP status |
+| --- | --- | --- |
+| `DomainException(message, code)` | A business rule was broken. `Code` is stable and machine-readable; `Details` can carry the specifics. | 422 |
+| `ConflictException(message, code)` | The request conflicts with the current state, such as a slot taken concurrently. A `DomainException` with code `conflict`. | 409 |
+| `NotFoundException.For<T>(id)` | The resource does not exist, or the caller may not see it. | 404 |
+
+## Guard
+
+`Guard` checks invariants inside the domain and throws a `DomainException`. Validators check the shape of a request;
+the domain checks its rules with `Guard`, using its own constants rather than repeating numbers.
+
+```csharp
+[Entity, Aggregate]
+public sealed partial class Coupon
+{
+    public const int MaxCodeLength = 32;
+
+    public string Code { get; private set; } = string.Empty;
+    public decimal Percent { get; private set; }
+
+    public static Coupon Create(string code, decimal percent)
+    {
+        Guard.Against(percent > 100, "A discount is at most 100%.", "coupon_percent_too_high");
+
+        return new Coupon
+        {
+            Code = Guard.MaxLength(code, MaxCodeLength, "Code").ToUpperInvariant(),
+            Percent = Guard.Positive(percent, "Percent"),
+        };
+    }
+}
+```
+
+| Method | Returns | Default code |
+| --- | --- | --- |
+| `Against(condition, message, code)` | (throws when true) | `domain_rule` |
+| `NotBlank(value, name)` | the value, trimmed | `required` |
+| `Optional(value)` | the value trimmed, or null when blank | |
+| `MaxLength(value, max, name)` | the value, trimmed | `too_long` |
+| `Defined(enumValue, name)` | the value, when it is a declared member | `invalid` |
+| `Positive` / `NotNegative(number, name)` | the number | `not_positive` / `negative` |
+| `NotEmpty(guid, name)` | the id | `required` |
+| `Email(value)` | the address, lower-case | `invalid_email` |
+| `Slug(value)` | the slug, lower-case | `invalid_slug` |
+| `Url(value)` | an absolute http(s) URL, or null when blank | `invalid_url` |
+
+Every method takes an optional `code` to use instead. The generated `LocalizedText` also throws a `DomainException`
+(code `required`) for a blank locale.
+
+## Mapping to HTTP
+
+Majal has no web dependency; map the exceptions once in your host. With ASP.NET Core:
+
+```csharp
+public sealed class DomainExceptionHandler(IProblemDetailsService problemDetails) : IExceptionHandler
+{
+    public async ValueTask<bool> TryHandleAsync(HttpContext http, Exception exception, CancellationToken ct)
+    {
+        var (status, code) = exception switch
+        {
+            NotFoundException => (404, "not_found"),
+            ConflictException conflict => (409, conflict.Code),
+            DomainException rule => (422, rule.Code),
+            _ => (0, null),
+        };
+        if (status == 0) return false;
+
+        http.Response.StatusCode = status;
+        return await problemDetails.TryWriteAsync(new ProblemDetailsContext
+        {
+            HttpContext = http,
+            Exception = exception,
+            ProblemDetails = { Status = status, Title = exception.Message, Extensions = { ["code"] = code } },
+        });
+    }
+}
+
+builder.Services.AddProblemDetails();
+builder.Services.AddExceptionHandler<DomainExceptionHandler>();
+app.UseExceptionHandler();
+```
+
+The EShop sample does exactly this (`samples/EShop/Common/Errors`).
+
+---
+
 <!-- anchor: sortables-guide -->
 ## [Domain-Driven Design Core Generators] Sortables Guide (Custom Sort Order)
 _Source: [docs/sortables.md](https://github.com/Ayman-Elfaki/Majal/blob/main/docs/sortables.md)_
@@ -1233,7 +1424,7 @@ EF Core support ships as a separate package, `Majal.EntityFrameworkCore`. Refere
 The recommended registration path is to inherit from `MajalDbContext<TLocale>` (or `MajalDbContext` for string
 locales). It applies everything below:
 
-- `UseMajal(...)` registers `MajalModelConvention`, the value object converters, and the named soft-delete and
+- `UseMajal(...)` registers `MajalModelConvention`, the value object converters, and the named soft-delete, scope and
   translation query filters.
 - `AddMajalInterceptors(timeProvider)` registers `MajalSaveChangesInterceptor`.
 
@@ -1292,12 +1483,30 @@ Majal's filters are **named**, so lifting one keeps the others (including your o
 | Filter | Name | Hides | Lift it with |
 | --- | --- | --- | --- |
 | Soft delete | `MajalQueryFilters.SoftDelete` | rows with a `DeletedAt` | `IgnoreSoftDeleteFilter()` |
+| Scope | `MajalQueryFilters.Scope` | rows outside the context's `Scope` ([Scopes Guide](#scopes-guide)) | `IgnoreQueryFilters(MajalQueryFilters.ScopeOnly)` |
 | Translation | `MajalQueryFilters.Translation` | rows in other locales | `IgnoreTranslatableFilter()` |
 
 ```csharp
 var everything = await db.Products
     .IgnoreQueryFilters([MajalQueryFilters.SoftDelete, MajalQueryFilters.Translation])
     .ToListAsync(ct);
+```
+
+## Query helpers
+
+`MajalQueryableExtensions` covers the lookups every command repeats. Each runs as one query and honors the query
+filters.
+
+```csharp
+// The entity, or NotFoundException (a 404 once mapped, see the Domain Errors Guide).
+var product = await db.Products.GetAsync(id, ct);
+
+// A customer's own record; another customer's looks missing.
+var wallet = await db.Wallets.GetOwnedAsync(customerId, walletId, ct);
+
+// A DomainException (code "not_unique") when another entity already uses the name.
+// Pass the entity being edited, or null when creating.
+await db.Categories.EnsureUniqueAsync(c => c.Slug == slug, category, "The slug is taken.", cancellationToken: ct);
 ```
 
 ## Multi-language Support (Translatables)

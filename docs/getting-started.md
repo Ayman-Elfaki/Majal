@@ -76,4 +76,6 @@ Explore the detailed guides for each component:
 - [Auditables Guide](auditables.md)
 - [Translatables Guide](translatables.md)
 - [Sortables Guide](sortables.md)
+- [Scopes Guide](scopes.md)
+- [Domain Errors Guide](errors.md)
 - [EF Core Integration](ef-core.md)

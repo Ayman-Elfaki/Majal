@@ -2,6 +2,8 @@ using System.Text;
 using Majal.Generators;
 using Majal.Generators.SoftDeletables;
 using Majal.Generators.Persistence;
+using Majal.Generators.Queries;
+using Majal.Generators.Scopes;
 using Majal.Generators.Translatables;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -31,6 +33,10 @@ public sealed class StaticArtifactsGenerator : IIncrementalGenerator
         {
             if (declarations.IsDefaultOrEmpty) return;
 
+            ctx.AddSource("ScopeFilterConvention.g.cs",
+                SourceText.From(new ScopeFilterConventionTemplate().TransformText(), Encoding.UTF8));
+            ctx.AddSource("MajalQueryableExtensions.g.cs",
+                SourceText.From(new QueryableExtensionsTemplate().TransformText(), Encoding.UTF8));
             ctx.AddSource("MajalModelConvention.g.cs",
                 SourceText.From(new ModelConventionTemplate().TransformText(), Encoding.UTF8));
             ctx.AddSource("MajalSaveChangesInterceptor.g.cs",

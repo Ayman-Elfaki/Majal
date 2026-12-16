@@ -32,6 +32,9 @@ The generated model follows the Hotel project's domain kernel:
   setters and change through explicit methods (`IAuditable.StampCreated`, `Delete(now)`, `IAggregate.IncrementVersion`)
   that `MajalSaveChangesInterceptor` calls with one time per save from an injected `TimeProvider`.
 - **Query filters are named** (`MajalQueryFilters`), so one can be lifted without the others.
+- **Rules throw `DomainException` with a stable code** (`Guard.*`), lookups throw `NotFoundException`, and
+  `GetAsync`/`GetOwnedAsync`/`EnsureUniqueAsync` replace hand-written queries.
+- **Scopes** (`[ScopeKey]`, `IScopedDbContext<TKey>`) are a named query filter read per query from the context.
 - **No EF Core attributes in generated code.** Mapping lives in `MajalModelConvention` and the other conventions, so
   the generated members compile in any project, EF Core or not.
 

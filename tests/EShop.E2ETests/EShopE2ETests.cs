@@ -209,6 +209,18 @@ public class EShopE2ETests : IClassFixture<EShopApplicationFactory>
     }
 
     [Fact]
+    public async Task Products_DiscontinueUnknown_IsANotFoundProblem()
+    {
+        var ct = TestContext.Current.CancellationToken;
+
+        var response = await _client.DeleteAsync($"/products/{Guid.CreateVersion7()}", ct);
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        var problem = await response.Content.ReadFromJsonAsync<JsonObject>(cancellationToken: ct);
+        Assert.Equal("not_found", problem?["code"]?.GetValue<string>());
+    }
+
+    [Fact]
     public async Task Customers_RegisterAndList_UsesFrom()
     {
         var ct = TestContext.Current.CancellationToken;
