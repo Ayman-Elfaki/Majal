@@ -43,13 +43,13 @@ const docSections = [
         title: 'Entities Guide',
         file: 'docs/entities.md',
         anchor: 'entities-guide',
-        description: 'Identity-based equality, IEntity<TId>, Id property generation, IComparable, and comparison helpers.'
+        description: 'Time-ordered UUID v7 ids assigned in code, identity equality by type and id, IEntity<TId>, and generated foreign keys.'
       },
       {
         title: 'Aggregates Guide',
         file: 'docs/aggregates.md',
         anchor: 'aggregates-guide',
-        description: 'Aggregate roots, domain event lifecycle management, IAggregate<TDomainEvent>, Publish, and Clear.'
+        description: 'Aggregate roots: IDomainEvent, Raise, DequeueDomainEvents, Touch for child changes, and the Version concurrency token.'
       },
       {
         title: 'Value Objects Guide',
@@ -58,28 +58,28 @@ const docSections = [
         description: 'Generic [ValueObject<T>], enum-based value objects, complex multi-property [ValueObject], equality caching, and parsing.'
       },
       {
-        title: 'Archivables Guide (Soft-Deletion)',
-        file: 'docs/archivables.md',
-        anchor: 'archivables-guide',
-        description: 'Soft-deletion metadata, IArchivable, IsArchived and ArchivedOn properties, and EF Core interceptor support.'
+        title: 'Soft Deletes Guide (Soft-Deletion)',
+        file: 'docs/soft-deletes.md',
+        anchor: 'soft-deletes-guide',
+        description: 'Soft deletion with ISoftDeletable: DeletedAt, Delete(now), Restore(), the named soft-delete query filter, and Remove-to-delete interception.'
       },
       {
         title: 'Auditables Guide (Creation & Update Tracking)',
         file: 'docs/auditables.md',
         anchor: 'auditables-guide',
-        description: 'Creation and update timestamp tracking, IAuditable<DateTimeOffset>, CreatedOn, and UpdatedOn.'
+        description: 'Creation and update timestamps with IAuditable: CreatedAt and UpdatedAt stamped on save from a TimeProvider.'
       },
       {
         title: 'Translatables Guide (Multi-Language Support)',
         file: 'docs/translatables.md',
         anchor: 'translatables-guide',
-        description: 'Multi-language content management, [Translatable<TLocale>], [TranslatableOptions], and translation completeness validation.'
+        description: 'Multi-language content: [Translatable<TLocale>] translation rows, [TranslatableOptions], completeness validation, and inline LocalizedText values.'
       },
       {
-        title: 'Ordinals Guide (Custom Sort Order)',
-        file: 'docs/ordinals.md',
-        anchor: 'ordinals-guide',
-        description: 'Sequence and sort order management, IOrdinal, and Ordinal uint property.'
+        title: 'Sortables Guide (Custom Sort Order)',
+        file: 'docs/sortables.md',
+        anchor: 'sortables-guide',
+        description: 'User-defined order with ISortable: int SortOrder, MoveTo(), and one-statement ReorderAsync.'
       }
     ]
   },
@@ -201,7 +201,7 @@ function generateLlms() {
   lines.push('');
   lines.push('> C# Roslyn source generator library for Domain-Driven Design (DDD) patterns and zero-overhead compile-time DTO mapping in .NET.');
   lines.push('');
-  lines.push('Majal simplifies DDD in .NET applications by automatically generating boilerplate code at compile time using Roslyn source generators. It provides clean entity identity, aggregate root domain events, generic and enum-based value objects with hash caching, soft-deletion (archivables), auditing timestamps, localized multi-language content (translatables), sequence ordering (ordinals), zero-overhead compile-time DTO projections inspired by Mapster, and first-class EF Core interceptor and convention integrations.');
+  lines.push('Majal simplifies DDD in .NET applications by automatically generating boilerplate code at compile time using Roslyn source generators. It provides clean entity identity, aggregate root domain events, generic and enum-based value objects with hash caching, time-ordered UUID v7 ids, soft deletion, auditing timestamps, localized multi-language content (translatables), user-defined ordering (sortables), zero-overhead compile-time DTO projections inspired by Mapster, and first-class EF Core interceptor and convention integrations.');
   lines.push('');
   lines.push('## Documentation');
   lines.push('');

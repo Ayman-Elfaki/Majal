@@ -1,67 +1,85 @@
 # Aggregates Guide
 
-In Domain-Driven Design, an **Aggregate** is a cluster of domain objects that can be treated as a single unit. Every aggregate has a single **Aggregate Root**, which is the only member of the aggregate that outside objects are allowed to hold a reference to.
+An **aggregate** is a cluster of domain objects that changes as one unit. Outside code holds a reference only to its
+**root**, and the root raises **domain events** that the rest of the system reacts to once the change is saved.
 
-Majal provides the `[Aggregate<TDomainEvent>]` attribute to automate the common infrastructure needed for aggregates, specifically around **Domain Events**.
+Majal's `[Aggregate]` attribute generates that infrastructure on an `[Entity]`: a queue of domain events, a way to
+mark the root changed when only a child changed, and an optimistic concurrency `Version`.
 
 ## Usage
 
-Mark your aggregate root class with the `[Aggregate<TDomainEvent>]` attribute. The class must be `partial`.
+Mark the root with `[Entity]` and `[Aggregate]`. The class must be `partial`. Events implement `IDomainEvent`, a
+marker interface; keep them plain, serializable records so an outbox can store them.
 
 ```csharp
 using Majal;
 
 namespace MyProject.Domain;
 
-public record UserEvent; // Base class for domain events
+public sealed record CartOpened(Guid CartId) : IDomainEvent;
+public sealed record ItemAdded(Guid CartId, string Product) : IDomainEvent;
 
-[Entity]
-[Aggregate<UserEvent>]
-public partial class User
+[Entity, Aggregate, Auditable]
+public sealed partial class Cart
 {
-    public required string Username { get; init; }
+    private readonly List<CartLine> _lines = [];
 
-    public void ChangeUsername(string newUsername)
+    public IReadOnlyList<CartLine> Lines => _lines;
+
+    public static Cart Open()
     {
-        // ... logic ...
-        Publish(new UserEvent()); // Using the generated Publish method
+        var cart = new Cart();
+        cart.Raise(new CartOpened(cart.Id));
+        return cart;
+    }
+
+    public void Add(string product)
+    {
+        _lines.Add(CartLine.For(product));
+        Touch();                              // the root changes too, though none of its columns did
+        Raise(new ItemAdded(Id, product));
     }
 }
 ```
+
+To publish the events after saving, dequeue them:
+
+```csharp
+db.Carts.Add(cart);
+await db.SaveChangesAsync(ct);
+
+foreach (var domainEvent in cart.DequeueDomainEvents())
+    await bus.PublishAsync(domainEvent);
+```
+
+`[Aggregate]` raises `IDomainEvent`. Use `[Aggregate<TEvent>]` for a narrower event type per aggregate, or set a
+project-wide default with `[assembly: AggregateOptions(DefaultDomainEventType = typeof(MyEvent))]`.
 
 ## Generated Code
 
-The `[Aggregate]` generator produces a partial class that:
-
-1.  **Implements `IAggregate<TDomainEvent>`**: This is a marker interface that identifies the class as an aggregate root.
-2.  **Manages Domain Events**:
-    *   `Events`: An `IEnumerable<TDomainEvent>` property that exposes the collection of domain events that have occurred within the aggregate.
-    *   `Publish(TDomainEvent @event)`: A method to record a new domain event.
-    *   `Clear()`: A method to clear the collection of domain events (typically called after the events have been dispatched).
-
-### Example of Generated Code Structure
-
 ```csharp
-public partial class User : global::Majal.IAggregate<UserEvent>
+public partial class Cart : global::Majal.IAggregate<global::Majal.IDomainEvent>
 {
-    private readonly global::System.Collections.Generic.List<UserEvent> _events = [];
+    public uint Version { get; private set; }
 
-    public global::System.Collections.Generic.IEnumerable<UserEvent> Events => _events;
+    public IReadOnlyCollection<IDomainEvent> DomainEvents { get; }
+    public IReadOnlyList<IDomainEvent> DequeueDomainEvents();   // returns and clears the queue
+    public bool ConsumeTouched();                               // read and reset by the EF Core interceptor
 
-    public void Publish(UserEvent @event)
-    {
-        _events.Add(@event);
-    }
-
-    public void Clear()
-    {
-        _events.Clear();
-    }
+    protected void Raise(IDomainEvent domainEvent);
+    protected void Touch();
 }
 ```
 
-## Benefits
+`Raise` and `Touch` are `protected`: only the aggregate decides what happened to it.
 
-*   **Standardized Event Handling**: Ensures all aggregate roots handle domain events in a consistent way.
-*   **Reduced Boilerplate**: Removes the need to manually implement the event collection and helper methods in every aggregate root.
-*   **Type Safety**: The generic parameter `<TDomainEvent>` ensures that only events of the correct type can be published.
+## With EF Core
+
+With `Majal.EntityFrameworkCore` and `MajalDbContext<TLocale>`:
+
+- `Version` is a concurrency token. Saving increments it, and a save based on a stale copy throws
+  `DbUpdateConcurrencyException`. On PostgreSQL you can map it to `xmin` instead.
+- A root that called `Touch()` is saved even if only its children changed, so its `UpdatedAt` and `Version` move.
+- `DomainEvents` is not mapped.
+
+See [EF Core Integration](ef-core.md).

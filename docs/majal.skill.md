@@ -7,11 +7,25 @@ This skill enables an AI agent to effectively use and maintain the Majal library
 ### 1. Entity and Aggregate Generation
 Use `[Entity]` and `[Aggregate]` attributes to define domain models.
 - **Rules**: Classes MUST be `partial`.
-- **Generation**: Automatically adds `Id` property and equality logic.
+- **Generation**: Adds a UUID v7 `Guid` `Id` (`protected init`, assigned on creation) and equality by type and id.
+  `[Entity<int>]` or `EntityOptions(DefaultIdType = ...)` choose another id type.
+- **Aggregates**: raise `IDomainEvent` records through the protected `Raise(...)`; call the protected `Touch()` when only
+  a child changed; callers publish `DequeueDomainEvents()` after saving. `Version` is the concurrency token.
 
 ```csharp
+public sealed record ProductRenamed(Guid ProductId) : IDomainEvent;
+
 [Entity, Aggregate]
-public partial class Product { ... }
+public sealed partial class Product
+{
+    public string Name { get; private set; } = string.Empty;
+
+    public void Rename(string name)
+    {
+        Name = name;
+        Raise(new ProductRenamed(Id));
+    }
+}
 ```
 
 ### 2. Value Object Generation
@@ -38,22 +52,26 @@ public partial struct Money
 }
 ```
 
-### 3. Auditing and Archiving
-- `[Auditable]`: Adds `CreatedOn` and `UpdatedOn`.
-- `[Archivable]`: Adds `IsArchived` and `ArchivedOn` for soft deletion.
+### 3. Auditing and Soft Deletion
+- `[Auditable]`: Adds `CreatedAt` and `UpdatedAt` (private setters). The EF Core interceptor stamps them on save from the
+  context's `TimeProvider`; never set them by hand.
+- `[SoftDeletable]`: Adds `DeletedAt`, `IsDeleted`, `Delete(now)` and `Restore()`. A named `soft-delete` query filter
+  hides deleted rows; `IgnoreSoftDeleteFilter()` lifts only that filter.
 
 ### 4. Multi-language Support
-Use `[Translatable<TLocale>]` (usually `TLocale` is `CultureInfo` or `string`).
+Use `[Translatable<TLocale>]` (usually `TLocale` is `CultureInfo` or `string`) for translation rows.
 - **Generation**: Adds a `Locale` property of type `TLocale`.
+- With `[assembly: TranslatableOptions("en", "ar")]`, Majal also generates `LocalizedText` / `OptionalLocalizedText`
+  records (`En`, `Ar`, `In(locale)`) for text stored inline on the entity.
 
 ### 5. Sorting
-- `[Ordinal]`: Adds an `Ordinal` property for custom sort order.
+- `[Sortable]`: Adds `int SortOrder` and `MoveTo(int)`. `ReorderAsync(idsInOrder)` saves a new order in one statement.
 
 ## Interaction Guidelines for AI
 
 1.  **Always use `partial`**: When creating or modifying classes/records marked with Majal attributes, ensure they have the `partial` keyword.
 2.  **Refer to Samples**: Look at `samples/EShop` for idiomatic usage.
-3.  **Check Generated Code**: Remember that many properties (`Id`, `CreatedOn`, `Locale`, etc.) are NOT visible in the source file but are available at compile-time and via IntelliSense.
+3.  **Check Generated Code**: Remember that many properties (`Id`, `CreatedAt`, `Locale`, etc.) are NOT visible in the source file but are available at compile-time and via IntelliSense.
 4.  **EF Core Integration**: 
     - Enable by adding `<PackageReference Include="Majal.EntityFrameworkCore" />` alongside `Majal` in the `.csproj` (no MSBuild property needed — the package reference itself is the opt-in).
     - Prefer inheriting from `MajalDbContext<TLocale>` so conventions and interceptors are registered automatically via `UseMajal(...)` and `AddMajalInterceptors()`.
@@ -71,11 +89,18 @@ Use `[Translatable<TLocale>]` (usually `TLocale` is `CultureInfo` or `string`).
 ### Creating a complete Aggregate
 ```csharp
 [Entity, Aggregate]
-[Auditable, Archivable]
-public partial class Order
+[Auditable, SoftDeletable]
+public sealed partial class Order
 {
-    public required CustomerId CustomerId { get; init; }
-    // Id, CreatedOn, etc. are generated
+    public Guid CustomerId { get; private init; }
+
+    public static Order Place(Guid customerId)
+    {
+        var order = new Order { CustomerId = customerId };
+        order.Raise(new OrderPlaced(order.Id));
+        return order;
+    }
+    // Id, CreatedAt, UpdatedAt, DeletedAt and Version are generated
 }
 ```
 

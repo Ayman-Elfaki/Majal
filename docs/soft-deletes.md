@@ -1,49 +1,53 @@
-# Archivables Guide
+# Soft Deletes Guide
 
-Soft-deletion is a common requirement in data-driven applications. Instead of physically removing records from the database, they are marked as "archived" or "deleted".
-
-Majal provides the `[Archivable]` attribute to automate the addition of archiving metadata to your classes.
+Some rows must stay after they are deleted, because history (orders, reservations) still points at them. Majal's
+`[SoftDeletable]` attribute hides such entities instead of removing them.
 
 ## Usage
-
-Mark your class with the `[Archivable]` attribute. The class must be `partial`.
 
 ```csharp
 using Majal;
 
 namespace MyProject.Domain;
 
-[Entity]
-[Archivable]
-public partial class User;
+[Entity, SoftDeletable]
+public sealed partial class Category
+{
+    public string Name { get; private set; } = string.Empty;
+}
 
-// Usage
-var user = new User();
-user.IsArchived = true;
-user.ArchivedOn = DateTime.UtcNow;
+category.Delete(clock.GetUtcNow());   // idempotent: a second call keeps the first time
+category.Restore();
 ```
 
 ## Generated Code
 
-The `[Archivable]` generator produces a partial class that:
-
-1.  **Implements `IArchivable`**: A marker interface for archivable entities.
-2.  **Adds Archiving Properties**:
-    *   `IsArchived`: A `bool` property to indicate if the object is archived.
-    *   `ArchivedOn`: A nullable `DateTimeOffset?` property to store when the object was archived.
-
-### Example of Generated Code Structure
-
 ```csharp
-public partial class User : global::Majal.IArchivable
+public partial class Category : global::Majal.ISoftDeletable
 {
-    public global::System.Boolean IsArchived { get; set; }
-    public global::System.DateTimeOffset? ArchivedOn { get; set; }
+    public DateTimeOffset? DeletedAt { get; private set; }
+    public bool IsDeleted => DeletedAt is not null;   // not mapped
+
+    public void Delete(DateTimeOffset now);
+    public void Restore();
 }
 ```
 
-## Benefits
+A single `DeletedAt` column says both whether and when; there is no separate flag to keep in step.
 
-*   **Standardized Soft-Deletion**: Ensures all archivable entities use the same naming convention for archiving flags.
-*   **Reduced Boilerplate**: Automatically implements the properties and interface, keeping your domain model clean.
-*   **Storage Flexibility**: Works with any date/time type supported by your database or ORM.
+## With EF Core
+
+- **Named query filter.** `SoftDeleteFilterConvention` adds a filter named `MajalQueryFilters.SoftDelete`
+  (`"soft-delete"`) that hides rows with a `DeletedAt`. Because it is named, you can lift it alone and keep every other
+  filter (a tenant or branch filter, the translation filter):
+
+  ```csharp
+  var all = await db.Categories.IgnoreSoftDeleteFilter().ToListAsync(ct);
+  // same as
+  var all = await db.Categories.IgnoreQueryFilters(MajalQueryFilters.SoftDeleteOnly).ToListAsync(ct);
+  ```
+
+- **`Remove` becomes a soft delete.** `MajalSaveChangesInterceptor` turns `db.Categories.Remove(category)` into
+  `category.Delete(now)` with the context's clock, and saves the row instead of deleting it.
+
+See [EF Core Integration](ef-core.md).

@@ -17,10 +17,10 @@ This document contains the complete official documentation for the Majal source 
 - [Entities Guide](#entities-guide)
 - [Aggregates Guide](#aggregates-guide)
 - [Value Objects Guide](#value-objects-guide)
-- [Archivables Guide (Soft-Deletion)](#archivables-guide)
+- [Soft Deletes Guide (Soft-Deletion)](#soft-deletes-guide)
 - [Auditables Guide (Creation & Update Tracking)](#auditables-guide)
 - [Translatables Guide (Multi-Language Support)](#translatables-guide)
-- [Ordinals Guide (Custom Sort Order)](#ordinals-guide)
+- [Sortables Guide (Custom Sort Order)](#sortables-guide)
 
 ### DTO Generation & Mapping
 - [DTOs Guide (Compile-Time DTO Generation & Projections)](#dtos-guide)
@@ -37,16 +37,21 @@ _Source: [Readme.md](https://github.com/Ayman-Elfaki/Majal/blob/main/Readme.md)_
 
 Majal is a **C# source generator library** that helps you implement Domain-Driven Design (DDD) patterns with minimal boilerplate. It provides source generators for:
 
-- **Entities** (with equality and comparison helpers)
-- **Aggregates** (domain events publishing)
+- **Entities** (time-ordered UUID v7 ids, identity equality and comparison helpers)
+- **Aggregates** (raised domain events, child-change tracking and an optimistic concurrency version)
 - **Value Objects** (with equality and comparison helpers)
-- **Archivables** (Soft-deletion)
-- **Auditables** (Creation/Update tracking)
-- **Translatables** (Multi-language support)
-- **Ordinals** (Sort order)
+- **Soft deletes** (`DeletedAt`, `Delete`/`Restore` and a named query filter)
+- **Auditables** (`CreatedAt`/`UpdatedAt`, stamped on save from a `TimeProvider`)
+- **Translatables** (translation rows, and inline `LocalizedText` values)
+- **Sortables** (`SortOrder`, `MoveTo` and one-statement reordering)
 - **DTOs** (compile-time forward mapping with `From` & queryable `Projection`, reverse conversion via `To`, custom member mapping, flattening, and polymorphic hierarchies)
 
 The library ships as a set of Roslyn analyzer/source generator packages that can be referenced from any .NET project.
+
+The design follows a production modular monolith's domain kernel: ids assigned in code, rules inside the domain,
+persistence concerns (timestamps, soft deletes, versions) applied in one place on save, and named query filters that
+can be lifted one at a time. Upgrading from an earlier alpha? See
+[Migrating from the previous API](docs/ef-core.md#migrating-from-the-previous-api).
 
 ## NuGet Packages
 
@@ -97,7 +102,7 @@ dotnet test Majal.slnx
 ## Samples
 
 - [`samples/EShop`](samples/EShop) -- an ASP.NET Core + Wolverine.Http API exercising every Majal generator
-  feature (entities, aggregates, value objects, translatables, archivables, auditables, ordinals, and
+  feature (entities, aggregates, value objects, translatables, soft-deletables, auditables, sort orders, and
   `[DtoFor<T>]` including polymorphic and flattened DTOs) over EF Core/SQLite.
 - [`samples/EShop.Web`](samples/EShop.Web) -- a Nuxt UI front end for the EShop API, calling it through
   [nuxt-api-party](https://nuxt-api-party.byjohann.dev/)'s server-side proxy.
@@ -107,7 +112,7 @@ Run the API first (`dotnet run --project samples/EShop`), then the web app
 
 ## EF Core Integration
 
-Majal's EF Core package centralizes the registration of value-object conventions, translatable filters, archivable filters, and save-change interceptors through `MajalDbContext<TLocale>`.
+Majal's EF Core package centralizes the registration of model conventions, value-object converters, named query filters and the save-changes interceptor through `MajalDbContext<TLocale>`.
 
 ```csharp
 public sealed class AppDbContext(
@@ -125,7 +130,7 @@ public sealed class AppDbContext(
 }
 ```
 
-This keeps the context setup consistent and removes the need to manually register the generated conventions and interceptors in each `DbContext`.
+This keeps the context setup consistent and removes the need to manually register the generated conventions and interceptors in each `DbContext`. Override `TimeProvider` on the context to control the clock used for audit and deletion times.
 
 ---
 
@@ -162,27 +167,41 @@ using Majal;
 
 namespace MyProject.Domain;
 
-[Entity<int>]
-public partial class User
+public sealed record UserRegistered(Guid UserId) : IDomainEvent;
+
+[Entity, Aggregate, Auditable, SoftDeletable]
+public sealed partial class User
 {
-    public required string Username { get; init; }
-    public required string Email { get; init; }
+    public string Username { get; private set; } = string.Empty;
+
+    public static User Register(string username)
+    {
+        var user = new User { Username = username };
+        user.Raise(new UserRegistered(user.Id));
+        return user;
+    }
 }
 ```
 
 ### 2. Build your Project
 
-When you build your project, Majal will generate a partial class for `User` that includes:
-- Implementation of the `IEntity<int>` interface.
-- An `Id` property of type `int`.
-- Domain event support (via `Equals`, `GetHashCode`, `==`, `!=`, etc.).
+Majal generates the rest of `User`:
+
+- `Id`: a time-ordered `Guid` (UUID v7), assigned when the user is created.
+- Equality by type and id (`Equals`, `GetHashCode`, `==`, `!=`).
+- `Raise`, `DomainEvents`, `DequeueDomainEvents()`, `Touch()` and a `Version` concurrency token.
+- `CreatedAt` and `UpdatedAt`, stamped on save.
+- `DeletedAt`, `Delete(now)` and `Restore()`.
 
 ### 3. Use the Generated Code
 
 ```csharp
-var user = new User { Username = "jdoe", Email = "john@example.com" };
-// user.Id is now available (once assigned)
+var user = User.Register("jdoe");
+// user.Id is already set, so the UserRegistered event carries it.
 ```
+
+Add `Majal.EntityFrameworkCore` and inherit from `MajalDbContext` to have the timestamps, soft deletes and versions
+handled on save.
 
 ## Next Steps
 
@@ -191,10 +210,10 @@ Explore the detailed guides for each component:
 - [Aggregates Guide](#aggregates-guide)
 - [Entities Guide](#entities-guide)
 - [Value Objects Guide](#value-objects-guide)
-- [Archivables Guide](#archivables-guide)
+- [Soft Deletes Guide](#soft-deletes-guide)
 - [Auditables Guide](#auditables-guide)
 - [Translatables Guide](#translatables-guide)
-- [Ordinals Guide](#ordinals-guide)
+- [Sortables Guide](#sortables-guide)
 - [EF Core Integration](#ef-core-integration)
 
 ---
@@ -210,11 +229,25 @@ This skill enables an AI agent to effectively use and maintain the Majal library
 ### 1. Entity and Aggregate Generation
 Use `[Entity]` and `[Aggregate]` attributes to define domain models.
 - **Rules**: Classes MUST be `partial`.
-- **Generation**: Automatically adds `Id` property and equality logic.
+- **Generation**: Adds a UUID v7 `Guid` `Id` (`protected init`, assigned on creation) and equality by type and id.
+  `[Entity<int>]` or `EntityOptions(DefaultIdType = ...)` choose another id type.
+- **Aggregates**: raise `IDomainEvent` records through the protected `Raise(...)`; call the protected `Touch()` when only
+  a child changed; callers publish `DequeueDomainEvents()` after saving. `Version` is the concurrency token.
 
 ```csharp
+public sealed record ProductRenamed(Guid ProductId) : IDomainEvent;
+
 [Entity, Aggregate]
-public partial class Product { ... }
+public sealed partial class Product
+{
+    public string Name { get; private set; } = string.Empty;
+
+    public void Rename(string name)
+    {
+        Name = name;
+        Raise(new ProductRenamed(Id));
+    }
+}
 ```
 
 ### 2. Value Object Generation
@@ -241,22 +274,26 @@ public partial struct Money
 }
 ```
 
-### 3. Auditing and Archiving
-- `[Auditable]`: Adds `CreatedOn` and `UpdatedOn`.
-- `[Archivable]`: Adds `IsArchived` and `ArchivedOn` for soft deletion.
+### 3. Auditing and Soft Deletion
+- `[Auditable]`: Adds `CreatedAt` and `UpdatedAt` (private setters). The EF Core interceptor stamps them on save from the
+  context's `TimeProvider`; never set them by hand.
+- `[SoftDeletable]`: Adds `DeletedAt`, `IsDeleted`, `Delete(now)` and `Restore()`. A named `soft-delete` query filter
+  hides deleted rows; `IgnoreSoftDeleteFilter()` lifts only that filter.
 
 ### 4. Multi-language Support
-Use `[Translatable<TLocale>]` (usually `TLocale` is `CultureInfo` or `string`).
+Use `[Translatable<TLocale>]` (usually `TLocale` is `CultureInfo` or `string`) for translation rows.
 - **Generation**: Adds a `Locale` property of type `TLocale`.
+- With `[assembly: TranslatableOptions("en", "ar")]`, Majal also generates `LocalizedText` / `OptionalLocalizedText`
+  records (`En`, `Ar`, `In(locale)`) for text stored inline on the entity.
 
 ### 5. Sorting
-- `[Ordinal]`: Adds an `Ordinal` property for custom sort order.
+- `[Sortable]`: Adds `int SortOrder` and `MoveTo(int)`. `ReorderAsync(idsInOrder)` saves a new order in one statement.
 
 ## Interaction Guidelines for AI
 
 1.  **Always use `partial`**: When creating or modifying classes/records marked with Majal attributes, ensure they have the `partial` keyword.
 2.  **Refer to Samples**: Look at `samples/EShop` for idiomatic usage.
-3.  **Check Generated Code**: Remember that many properties (`Id`, `CreatedOn`, `Locale`, etc.) are NOT visible in the source file but are available at compile-time and via IntelliSense.
+3.  **Check Generated Code**: Remember that many properties (`Id`, `CreatedAt`, `Locale`, etc.) are NOT visible in the source file but are available at compile-time and via IntelliSense.
 4.  **EF Core Integration**: 
     - Enable by adding `<PackageReference Include="Majal.EntityFrameworkCore" />` alongside `Majal` in the `.csproj` (no MSBuild property needed — the package reference itself is the opt-in).
     - Prefer inheriting from `MajalDbContext<TLocale>` so conventions and interceptors are registered automatically via `UseMajal(...)` and `AddMajalInterceptors()`.
@@ -274,11 +311,18 @@ Use `[Translatable<TLocale>]` (usually `TLocale` is `CultureInfo` or `string`).
 ### Creating a complete Aggregate
 ```csharp
 [Entity, Aggregate]
-[Auditable, Archivable]
-public partial class Order
+[Auditable, SoftDeletable]
+public sealed partial class Order
 {
-    public required CustomerId CustomerId { get; init; }
-    // Id, CreatedOn, etc. are generated
+    public Guid CustomerId { get; private init; }
+
+    public static Order Place(Guid customerId)
+    {
+        var order = new Order { CustomerId = customerId };
+        order.Raise(new OrderPlaced(order.Id));
+        return order;
+    }
+    // Id, CreatedAt, UpdatedAt, DeletedAt and Version are generated
 }
 ```
 
@@ -299,13 +343,14 @@ public partial class CategoryTranslation
 ## [Domain-Driven Design Core Generators] Entities Guide
 _Source: [docs/entities.md](https://github.com/Ayman-Elfaki/Majal/blob/main/docs/entities.md)_
 
-An **Entity** is an object that is defined by its identity rather than its attributes. Even if two entities have the same property values, they are considered different if they have different IDs.
+An **entity** is defined by its identity rather than its attributes: two entities with the same values are still
+different if their ids differ.
 
-Majal provides the `[Entity<TId>]` attribute to automate the identity management and equality logic for your entities.
+Majal's `[Entity]` attribute generates the id and the identity-based equality.
 
 ## Usage
 
-Mark your entity class with the `[Entity<TId>]` attribute, specifying the type of the identifier (e.g., `int`, `Guid`, `long`). The class must be `partial`.
+Mark the class with `[Entity]`. The class must be `partial`.
 
 ```csharp
 using Majal;
@@ -313,47 +358,64 @@ using Majal;
 namespace MyProject.Domain;
 
 [Entity]
-public partial class Product
+public sealed partial class Product
 {
-    public required string Name { get; init; }
-    public decimal Price { get; set; }
+    public string Name { get; private set; } = string.Empty;
+
+    public static Product Create(string name) => new() { Name = name };
 }
 ```
+
+## Ids
+
+By default the id is a `Guid` assigned when the entity is created, time-ordered (UUID v7, through
+`Guid.CreateVersion7()` on .NET 9 and later, `Guid.NewGuid()` before that). Time-ordered ids index well, sort in
+creation order, and work as a tie breaker for keyset pagination. Because the id exists before the first save, you can
+raise events and build references with it straight away.
+
+The `Id` setter is `protected init` (`private init` on a sealed class): an id is set once, by the entity itself.
+
+Other id types:
+
+```csharp
+[Entity<int>]          // left to the database (identity column)
+public partial class LegacyOrder;
+
+[assembly: EntityOptions(DefaultIdType = typeof(long))]   // changes what [Entity] means project-wide
+```
+
+Declare `Id` yourself and Majal keeps yours.
 
 ## Generated Code
 
-The `[Entity]` generator produces a partial class that:
-
-1.  **Implements `IEntity<TId>`**: Provides a standardized way to access the entity's ID.
-2.  **Generates an `Id` Property**: If you haven't defined an `Id` property, the generator will add one of type `TId`.
-3.  **Implements Equality**:
-    *   Overrides `Equals(object obj)` to compare entities based on their IDs and types.
-    *   Implements `==` and `!=` operators.
-    *   Overrides `GetHashCode()` based on the ID.
-    *   Includes a "transient" check (an entity is transient if its ID is the default value for its type, typically meaning it hasn't been persisted yet).
-4.  **Implements Comparison**: Implements `IComparable` and `IComparable<TEntity>` based on the ID.
-
-### Example of Generated Code Structure
-
 ```csharp
-public partial class Product : global::Majal.IEntity<Guid>, global::System.IComparable, global::System.IComparable<Product>
+public partial class Product : IEntity<Guid>, IComparable, IComparable<Product>
 {
-    public Guid Id { get; init; }
+    private Product() { }   // protected on a class that is not sealed, unless you declare a constructor
 
-    public override bool Equals(object? obj) { /* ... */ }
-    public static bool operator ==(Product a, Product b) { /* ... */ }
-    public static bool operator !=(Product a, Product b) { /* ... */ }
-    public override int GetHashCode() { /* ... */ }
-    public int CompareTo(Product? other) { /* ... */ }
-    // ...
+    public Guid Id { get; private init; } = Guid.CreateVersion7();
+
+    public override bool Equals(object? obj);   // same runtime type and same id
+    public static bool operator ==(Product? a, Product? b);
+    public static bool operator !=(Product? a, Product? b);
+    public override int GetHashCode();          // from the type and the id
+    public int CompareTo(Product? other);       // by id
 }
 ```
 
-## Benefits
+Two entities are equal when they have the same runtime type and the same id. A transient entity (one whose id is
+still the default, such as an `int` id before the first save) is equal only to itself.
 
-*   **Identifiable Objects**: Ensures entities are correctly identified and compared by ID, not by value.
-*   **Boilerplate-Free Equality**: Automatically handles the complex logic of identity-based equality, including null checks and transient object handling.
-*   **Easy Sorting**: Built-in `IComparable` implementation allows entities to be easily sorted by their identifiers.
+## Foreign keys
+
+For each navigation to another entity, Majal adds the foreign key property (`Customer` → `CustomerId`) with the
+target's id type, unless you declare it. Turn this off with `[Entity(GenerateForeignKeys = false)]` or
+`[assembly: EntityOptions(GenerateForeignKeys = false)]`.
+
+## With EF Core
+
+`MajalModelConvention` marks a `Guid` key as never generated by the database, so EF Core inserts (rather than
+updates) a new child it reaches through a navigation. See [EF Core Integration](#ef-core-integration).
 
 ---
 
@@ -361,71 +423,89 @@ public partial class Product : global::Majal.IEntity<Guid>, global::System.IComp
 ## [Domain-Driven Design Core Generators] Aggregates Guide
 _Source: [docs/aggregates.md](https://github.com/Ayman-Elfaki/Majal/blob/main/docs/aggregates.md)_
 
-In Domain-Driven Design, an **Aggregate** is a cluster of domain objects that can be treated as a single unit. Every aggregate has a single **Aggregate Root**, which is the only member of the aggregate that outside objects are allowed to hold a reference to.
+An **aggregate** is a cluster of domain objects that changes as one unit. Outside code holds a reference only to its
+**root**, and the root raises **domain events** that the rest of the system reacts to once the change is saved.
 
-Majal provides the `[Aggregate<TDomainEvent>]` attribute to automate the common infrastructure needed for aggregates, specifically around **Domain Events**.
+Majal's `[Aggregate]` attribute generates that infrastructure on an `[Entity]`: a queue of domain events, a way to
+mark the root changed when only a child changed, and an optimistic concurrency `Version`.
 
 ## Usage
 
-Mark your aggregate root class with the `[Aggregate<TDomainEvent>]` attribute. The class must be `partial`.
+Mark the root with `[Entity]` and `[Aggregate]`. The class must be `partial`. Events implement `IDomainEvent`, a
+marker interface; keep them plain, serializable records so an outbox can store them.
 
 ```csharp
 using Majal;
 
 namespace MyProject.Domain;
 
-public record UserEvent; // Base class for domain events
+public sealed record CartOpened(Guid CartId) : IDomainEvent;
+public sealed record ItemAdded(Guid CartId, string Product) : IDomainEvent;
 
-[Entity]
-[Aggregate<UserEvent>]
-public partial class User
+[Entity, Aggregate, Auditable]
+public sealed partial class Cart
 {
-    public required string Username { get; init; }
+    private readonly List<CartLine> _lines = [];
 
-    public void ChangeUsername(string newUsername)
+    public IReadOnlyList<CartLine> Lines => _lines;
+
+    public static Cart Open()
     {
-        // ... logic ...
-        Publish(new UserEvent()); // Using the generated Publish method
+        var cart = new Cart();
+        cart.Raise(new CartOpened(cart.Id));
+        return cart;
+    }
+
+    public void Add(string product)
+    {
+        _lines.Add(CartLine.For(product));
+        Touch();                              // the root changes too, though none of its columns did
+        Raise(new ItemAdded(Id, product));
     }
 }
 ```
+
+To publish the events after saving, dequeue them:
+
+```csharp
+db.Carts.Add(cart);
+await db.SaveChangesAsync(ct);
+
+foreach (var domainEvent in cart.DequeueDomainEvents())
+    await bus.PublishAsync(domainEvent);
+```
+
+`[Aggregate]` raises `IDomainEvent`. Use `[Aggregate<TEvent>]` for a narrower event type per aggregate, or set a
+project-wide default with `[assembly: AggregateOptions(DefaultDomainEventType = typeof(MyEvent))]`.
 
 ## Generated Code
 
-The `[Aggregate]` generator produces a partial class that:
-
-1.  **Implements `IAggregate<TDomainEvent>`**: This is a marker interface that identifies the class as an aggregate root.
-2.  **Manages Domain Events**:
-    *   `Events`: An `IEnumerable<TDomainEvent>` property that exposes the collection of domain events that have occurred within the aggregate.
-    *   `Publish(TDomainEvent @event)`: A method to record a new domain event.
-    *   `Clear()`: A method to clear the collection of domain events (typically called after the events have been dispatched).
-
-### Example of Generated Code Structure
-
 ```csharp
-public partial class User : global::Majal.IAggregate<UserEvent>
+public partial class Cart : global::Majal.IAggregate<global::Majal.IDomainEvent>
 {
-    private readonly global::System.Collections.Generic.List<UserEvent> _events = [];
+    public uint Version { get; private set; }
 
-    public global::System.Collections.Generic.IEnumerable<UserEvent> Events => _events;
+    public IReadOnlyCollection<IDomainEvent> DomainEvents { get; }
+    public IReadOnlyList<IDomainEvent> DequeueDomainEvents();   // returns and clears the queue
+    public bool ConsumeTouched();                               // read and reset by the EF Core interceptor
 
-    public void Publish(UserEvent @event)
-    {
-        _events.Add(@event);
-    }
-
-    public void Clear()
-    {
-        _events.Clear();
-    }
+    protected void Raise(IDomainEvent domainEvent);
+    protected void Touch();
 }
 ```
 
-## Benefits
+`Raise` and `Touch` are `protected`: only the aggregate decides what happened to it.
 
-*   **Standardized Event Handling**: Ensures all aggregate roots handle domain events in a consistent way.
-*   **Reduced Boilerplate**: Removes the need to manually implement the event collection and helper methods in every aggregate root.
-*   **Type Safety**: The generic parameter `<TDomainEvent>` ensures that only events of the correct type can be published.
+## With EF Core
+
+With `Majal.EntityFrameworkCore` and `MajalDbContext<TLocale>`:
+
+- `Version` is a concurrency token. Saving increments it, and a save based on a stale copy throws
+  `DbUpdateConcurrencyException`. On PostgreSQL you can map it to `xmin` instead.
+- A root that called `Touch()` is saved even if only its children changed, so its `UpdatedAt` and `Version` move.
+- `DomainEvents` is not mapped.
+
+See [EF Core Integration](#ef-core-integration).
 
 ---
 
@@ -525,57 +605,61 @@ The `[ValueObject]` generator produces a partial class that:
 
 ---
 
-<!-- anchor: archivables-guide -->
-## [Domain-Driven Design Core Generators] Archivables Guide (Soft-Deletion)
-_Source: [docs/archivables.md](https://github.com/Ayman-Elfaki/Majal/blob/main/docs/archivables.md)_
+<!-- anchor: soft-deletes-guide -->
+## [Domain-Driven Design Core Generators] Soft Deletes Guide (Soft-Deletion)
+_Source: [docs/soft-deletes.md](https://github.com/Ayman-Elfaki/Majal/blob/main/docs/soft-deletes.md)_
 
-Soft-deletion is a common requirement in data-driven applications. Instead of physically removing records from the database, they are marked as "archived" or "deleted".
-
-Majal provides the `[Archivable]` attribute to automate the addition of archiving metadata to your classes.
+Some rows must stay after they are deleted, because history (orders, reservations) still points at them. Majal's
+`[SoftDeletable]` attribute hides such entities instead of removing them.
 
 ## Usage
-
-Mark your class with the `[Archivable]` attribute. The class must be `partial`.
 
 ```csharp
 using Majal;
 
 namespace MyProject.Domain;
 
-[Entity]
-[Archivable]
-public partial class User;
+[Entity, SoftDeletable]
+public sealed partial class Category
+{
+    public string Name { get; private set; } = string.Empty;
+}
 
-// Usage
-var user = new User();
-user.IsArchived = true;
-user.ArchivedOn = DateTime.UtcNow;
+category.Delete(clock.GetUtcNow());   // idempotent: a second call keeps the first time
+category.Restore();
 ```
 
 ## Generated Code
 
-The `[Archivable]` generator produces a partial class that:
-
-1.  **Implements `IArchivable`**: A marker interface for archivable entities.
-2.  **Adds Archiving Properties**:
-    *   `IsArchived`: A `bool` property to indicate if the object is archived.
-    *   `ArchivedOn`: A nullable `DateTimeOffset?` property to store when the object was archived.
-
-### Example of Generated Code Structure
-
 ```csharp
-public partial class User : global::Majal.IArchivable
+public partial class Category : global::Majal.ISoftDeletable
 {
-    public global::System.Boolean IsArchived { get; set; }
-    public global::System.DateTimeOffset? ArchivedOn { get; set; }
+    public DateTimeOffset? DeletedAt { get; private set; }
+    public bool IsDeleted => DeletedAt is not null;   // not mapped
+
+    public void Delete(DateTimeOffset now);
+    public void Restore();
 }
 ```
 
-## Benefits
+A single `DeletedAt` column says both whether and when; there is no separate flag to keep in step.
 
-*   **Standardized Soft-Deletion**: Ensures all archivable entities use the same naming convention for archiving flags.
-*   **Reduced Boilerplate**: Automatically implements the properties and interface, keeping your domain model clean.
-*   **Storage Flexibility**: Works with any date/time type supported by your database or ORM.
+## With EF Core
+
+- **Named query filter.** `SoftDeleteFilterConvention` adds a filter named `MajalQueryFilters.SoftDelete`
+  (`"soft-delete"`) that hides rows with a `DeletedAt`. Because it is named, you can lift it alone and keep every other
+  filter (a tenant or branch filter, the translation filter):
+
+  ```csharp
+  var all = await db.Categories.IgnoreSoftDeleteFilter().ToListAsync(ct);
+  // same as
+  var all = await db.Categories.IgnoreQueryFilters(MajalQueryFilters.SoftDeleteOnly).ToListAsync(ct);
+  ```
+
+- **`Remove` becomes a soft delete.** `MajalSaveChangesInterceptor` turns `db.Categories.Remove(category)` into
+  `category.Delete(now)` with the context's clock, and saves the row instead of deleting it.
+
+See [EF Core Integration](#ef-core-integration).
 
 ---
 
@@ -583,56 +667,51 @@ public partial class User : global::Majal.IArchivable
 ## [Domain-Driven Design Core Generators] Auditables Guide (Creation & Update Tracking)
 _Source: [docs/auditables.md](https://github.com/Ayman-Elfaki/Majal/blob/main/docs/auditables.md)_
 
-Tracking when objects are created and updated is a fundamental requirement for auditing and synchronization.
-
-Majal provides the `[Auditable]` attribute to automate the addition of auditing metadata to your classes.
+Majal's `[Auditable]` attribute adds creation and modification timestamps that the persistence layer maintains.
+Callers never set them.
 
 ## Usage
-
-Mark your class with the `[Auditable]` attribute. The class must be `partial`.
 
 ```csharp
 using Majal;
 
 namespace MyProject.Domain;
 
-[Entity]
-[Auditable]
-public partial class Invoice;
-
-// Usage
-var invoice = new Invoice
-{
-    CreatedOn = DateTimeOffset.UtcNow // CreatedOn is required
-};
-// ... later ...
-invoice.UpdatedOn = DateTimeOffset.UtcNow;
+[Entity, Auditable]
+public sealed partial class Invoice;
 ```
 
 ## Generated Code
 
-The `[Auditable]` generator produces a partial class that:
-
-1.  **Implements `IAuditable`**: A marker interface for auditable entities.
-2.  **Adds Auditing Properties**:
-    *   `CreatedOn`: A required `DateTimeOffset` property that should be set when the object is first created.
-    *   `UpdatedOn`: A nullable `DateTimeOffset?` property to store when the object was last modified.
-
-### Example of Generated Code Structure
-
 ```csharp
-public partial class Invoice : global::Majal.IAuditable<DateTimeOffset>
+public partial class Invoice : global::Majal.IAuditable
 {
-    public global::System.DateTimeOffset CreatedOn { get; set; }
-    public global::System.DateTimeOffset? UpdatedOn { get; set; }
+    public DateTimeOffset CreatedAt { get; private set; }
+    public DateTimeOffset UpdatedAt { get; private set; }
+
+    void IAuditable.StampCreated(DateTimeOffset now);   // sets both
+    void IAuditable.StampUpdated(DateTimeOffset now);   // sets UpdatedAt
 }
 ```
 
-## Benefits
+`UpdatedAt` equals `CreatedAt` until the first change, so it is never null and "recently changed" lists sort without
+special cases. The stamp methods are explicit interface members, so they are out of the way of domain code.
 
-*   **Standardized Auditing**: Ensures all auditable entities use the same naming convention for creation and modification timestamps.
-*   **Reduced Boilerplate**: Automatically implements the properties and interface, helping you maintain a consistent auditing strategy across your domain model.
-*   **Storage Flexibility**: Works with any date/time type supported by your database or ORM.
+## With EF Core
+
+`MajalSaveChangesInterceptor` stamps added and modified entities on every save, with the time read once per save from
+the context's `TimeProvider`. Override `MajalDbContext.TimeProvider` to control the clock in tests:
+
+```csharp
+public sealed class AppDbContext(DbContextOptions<AppDbContext> options, TimeProvider clock)
+    : MajalDbContext(options)
+{
+    protected override TimeProvider TimeProvider => clock;
+}
+```
+
+An aggregate that called `Touch()` gets a new `UpdatedAt` even when only its children changed. See
+[Aggregates](#aggregates-guide) and [EF Core Integration](#ef-core-integration).
 
 ---
 
@@ -728,6 +807,37 @@ var descriptions = new List<ProductDescription> { /* ... */ };
 descriptions.ThrowIfMissingTranslations(); // Throws if any configured locale is missing
 ```
 
+## Inline localized text (`LocalizedText`)
+
+A translation table suits content with many fields or many languages. For a short name or title in a fixed set of
+languages, it is simpler to keep every language on the entity itself. When `SupportedLocales` is set, Majal also
+generates two records for that, with one property per locale:
+
+```csharp
+[assembly: TranslatableOptions("en", "ar")]
+
+[Entity]
+public sealed partial class Room
+{
+    public LocalizedText Name { get; private set; } = null!;          // required in every locale
+    public OptionalLocalizedText Story { get; private set; } = null!; // may be empty
+}
+
+var name = new LocalizedText(en: "Garden Suite", ar: "جناح الحديقة");
+name.En;            // "Garden Suite"
+name.In("ar-SA");   // "جناح الحديقة"; matched on the language, unknown locales fall back to the first one
+```
+
+- `LocalizedText` trims each value and throws (`ArgumentException`, or your `ExceptionType`) when one is blank, so
+  readers never get an empty string.
+- `OptionalLocalizedText` stores blanks as `null`, and `In(...)` falls back to another locale that has text.
+  `OptionalLocalizedText.Empty` has none.
+- Locale codes become property names: `en` → `En`, `pt-BR` → `PtBr`.
+
+Both are records (value equality). Map them as a JSON or complex column, for example
+`builder.ComplexProperty(r => r.Name, b => b.ToJson())`. Set `GenerateLocalizedText = false` on
+`TranslatableOptions` if your project already has types with these names.
+
 ## Benefits
 
 *   **Standardized Localization**: Ensures all translatable entities use the same naming convention for culture information.
@@ -737,58 +847,51 @@ descriptions.ThrowIfMissingTranslations(); // Throws if any configured locale is
 
 ---
 
-<!-- anchor: ordinals-guide -->
-## [Domain-Driven Design Core Generators] Ordinals Guide (Custom Sort Order)
-_Source: [docs/ordinals.md](https://github.com/Ayman-Elfaki/Majal/blob/main/docs/ordinals.md)_
+<!-- anchor: sortables-guide -->
+## [Domain-Driven Design Core Generators] Sortables Guide (Custom Sort Order)
+_Source: [docs/sortables.md](https://github.com/Ayman-Elfaki/Majal/blob/main/docs/sortables.md)_
 
-Defining a custom sort order for domain objects is a frequent requirement. Whether it's for menu items, gallery images, or task lists, you often need a simple way to manage the sequence of items.
-
-Majal provides the `[Ordinal]` attribute to help you consistently handle the sort order of your domain entities.
+Majal's `[Sortable]` attribute is for entities that people put in order, for example by drag and drop.
 
 ## Usage
-
-Mark your class with the `[Ordinal]` attribute. The class must be `partial`.
 
 ```csharp
 using Majal;
 
 namespace MyProject.Domain;
 
-[Entity]
-[Ordinal]
-public partial class MenuItem
+[Entity, Sortable]
+public sealed partial class MenuItem
 {
-    public required string Label { get; init; }
-    public required string Link { get; init; }
+    public string Label { get; private set; } = string.Empty;
 }
 
-// Usage
-var item1 = new MenuItem { Label = "Home", Link = "/", Ordinal = 1 };
-var item2 = new MenuItem { Label = "About", Link = "/about", Ordinal = 2 };
+item.MoveTo(2);
+var menu = items.OrderBy(i => i.SortOrder);
 ```
 
 ## Generated Code
 
-The `[Ordinal]` generator produces a partial class that:
-
-1.  **Implements `IOrdinal`**: A marker interface for entities with a sort order.
-2.  **Adds the `Ordinal` Property**:
-    *   `Ordinal`: A required `uint` property typically used for sorting and ordering.
-
-### Example of Generated Code Structure
-
 ```csharp
-public partial class MenuItem : global::Majal.IOrdinal
+public partial class MenuItem : global::Majal.ISortable
 {
-    public required global::System.UInt32 Ordinal { get; set; }
+    public int SortOrder { get; private set; }
+
+    public void MoveTo(int sortOrder);   // rejects a negative position
 }
 ```
 
-## Benefits
+## With EF Core: reordering in one statement
 
-*   **Standardized Sorting**: Ensures all ordered items use the same naming convention for their sequence value.
-*   **Reduced Boilerplate**: Automatically implements the `Ordinal` property and interface.
-*   **Simple Implementation**: Uses a standard unsigned integer for ordering, making it easy to sort using LINQ (`.OrderBy(x => x.Ordinal)`).
+`Majal.EntityFrameworkCore` adds `ReorderAsync`, which saves a whole new order without loading the entities. Each id
+gets its zero-based position in the list:
+
+```csharp
+await db.MenuItems.Where(i => i.MenuId == menuId).ReorderAsync(idsInOrder, ct);
+```
+
+It issues `UPDATE ... SET SortOrder = CASE ...` statements through `ExecuteUpdateAsync`, split into batches for long
+lists. Tune the batching with `[assembly: SortableOptions(BatchThreshold = 1000, BatchSize = 100)]`.
 
 ---
 
@@ -961,19 +1064,19 @@ public partial record CatalogProductDto;
 
 ## Including Non-Factory Entity Properties (`[DtoInclude]`)
 
-Domain entities often have properties managed outside of factory parameters—such as primary keys (`Id`), audit timestamps (`CreatedOn`, `ModifiedOn`), and ordinal positions (`Ordinal`).
+Domain entities often have properties managed outside of factory parameters—such as primary keys (`Id`), audit timestamps (`CreatedAt`, `UpdatedAt`), and sort order positions (`SortOrder`).
 
 Use `[DtoInclude]` to generate DTO properties and forward mappings for these members without requiring them in reverse `ToEntity()` instantiation:
 
 ```csharp
 [DtoFor<Order>]
-[DtoInclude(nameof(Order.Id), nameof(Order.CreatedOn))]
+[DtoInclude(nameof(Order.Id), nameof(Order.CreatedAt))]
 public partial record OrderSummaryDto;
 ```
 
 The generator produces:
-- DTO properties with matching types (`Guid Id`, `DateTimeOffset CreatedOn`).
-- Direct bindings in `FromEntity(...)` (`Id = source.Id`, `CreatedOn = source.CreatedOn`).
+- DTO properties with matching types (`Guid Id`, `DateTimeOffset CreatedAt`).
+- Direct bindings in `FromEntity(...)` (`Id = source.Id`, `CreatedAt = source.CreatedAt`).
 - Inline expressions in `Projection` for LINQ / EF Core queries.
 - Clean DDD encapsulation: reverse `ToEntity()` continues invoking `Order.Create(...)` without requiring synthetic IDs or timestamps.
 
@@ -987,8 +1090,8 @@ If you define additional properties manually in your partial DTO declaration who
 [DtoFor<User>]
 public partial record UserDto
 {
-    // Automatically mapped from source.CreatedOn in FromEntity(...) and Projection
-    public DateTimeOffset CreatedOn { get; init; }
+    // Automatically mapped from source.CreatedAt in FromEntity(...) and Projection
+    public DateTimeOffset CreatedAt { get; init; }
 }
 ```
 
@@ -1123,22 +1226,28 @@ EF Core support ships as a separate package, `Majal.EntityFrameworkCore`. Refere
 <PackageReference Include="Microsoft.EntityFrameworkCore" Version="<VERSION>" />
 ```
 
-`Majal.EntityFrameworkCore` requires `Majal` to already be referenced, since the generated interceptors/conventions target the attributes and interfaces (`[Archivable]`, `[Auditable]`, `[Translatable<T>]`, `[ValueObject<T>]`, `ITranslatableDbContext<T>`, etc.) that `Majal` provides. It does not bring in an EF Core package dependency itself — you still add whichever EF Core provider package (`Microsoft.EntityFrameworkCore.Sqlite`, `.SqlServer`, etc.) your project needs.
+`Majal.EntityFrameworkCore` requires `Majal` to already be referenced, since the generated interceptors/conventions target the attributes and interfaces (`[SoftDeletable]`, `[Auditable]`, `[Translatable<T>]`, `[ValueObject<T>]`, `ITranslatableDbContext<T>`, etc.) that `Majal` provides. It does not bring in an EF Core package dependency itself — you still add whichever EF Core provider package (`Microsoft.EntityFrameworkCore.Sqlite`, `.SqlServer`, etc.) your project needs.
 
 ## Base DbContext
 
-The recommended registration path is to inherit from `MajalDbContext<TLocale>`. This base class automatically applies the Majal EF Core setup for you:
+The recommended registration path is to inherit from `MajalDbContext<TLocale>` (or `MajalDbContext` for string
+locales). It applies everything below:
 
-- `UseMajal(...)` registers value object conventions, the archivable filter, and the translatable locale filter.
-- `AddMajalInterceptors()` registers the auditable and archivable `SaveChangesInterceptor`s.
+- `UseMajal(...)` registers `MajalModelConvention`, the value object converters, and the named soft-delete and
+  translation query filters.
+- `AddMajalInterceptors(timeProvider)` registers `MajalSaveChangesInterceptor`.
 
 ```csharp
 public sealed class AppDbContext(
     DbContextOptions<AppDbContext> options,
-    ILocaleProvider<CultureInfo> localeProvider)
+    ILocaleProvider<CultureInfo> localeProvider,
+    TimeProvider clock)
     : MajalDbContext<CultureInfo>(options, localeProvider.GetCurrentLocale())
 {
     public DbSet<Product> Products => Set<Product>();
+
+    // The clock for audit and deletion times; the system clock unless you override it.
+    protected override TimeProvider TimeProvider => clock;
 
     protected override void ConfigureConventions(ModelConfigurationBuilder builder)
     {
@@ -1148,56 +1257,72 @@ public sealed class AppDbContext(
 }
 ```
 
-This keeps the EF Core setup centralized and consistent across all Majal-enabled contexts.
+Without the base class, call `optionsBuilder.AddMajalInterceptors(clock)` in `OnConfiguring` and
+`configurationBuilder.UseMajal<TLocale, TContext>(this)` in `ConfigureConventions`.
+
+## Model conventions
+
+`MajalModelConvention` maps Majal's generated members so your domain types need no EF Core attributes:
+
+- A `Guid` primary key is never generated by the database, because Majal assigns it in code. EF Core then treats a
+  new child it reaches through a navigation as an insert, not an update.
+- An aggregate's `Version` is a concurrency token, and its `DomainEvents` are not mapped.
+
+## Saving: `MajalSaveChangesInterceptor`
+
+One pass over the change tracker on every save, with the time read once from the context's `TimeProvider`:
+
+1. A removed `ISoftDeletable` is kept and marked deleted (`Delete(now)`) instead.
+2. An added `IAuditable` gets `CreatedAt` and `UpdatedAt`; a modified one gets `UpdatedAt`.
+3. An aggregate that called `Touch()` is saved as modified even when only its children changed.
+4. A modified aggregate gets its `Version` incremented, so a concurrent save based on the old version fails with
+   `DbUpdateConcurrencyException`.
 
 ## Value Objects
 
-Majal automatically generates EF Core value converters for all your `[ValueObject]` types. When you use `MajalDbContext<TLocale>`, these are registered automatically through `UseMajal(...)`.
+Majal generates EF Core value converters for all your `[ValueObject]` types and registers them through `UseMajal(...)`.
 
-If you need to add custom conversion rules for a non-generated type, call `base.ConfigureConventions(builder)` and then add your own configuration afterwards.
+If you need to add custom conversion rules for a non-generated type, call `base.ConfigureConventions(builder)` and
+then add your own configuration afterwards.
 
-## Auditing
+## Query filters
 
-The `AuditableSaveChangesInterceptor` automatically populates the `CreatedOn` and `UpdatedOn` properties for entities marked with `[Auditable]`.
+Majal's filters are **named**, so lifting one keeps the others (including your own):
 
-This interceptor is included automatically when your context inherits from `MajalDbContext<TLocale>`.
-
-## Archiving (Soft Deletion)
-
-Majal handles soft deletion through two components:
-
-1.  **`ArchivableSaveChangesInterceptor`**: Intercepts deletions and instead marks the entity as archived by setting `IsArchived = true` and `ArchivedOn = DateTimeOffset.UtcNow`.
-2.  **`ArchivableFilterConvention`**: Applies a global query filter to all `IArchivable` entities so that archived records are excluded by default.
-
-These are also registered automatically by the base Majal context.
-
-### Ignoring the Filter
-
-If you need to include archived records in a query, use the `IgnoreArchivableFilter` extension method:
+| Filter | Name | Hides | Lift it with |
+| --- | --- | --- | --- |
+| Soft delete | `MajalQueryFilters.SoftDelete` | rows with a `DeletedAt` | `IgnoreSoftDeleteFilter()` |
+| Translation | `MajalQueryFilters.Translation` | rows in other locales | `IgnoreTranslatableFilter()` |
 
 ```csharp
-var allUsers = await dbContext.Users.IgnoreArchivableFilter().ToListAsync();
+var everything = await db.Products
+    .IgnoreQueryFilters([MajalQueryFilters.SoftDelete, MajalQueryFilters.Translation])
+    .ToListAsync(ct);
 ```
 
 ## Multi-language Support (Translatables)
 
-The `TranslatableFilterConvention` automatically filters translatable entities based on the current locale from `ITranslatableDbContext<TLocale>`. When your context inherits from `MajalDbContext<TLocale>`, the locale is supplied through the base class and the filter is registered automatically.
+The `TranslatableFilterConvention` filters translatable entities to the current locale from
+`ITranslatableDbContext<TLocale>`. With `MajalDbContext<TLocale>`, the locale comes from the base class constructor.
 
-```csharp
-public sealed class AppDbContext(
-    DbContextOptions<AppDbContext> options,
-    ILocaleProvider<CultureInfo> localeProvider)
-    : MajalDbContext<CultureInfo>(options, localeProvider.GetCurrentLocale())
-{
-    public DbSet<ProductTranslation> ProductTranslations => Set<ProductTranslation>();
-}
-```
+For inline `LocalizedText` values, see the [Translatables Guide](translatables.md#inline-localized-text-localizedtext).
 
-### Ignoring the Filter
+## Migrating from the previous API
 
-```csharp
-var allTranslations = await dbContext.ProductTranslations.IgnoreTranslatableFilter().ToListAsync();
-```
+| Before | Now |
+| --- | --- |
+| `[Archivable]`, `IsArchived`, `ArchivedOn` | `[SoftDeletable]`, `DeletedAt`, `Delete(now)`, `Restore()` |
+| `IgnoreArchivableFilter()` | `IgnoreSoftDeleteFilter()` |
+| `[Ordinal]`, `uint Ordinal` | `[Sortable]`, `int SortOrder`, `MoveTo(int)` |
+| `CreatedOn`, `UpdatedOn?` (settable) | `CreatedAt`, `UpdatedAt` (stamped on save) |
+| `Publish(e)`, `Events`, `Clear()` | `Raise(e)`, `DomainEvents`, `DequeueDomainEvents()` |
+| `[Aggregate]` raises `object` | `[Aggregate]` raises `IDomainEvent` |
+| `[Entity]` id is `int` | `[Entity]` id is a UUID v7 `Guid`, `protected init` |
+| `AuditableSaveChangesInterceptor`, `ArchivableSaveChangesInterceptor` | `MajalSaveChangesInterceptor` |
+
+Columns change name and type (`ArchivedOn` → `DeletedAt`, `Ordinal` → `SortOrder`, `CreatedOn` → `CreatedAt`, plus
+`Version` on aggregates), so add a migration. Keep `[assembly: EntityOptions(DefaultIdType = typeof(int))]` if your
+existing keys are integers.
 
 ---
 
@@ -1218,8 +1343,8 @@ hand-mirrors EShop's actual JSON shapes.
 | Page | Demonstrates |
 |---|---|
 | `/categories` | `[DtoFor<Category>]` on an aggregate root |
-| `/products` | Physical (flattened price) vs. digital (nested price) product creation, `[Ordinal]` reordering, soft-delete |
-| `/products/archived` | `IgnoreArchivableFilter()`, whole-type `[DtoIgnoreType<T>]` |
+| `/products` | Physical (flattened price) vs. digital (nested price) product creation, `[Sortable]` reordering, soft-delete |
+| `/products/deleted` | `IgnoreSoftDeleteFilter()`, whole-type `[DtoIgnoreType<T>]` |
 | `/translations` | `IgnoreTranslatableFilter()` |
 | `/customers` | `GET /customers` reusing the create command's own `CustomerDto` (no supplied arguments needed) |
 | `/orders` | Polymorphic `PaymentMethod` DTO, reversed `[DtoFlatten<Money>]`, real domain-event dispatch, `GET /orders` reusing `GetOrderQuery.OrderDto` |

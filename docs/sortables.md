@@ -1,50 +1,43 @@
-# Ordinals Guide
+# Sortables Guide
 
-Defining a custom sort order for domain objects is a frequent requirement. Whether it's for menu items, gallery images, or task lists, you often need a simple way to manage the sequence of items.
-
-Majal provides the `[Ordinal]` attribute to help you consistently handle the sort order of your domain entities.
+Majal's `[Sortable]` attribute is for entities that people put in order, for example by drag and drop.
 
 ## Usage
-
-Mark your class with the `[Ordinal]` attribute. The class must be `partial`.
 
 ```csharp
 using Majal;
 
 namespace MyProject.Domain;
 
-[Entity]
-[Ordinal]
-public partial class MenuItem
+[Entity, Sortable]
+public sealed partial class MenuItem
 {
-    public required string Label { get; init; }
-    public required string Link { get; init; }
+    public string Label { get; private set; } = string.Empty;
 }
 
-// Usage
-var item1 = new MenuItem { Label = "Home", Link = "/", Ordinal = 1 };
-var item2 = new MenuItem { Label = "About", Link = "/about", Ordinal = 2 };
+item.MoveTo(2);
+var menu = items.OrderBy(i => i.SortOrder);
 ```
 
 ## Generated Code
 
-The `[Ordinal]` generator produces a partial class that:
-
-1.  **Implements `IOrdinal`**: A marker interface for entities with a sort order.
-2.  **Adds the `Ordinal` Property**:
-    *   `Ordinal`: A required `uint` property typically used for sorting and ordering.
-
-### Example of Generated Code Structure
-
 ```csharp
-public partial class MenuItem : global::Majal.IOrdinal
+public partial class MenuItem : global::Majal.ISortable
 {
-    public required global::System.UInt32 Ordinal { get; set; }
+    public int SortOrder { get; private set; }
+
+    public void MoveTo(int sortOrder);   // rejects a negative position
 }
 ```
 
-## Benefits
+## With EF Core: reordering in one statement
 
-*   **Standardized Sorting**: Ensures all ordered items use the same naming convention for their sequence value.
-*   **Reduced Boilerplate**: Automatically implements the `Ordinal` property and interface.
-*   **Simple Implementation**: Uses a standard unsigned integer for ordering, making it easy to sort using LINQ (`.OrderBy(x => x.Ordinal)`).
+`Majal.EntityFrameworkCore` adds `ReorderAsync`, which saves a whole new order without loading the entities. Each id
+gets its zero-based position in the list:
+
+```csharp
+await db.MenuItems.Where(i => i.MenuId == menuId).ReorderAsync(idsInOrder, ct);
+```
+
+It issues `UPDATE ... SET SortOrder = CASE ...` statements through `ExecuteUpdateAsync`, split into batches for long
+lists. Tune the batching with `[assembly: SortableOptions(BatchThreshold = 1000, BatchSize = 100)]`.

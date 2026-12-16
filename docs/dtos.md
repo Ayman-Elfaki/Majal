@@ -165,19 +165,19 @@ public partial record CatalogProductDto;
 
 ## Including Non-Factory Entity Properties (`[DtoInclude]`)
 
-Domain entities often have properties managed outside of factory parameters—such as primary keys (`Id`), audit timestamps (`CreatedOn`, `ModifiedOn`), and ordinal positions (`Ordinal`).
+Domain entities often have properties managed outside of factory parameters—such as primary keys (`Id`), audit timestamps (`CreatedAt`, `UpdatedAt`), and sort order positions (`SortOrder`).
 
 Use `[DtoInclude]` to generate DTO properties and forward mappings for these members without requiring them in reverse `ToEntity()` instantiation:
 
 ```csharp
 [DtoFor<Order>]
-[DtoInclude(nameof(Order.Id), nameof(Order.CreatedOn))]
+[DtoInclude(nameof(Order.Id), nameof(Order.CreatedAt))]
 public partial record OrderSummaryDto;
 ```
 
 The generator produces:
-- DTO properties with matching types (`Guid Id`, `DateTimeOffset CreatedOn`).
-- Direct bindings in `FromEntity(...)` (`Id = source.Id`, `CreatedOn = source.CreatedOn`).
+- DTO properties with matching types (`Guid Id`, `DateTimeOffset CreatedAt`).
+- Direct bindings in `FromEntity(...)` (`Id = source.Id`, `CreatedAt = source.CreatedAt`).
 - Inline expressions in `Projection` for LINQ / EF Core queries.
 - Clean DDD encapsulation: reverse `ToEntity()` continues invoking `Order.Create(...)` without requiring synthetic IDs or timestamps.
 
@@ -191,8 +191,8 @@ If you define additional properties manually in your partial DTO declaration who
 [DtoFor<User>]
 public partial record UserDto
 {
-    // Automatically mapped from source.CreatedOn in FromEntity(...) and Projection
-    public DateTimeOffset CreatedOn { get; init; }
+    // Automatically mapped from source.CreatedAt in FromEntity(...) and Projection
+    public DateTimeOffset CreatedAt { get; init; }
 }
 ```
 

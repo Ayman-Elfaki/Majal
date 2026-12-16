@@ -2,7 +2,7 @@
 
 > C# Roslyn source generator library for Domain-Driven Design (DDD) patterns and zero-overhead compile-time DTO mapping in .NET.
 
-Majal simplifies DDD in .NET applications by automatically generating boilerplate code at compile time using Roslyn source generators. It provides clean entity identity, aggregate root domain events, generic and enum-based value objects with hash caching, soft-deletion (archivables), auditing timestamps, localized multi-language content (translatables), sequence ordering (ordinals), zero-overhead compile-time DTO projections inspired by Mapster, and first-class EF Core interceptor and convention integrations.
+Majal simplifies DDD in .NET applications by automatically generating boilerplate code at compile time using Roslyn source generators. It provides clean entity identity, aggregate root domain events, generic and enum-based value objects with hash caching, time-ordered UUID v7 ids, soft deletion, auditing timestamps, localized multi-language content (translatables), user-defined ordering (sortables), zero-overhead compile-time DTO projections inspired by Mapster, and first-class EF Core interceptor and convention integrations.
 
 ## Documentation
 
@@ -12,13 +12,13 @@ Majal simplifies DDD in .NET applications by automatically generating boilerplat
 - [AI Skill: Majal Coding Assistant](/docs/majal.skill.md): Comprehensive guidelines and common patterns for AI agents and developers implementing DDD with Majal.
 
 ### Domain-Driven Design Core Generators
-- [Entities Guide](/docs/entities.md): Identity-based equality, IEntity<TId>, Id property generation, IComparable, and comparison helpers.
-- [Aggregates Guide](/docs/aggregates.md): Aggregate roots, domain event lifecycle management, IAggregate<TDomainEvent>, Publish, and Clear.
+- [Entities Guide](/docs/entities.md): Time-ordered UUID v7 ids assigned in code, identity equality by type and id, IEntity<TId>, and generated foreign keys.
+- [Aggregates Guide](/docs/aggregates.md): Aggregate roots: IDomainEvent, Raise, DequeueDomainEvents, Touch for child changes, and the Version concurrency token.
 - [Value Objects Guide](/docs/value-objects.md): Generic [ValueObject<T>], enum-based value objects, complex multi-property [ValueObject], equality caching, and parsing.
-- [Archivables Guide (Soft-Deletion)](/docs/archivables.md): Soft-deletion metadata, IArchivable, IsArchived and ArchivedOn properties, and EF Core interceptor support.
-- [Auditables Guide (Creation & Update Tracking)](/docs/auditables.md): Creation and update timestamp tracking, IAuditable<DateTimeOffset>, CreatedOn, and UpdatedOn.
-- [Translatables Guide (Multi-Language Support)](/docs/translatables.md): Multi-language content management, [Translatable<TLocale>], [TranslatableOptions], and translation completeness validation.
-- [Ordinals Guide (Custom Sort Order)](/docs/ordinals.md): Sequence and sort order management, IOrdinal, and Ordinal uint property.
+- [Soft Deletes Guide (Soft-Deletion)](/docs/soft-deletes.md): Soft deletion with ISoftDeletable: DeletedAt, Delete(now), Restore(), the named soft-delete query filter, and Remove-to-delete interception.
+- [Auditables Guide (Creation & Update Tracking)](/docs/auditables.md): Creation and update timestamps with IAuditable: CreatedAt and UpdatedAt stamped on save from a TimeProvider.
+- [Translatables Guide (Multi-Language Support)](/docs/translatables.md): Multi-language content: [Translatable<TLocale>] translation rows, [TranslatableOptions], completeness validation, and inline LocalizedText values.
+- [Sortables Guide (Custom Sort Order)](/docs/sortables.md): User-defined order with ISortable: int SortOrder, MoveTo(), and one-statement ReorderAsync.
 
 ### DTO Generation & Mapping
 - [DTOs Guide (Compile-Time DTO Generation & Projections)](/docs/dtos.md): Zero-overhead compile-time forward mapping (FromEntity/Projection), reverse reconstruction (ToEntity), [DtoMember], [DtoIgnore], [DtoFlatten], polymorphism, and query expressions.

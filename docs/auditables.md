@@ -1,52 +1,47 @@
 # Auditables Guide
 
-Tracking when objects are created and updated is a fundamental requirement for auditing and synchronization.
-
-Majal provides the `[Auditable]` attribute to automate the addition of auditing metadata to your classes.
+Majal's `[Auditable]` attribute adds creation and modification timestamps that the persistence layer maintains.
+Callers never set them.
 
 ## Usage
-
-Mark your class with the `[Auditable]` attribute. The class must be `partial`.
 
 ```csharp
 using Majal;
 
 namespace MyProject.Domain;
 
-[Entity]
-[Auditable]
-public partial class Invoice;
-
-// Usage
-var invoice = new Invoice
-{
-    CreatedOn = DateTimeOffset.UtcNow // CreatedOn is required
-};
-// ... later ...
-invoice.UpdatedOn = DateTimeOffset.UtcNow;
+[Entity, Auditable]
+public sealed partial class Invoice;
 ```
 
 ## Generated Code
 
-The `[Auditable]` generator produces a partial class that:
-
-1.  **Implements `IAuditable`**: A marker interface for auditable entities.
-2.  **Adds Auditing Properties**:
-    *   `CreatedOn`: A required `DateTimeOffset` property that should be set when the object is first created.
-    *   `UpdatedOn`: A nullable `DateTimeOffset?` property to store when the object was last modified.
-
-### Example of Generated Code Structure
-
 ```csharp
-public partial class Invoice : global::Majal.IAuditable<DateTimeOffset>
+public partial class Invoice : global::Majal.IAuditable
 {
-    public global::System.DateTimeOffset CreatedOn { get; set; }
-    public global::System.DateTimeOffset? UpdatedOn { get; set; }
+    public DateTimeOffset CreatedAt { get; private set; }
+    public DateTimeOffset UpdatedAt { get; private set; }
+
+    void IAuditable.StampCreated(DateTimeOffset now);   // sets both
+    void IAuditable.StampUpdated(DateTimeOffset now);   // sets UpdatedAt
 }
 ```
 
-## Benefits
+`UpdatedAt` equals `CreatedAt` until the first change, so it is never null and "recently changed" lists sort without
+special cases. The stamp methods are explicit interface members, so they are out of the way of domain code.
 
-*   **Standardized Auditing**: Ensures all auditable entities use the same naming convention for creation and modification timestamps.
-*   **Reduced Boilerplate**: Automatically implements the properties and interface, helping you maintain a consistent auditing strategy across your domain model.
-*   **Storage Flexibility**: Works with any date/time type supported by your database or ORM.
+## With EF Core
+
+`MajalSaveChangesInterceptor` stamps added and modified entities on every save, with the time read once per save from
+the context's `TimeProvider`. Override `MajalDbContext.TimeProvider` to control the clock in tests:
+
+```csharp
+public sealed class AppDbContext(DbContextOptions<AppDbContext> options, TimeProvider clock)
+    : MajalDbContext(options)
+{
+    protected override TimeProvider TimeProvider => clock;
+}
+```
+
+An aggregate that called `Touch()` gets a new `UpdatedAt` even when only its children changed. See
+[Aggregates](aggregates.md) and [EF Core Integration](ef-core.md).

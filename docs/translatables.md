@@ -88,6 +88,37 @@ var descriptions = new List<ProductDescription> { /* ... */ };
 descriptions.ThrowIfMissingTranslations(); // Throws if any configured locale is missing
 ```
 
+## Inline localized text (`LocalizedText`)
+
+A translation table suits content with many fields or many languages. For a short name or title in a fixed set of
+languages, it is simpler to keep every language on the entity itself. When `SupportedLocales` is set, Majal also
+generates two records for that, with one property per locale:
+
+```csharp
+[assembly: TranslatableOptions("en", "ar")]
+
+[Entity]
+public sealed partial class Room
+{
+    public LocalizedText Name { get; private set; } = null!;          // required in every locale
+    public OptionalLocalizedText Story { get; private set; } = null!; // may be empty
+}
+
+var name = new LocalizedText(en: "Garden Suite", ar: "جناح الحديقة");
+name.En;            // "Garden Suite"
+name.In("ar-SA");   // "جناح الحديقة"; matched on the language, unknown locales fall back to the first one
+```
+
+- `LocalizedText` trims each value and throws (`ArgumentException`, or your `ExceptionType`) when one is blank, so
+  readers never get an empty string.
+- `OptionalLocalizedText` stores blanks as `null`, and `In(...)` falls back to another locale that has text.
+  `OptionalLocalizedText.Empty` has none.
+- Locale codes become property names: `en` → `En`, `pt-BR` → `PtBr`.
+
+Both are records (value equality). Map them as a JSON or complex column, for example
+`builder.ComplexProperty(r => r.Name, b => b.ToJson())`. Set `GenerateLocalizedText = false` on
+`TranslatableOptions` if your project already has types with these names.
+
 ## Benefits
 
 *   **Standardized Localization**: Ensures all translatable entities use the same naming convention for culture information.

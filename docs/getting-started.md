@@ -29,27 +29,41 @@ using Majal;
 
 namespace MyProject.Domain;
 
-[Entity<int>]
-public partial class User
+public sealed record UserRegistered(Guid UserId) : IDomainEvent;
+
+[Entity, Aggregate, Auditable, SoftDeletable]
+public sealed partial class User
 {
-    public required string Username { get; init; }
-    public required string Email { get; init; }
+    public string Username { get; private set; } = string.Empty;
+
+    public static User Register(string username)
+    {
+        var user = new User { Username = username };
+        user.Raise(new UserRegistered(user.Id));
+        return user;
+    }
 }
 ```
 
 ### 2. Build your Project
 
-When you build your project, Majal will generate a partial class for `User` that includes:
-- Implementation of the `IEntity<int>` interface.
-- An `Id` property of type `int`.
-- Domain event support (via `Equals`, `GetHashCode`, `==`, `!=`, etc.).
+Majal generates the rest of `User`:
+
+- `Id`: a time-ordered `Guid` (UUID v7), assigned when the user is created.
+- Equality by type and id (`Equals`, `GetHashCode`, `==`, `!=`).
+- `Raise`, `DomainEvents`, `DequeueDomainEvents()`, `Touch()` and a `Version` concurrency token.
+- `CreatedAt` and `UpdatedAt`, stamped on save.
+- `DeletedAt`, `Delete(now)` and `Restore()`.
 
 ### 3. Use the Generated Code
 
 ```csharp
-var user = new User { Username = "jdoe", Email = "john@example.com" };
-// user.Id is now available (once assigned)
+var user = User.Register("jdoe");
+// user.Id is already set, so the UserRegistered event carries it.
 ```
+
+Add `Majal.EntityFrameworkCore` and inherit from `MajalDbContext` to have the timestamps, soft deletes and versions
+handled on save.
 
 ## Next Steps
 
@@ -58,8 +72,8 @@ Explore the detailed guides for each component:
 - [Aggregates Guide](aggregates.md)
 - [Entities Guide](entities.md)
 - [Value Objects Guide](value-objects.md)
-- [Archivables Guide](archivables.md)
+- [Soft Deletes Guide](soft-deletes.md)
 - [Auditables Guide](auditables.md)
 - [Translatables Guide](translatables.md)
-- [Ordinals Guide](ordinals.md)
+- [Sortables Guide](sortables.md)
 - [EF Core Integration](ef-core.md)
