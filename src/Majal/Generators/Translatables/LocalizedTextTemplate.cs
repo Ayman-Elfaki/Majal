@@ -4,7 +4,7 @@ using Majal.Common.Abstractions;
 namespace Majal.Generators.Translatables;
 
 /// <summary>
-/// Emits <c>LocalizedText</c> and <c>OptionalLocalizedText</c>: inline values with one property per supported
+/// Emits <c>LocalizedText</c>, <c>OptionalLocalizedText</c> and <c>Localized&lt;T&gt;</c>: inline values with one property per supported
 /// locale, for text stored on the entity itself (a JSON or complex column) instead of in a translation table.
 /// </summary>
 public class LocalizedTextTemplate : BaseTemplate
@@ -126,6 +126,64 @@ public class LocalizedTextTemplate : BaseTemplate
         WriteLine("}");
         WriteLine("");
 
+        WriteLine("/// <summary>");
+        WriteLine("/// A value that differs per locale, such as an image with lettering in each language. A locale left at");
+        WriteLine("/// <see langword=\"default\"/> is missing, so use a nullable <typeparamref name=\"T\"/> (for example");
+        WriteLine("/// <c>Localized&lt;Guid?&gt;</c>). Reading a missing locale falls back to another one.");
+        WriteLine("/// </summary>");
+        WriteLine("public sealed record Localized<T>");
+        WriteLine("{");
+        PushIndent();
+        WriteLine("/// <summary>A value that is missing in every locale.</summary>");
+        WriteLine($"public static readonly Localized<T> Empty = new({string.Join(", ", members.Select(_ => "default!"))});");
+        WriteLine("");
+        WriteLine("/// <summary>Creates the value.</summary>");
+        WriteLine($"public Localized({string.Join(", ", members.Select(m => $"T {m.Parameter}"))})");
+        WriteLine("{");
+        PushIndent();
+        foreach (var m in members)
+            WriteLine($"{m.Property} = {m.Parameter};");
+        PopIndent();
+        WriteLine("}");
+        WriteLine("");
+        foreach (var m in members)
+        {
+            WriteLine($"/// <summary>Gets the value in <c>{m.Locale}</c>.</summary>");
+            WriteLine($"public T {m.Property} {{ get; init; }}");
+            WriteLine("");
+        }
+
+        WriteLine("/// <summary>Gets whether every locale is missing.</summary>");
+        WriteLine($"public bool IsEmpty => {string.Join(" && ", members.Select(m => $"IsMissing({m.Property})"))};");
+        WriteLine("");
+        WriteLine("/// <summary>");
+        WriteLine("/// Gets the value for <paramref name=\"locale\"/>, or the first present locale in the configured order.");
+        WriteLine("/// </summary>");
+        WriteLine("public T In(string? locale) => LocalizedTextLocales.Normalize(locale) switch");
+        WriteLine("{");
+        PushIndent();
+        foreach (var m in members.Skip(1))
+            WriteLine($"\"{m.Locale}\" => {FirstPresent(members, m)},");
+        WriteLine($"_ => {FirstPresent(members, fallback)},");
+        PopIndent();
+        WriteLine("};");
+        WriteLine("");
+        WriteLine("/// <summary>Gets the present values, in the configured locale order and without duplicates.</summary>");
+        WriteLine("public global::System.Collections.Generic.IEnumerable<T> Values()");
+        WriteLine("{");
+        PushIndent();
+        WriteLine("var seen = new global::System.Collections.Generic.List<T>();");
+        foreach (var m in members)
+            WriteLine($"if (!IsMissing({m.Property}) && !seen.Contains({m.Property})) seen.Add({m.Property});");
+        WriteLine("return seen;");
+        PopIndent();
+        WriteLine("}");
+        WriteLine("");
+        WriteLine("private static bool IsMissing(T value) => global::System.Collections.Generic.EqualityComparer<T>.Default.Equals(value, default!);");
+        PopIndent();
+        WriteLine("}");
+        WriteLine("");
+
         WriteLine("internal static class LocalizedTextLocales");
         WriteLine("{");
         PushIndent();
@@ -154,6 +212,16 @@ public class LocalizedTextTemplate : BaseTemplate
     {
         var ordered = new[] { first }.Concat(members.Where(m => m.Locale != first.Locale));
         return string.Join(" ?? ", ordered.Select(m => m.Property));
+    }
+
+    private static string FirstPresent((string Locale, string Property, string Parameter)[] members,
+        (string Locale, string Property, string Parameter) first)
+    {
+        var ordered = new[] { first }.Concat(members.Where(m => m.Locale != first.Locale)).ToArray();
+        var expression = ordered[ordered.Length - 1].Property;
+        for (var i = ordered.Length - 2; i >= 0; i--)
+            expression = $"!IsMissing({ordered[i].Property}) ? {ordered[i].Property} : {expression}";
+        return expression;
     }
 
     /// <summary><c>en</c> → <c>En</c>, <c>pt-BR</c> → <c>PtBr</c>.</summary>

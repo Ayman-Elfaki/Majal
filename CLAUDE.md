@@ -35,6 +35,11 @@ The generated model follows the Hotel project's domain kernel:
 - **Rules throw `DomainException` with a stable code** (`Guard.*`), lookups throw `NotFoundException`, and
   `GetAsync`/`GetOwnedAsync`/`EnsureUniqueAsync` replace hand-written queries.
 - **Scopes** (`[ScopeKey]`, `IScopedDbContext<TKey>`) are a named query filter read per query from the context.
+- **Domain event reactions** (`IDomainEventReaction<TEvent>`) run inside the save; events stay on the aggregate for
+  publishing after the commit. `[Cached]` entities invalidate their tags through `ICacheInvalidator` after the commit.
+- **Paging is keyset-based** (`ToKeysetPageAsync`), with the id as cursor and final tie breaker.
+- **No new package dependencies.** Generated code uses only the BCL and EF Core; app services such as reactions and
+  the cache invalidator are resolved from the context's application service provider.
 - **No EF Core attributes in generated code.** Mapping lives in `MajalModelConvention` and the other conventions, so
   the generated members compile in any project, EF Core or not.
 

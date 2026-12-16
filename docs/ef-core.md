@@ -21,7 +21,9 @@ locales). It applies everything below:
 
 - `UseMajal(...)` registers `MajalModelConvention`, the value object converters, and the named soft-delete, scope and
   translation query filters.
-- `AddMajalInterceptors(timeProvider)` registers `MajalSaveChangesInterceptor`.
+- `AddMajalInterceptors(timeProvider)` registers, in this order, `MajalDomainEventInterceptor` (domain event
+  reactions), `MajalSaveChangesInterceptor` (soft deletes, audit times, versions) and
+  `MajalCacheInvalidationInterceptor` (cache tags after commit).
 
 ```csharp
 public sealed class AppDbContext(
@@ -64,6 +66,39 @@ One pass over the change tracker on every save, with the time read once from the
 4. A modified aggregate gets its `Version` incremented, so a concurrent save based on the old version fails with
    `DbUpdateConcurrencyException`.
 
+## Domain event reactions: `MajalDomainEventInterceptor`
+
+Before each save, the interceptor runs the `IDomainEventReaction<TEvent>` services registered for every new domain
+event of the tracked aggregates. A reaction's changes are written in the same save, so a failing reaction aborts the
+whole command. See [Aggregates](aggregates.md#reacting-in-the-same-save).
+
+Reactions come from the application service provider that created the context, which `AddDbContext` sets up. Register
+them as scoped services so they share the request's context. With `AddDbContextPool` the context's provider is the
+root one, so pass the request's provider to `new MajalDomainEventInterceptor(services)` yourself, or don't pool.
+
+## Cache invalidation: `MajalCacheInvalidationInterceptor`
+
+Mark the entities you cache with `[Cached]`, and register one `ICacheInvalidator`:
+
+```csharp
+[Entity, Aggregate, Cached("catalog")]
+public sealed partial class Product { /* ... */ }
+
+public sealed class HybridCacheInvalidator(HybridCache cache) : ICacheInvalidator
+{
+    public Task InvalidateAsync(IReadOnlyCollection<string> tags, CancellationToken ct) =>
+        cache.RemoveByTagAsync(tags, ct).AsTask();
+}
+
+builder.Services.AddSingleton<ICacheInvalidator, HybridCacheInvalidator>();
+```
+
+On save, the interceptor collects the tags of every added, modified or deleted `[Cached]` entity (the type name when
+the attribute lists none). It calls the invalidator once the changes are committed: right after the save, or when an
+explicit transaction around it commits. A failed save or a rollback invalidates nothing. Majal ships no cache, so
+the invalidator decides what a tag means. Bulk `ExecuteUpdate` and `ExecuteDelete` calls (such as `ReorderAsync`)
+bypass interceptors, so invalidate after those yourself.
+
 ## Value Objects
 
 Majal generates EF Core value converters for all your `[ValueObject]` types and registers them through `UseMajal(...)`.
@@ -104,12 +139,36 @@ var wallet = await db.Wallets.GetOwnedAsync(customerId, walletId, ct);
 await db.Categories.EnsureUniqueAsync(c => c.Slug == slug, category, "The slug is taken.", cancellationToken: ct);
 ```
 
+## Keyset pagination
+
+`ToKeysetPageAsync` reads one page after (or before) a reference row that the client names by its id. Deep pages cost
+the same as the first, and rows inserted meanwhile never shift a page.
+
+```csharp
+// Newest first: with no keys the order is by id, and UUID v7 ids follow creation time (to the millisecond).
+var page = await db.Orders.ToKeysetPageAsync(new KeysetRequest<Guid>(After: lastSeenId, Size: 20), ct);
+
+// Any order: the id is added as the last key, so ties are broken and the order is total.
+var page = await db.Products.ToKeysetPageAsync(
+    new KeysetRequest<Guid>(after, before, size),
+    order => order.Descending(p => p.Price).Ascending(p => p.Slug),
+    query => query.Select(p => new ProductRow(p.Id, p.Slug)),   // projected after paging
+    ct);
+
+page.Items; page.HasPrevious; page.HasNext;
+```
+
+- The reference row is looked up in the same query, so a stale or foreign id is a `NotFoundException`.
+- Keys must be non-null scalar columns (numbers, strings, `Guid`, dates, enums). A value object stored through a value
+  converter can be ordered by but not compared, so use another key for it.
+- Add an index that matches the order, ending with the id.
+
 ## Multi-language Support (Translatables)
 
 The `TranslatableFilterConvention` filters translatable entities to the current locale from
 `ITranslatableDbContext<TLocale>`. With `MajalDbContext<TLocale>`, the locale comes from the base class constructor.
 
-For inline `LocalizedText` values, see the [Translatables Guide](translatables.md#inline-localized-text-localizedtext).
+For inline `LocalizedText` and `Localized<T>` values, see the [Translatables Guide](translatables.md#inline-localized-text-localizedtext).
 
 ## Migrating from the previous API
 

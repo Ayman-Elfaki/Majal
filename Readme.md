@@ -16,14 +16,15 @@
 Majal is a **C# source generator library** that helps you implement Domain-Driven Design (DDD) patterns with minimal boilerplate. It provides source generators for:
 
 - **Entities** (time-ordered UUID v7 ids, identity equality and comparison helpers)
-- **Aggregates** (raised domain events, child-change tracking and an optimistic concurrency version)
+- **Aggregates** (raised domain events, reactions that run inside the save, child-change tracking and an optimistic concurrency version)
 - **Value Objects** (with equality and comparison helpers)
 - **Soft deletes** (`DeletedAt`, `Delete`/`Restore` and a named query filter)
 - **Auditables** (`CreatedAt`/`UpdatedAt`, stamped on save from a `TimeProvider`)
-- **Translatables** (translation rows, and inline `LocalizedText` values)
+- **Translatables** (translation rows, and inline `LocalizedText` and `Localized<T>` values)
 - **Sortables** (`SortOrder`, `MoveTo` and one-statement reordering)
 - **Scopes** (`[ScopeKey]` tenant, branch or owner keys with a named query filter, and `GetOwnedAsync`)
 - **Domain errors** (`Guard`, `DomainException` with stable codes, `NotFoundException`, `ConflictException`)
+- **EF Core helpers** (keyset pagination with `ToKeysetPageAsync`, and `[Cached]` tag invalidation after commit)
 - **DTOs** (compile-time forward mapping with `From` & queryable `Projection`, reverse conversion via `To`, custom member mapping, flattening, and polymorphic hierarchies)
 
 The library ships as a set of Roslyn analyzer/source generator packages that can be referenced from any .NET project.
@@ -92,7 +93,7 @@ Run the API first (`dotnet run --project samples/EShop`), then the web app
 
 ## EF Core Integration
 
-Majal's EF Core package centralizes the registration of model conventions, value-object converters, named query filters and the save-changes interceptor through `MajalDbContext<TLocale>`.
+Majal's EF Core package centralizes the registration of model conventions, value-object converters, named query filters and the interceptors (domain event reactions, save rules, cache invalidation) through `MajalDbContext<TLocale>`.
 
 ```csharp
 public sealed class AppDbContext(

@@ -82,4 +82,30 @@ With `Majal.EntityFrameworkCore` and `MajalDbContext<TLocale>`:
 - A root that called `Touch()` is saved even if only its children changed, so its `UpdatedAt` and `Version` move.
 - `DomainEvents` is not mapped.
 
+### Reacting in the same save
+
+Implement `IDomainEventReaction<TEvent>` for a follow-up that must happen in the same database transaction as the
+command, such as reserving stock when an order is placed:
+
+```csharp
+public sealed class ReserveStock(AppDbContext db) : IDomainEventReaction<OrderPlaced>
+{
+    public async Task ReactAsync(OrderPlaced placed, CancellationToken ct)
+    {
+        var item = await db.Stock.SingleAsync(s => s.Product == placed.Product, ct);
+        item.Take(placed.Quantity); // throws DomainException when there is not enough
+    }
+}
+
+builder.Services.AddScoped<IDomainEventReaction<OrderPlaced>, ReserveStock>();
+```
+
+- Reactions run before the save writes anything, and their changes are saved with the command's. A reaction that
+  throws aborts the save.
+- Each event is reacted to once, even across several saves. Events a reaction raises get their own reactions in the
+  same save, up to `MajalDomainEventInterceptor.MaxReactionPasses` rounds.
+- Events stay on the aggregate, so you can still `DequeueDomainEvents()` after the commit and publish them for work
+  that calls other services or may run later.
+- Events must be reference types (records or classes), which `IDomainEvent` records are.
+
 See [EF Core Integration](ef-core.md).

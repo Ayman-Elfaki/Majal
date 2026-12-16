@@ -49,7 +49,7 @@ const docSections = [
         title: 'Aggregates Guide',
         file: 'docs/aggregates.md',
         anchor: 'aggregates-guide',
-        description: 'Aggregate roots: IDomainEvent, Raise, DequeueDomainEvents, Touch for child changes, and the Version concurrency token.'
+        description: 'Aggregate roots: IDomainEvent, Raise, DequeueDomainEvents, IDomainEventReaction in-save reactions, Touch for child changes, and the Version concurrency token.'
       },
       {
         title: 'Value Objects Guide',
@@ -73,7 +73,7 @@ const docSections = [
         title: 'Translatables Guide (Multi-Language Support)',
         file: 'docs/translatables.md',
         anchor: 'translatables-guide',
-        description: 'Multi-language content: [Translatable<TLocale>] translation rows, [TranslatableOptions], completeness validation, and inline LocalizedText values.'
+        description: 'Multi-language content: [Translatable<TLocale>] translation rows, [TranslatableOptions], completeness validation, and inline LocalizedText and Localized<T> values.'
       },
       {
         title: 'Scopes Guide (Tenant, Branch & Owner Filters)',
@@ -113,7 +113,7 @@ const docSections = [
         title: 'Entity Framework Core Integration',
         file: 'docs/ef-core.md',
         anchor: 'ef-core-integration',
-        description: 'Majal.EntityFrameworkCore package, MajalDbContext<TLocale> base class, automatic SaveChangesInterceptors, query filters, and value converters.'
+        description: 'Majal.EntityFrameworkCore package, MajalDbContext<TLocale> base class, interceptors (domain event reactions, save rules, [Cached] invalidation), query filters, query helpers, keyset pagination, and value converters.'
       },
       {
         title: 'EShop Sample & Web Front-End',

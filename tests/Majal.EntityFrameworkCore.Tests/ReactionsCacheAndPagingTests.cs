@@ -1,0 +1,289 @@
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace Majal.EntityFrameworkCore.Tests;
+
+public sealed record OrderPlaced(Guid OrderId, string Product, int Quantity) : IDomainEvent;
+
+public sealed record StockRanLow(string Product) : IDomainEvent;
+
+[Entity, Aggregate]
+public sealed partial class Order
+{
+    public string Product { get; private set; } = string.Empty;
+    public int Quantity { get; private set; }
+
+    public static Order Place(string product, int quantity)
+    {
+        var order = new Order { Product = product, Quantity = quantity };
+        order.Raise(new OrderPlaced(order.Id, product, quantity));
+        return order;
+    }
+}
+
+[Entity, Aggregate, Cached("catalog")]
+public sealed partial class StockItem
+{
+    public string Product { get; private set; } = string.Empty;
+    public int Quantity { get; private set; }
+
+    public static StockItem Of(string product, int quantity) => new() { Product = product, Quantity = quantity };
+
+    public void Take(int quantity)
+    {
+        Guard.Against(quantity > Quantity, $"Only {Quantity} {Product} left.", "out_of_stock");
+        Quantity -= quantity;
+        if (Quantity < 2) Raise(new StockRanLow(Product));
+    }
+}
+
+[Entity]
+public sealed partial class RestockRequest
+{
+    public string Product { get; private set; } = string.Empty;
+
+    public static RestockRequest For(string product) => new() { Product = product };
+}
+
+public sealed class InventoryContext(DbContextOptions<InventoryContext> options) : MajalDbContext(options)
+{
+    public DbSet<Order> Orders => Set<Order>();
+    public DbSet<StockItem> Stock => Set<StockItem>();
+    public DbSet<RestockRequest> Restocks => Set<RestockRequest>();
+}
+
+public sealed class ReserveStock(InventoryContext db) : IDomainEventReaction<OrderPlaced>
+{
+    public async Task ReactAsync(OrderPlaced placed, CancellationToken cancellationToken)
+    {
+        var item = await db.Stock.SingleAsync(s => s.Product == placed.Product, cancellationToken);
+        item.Take(placed.Quantity);
+    }
+}
+
+public sealed class RequestRestock(InventoryContext db) : IDomainEventReaction<StockRanLow>
+{
+    public Task ReactAsync(StockRanLow low, CancellationToken cancellationToken)
+    {
+        db.Restocks.Add(RestockRequest.For(low.Product));
+        return Task.CompletedTask;
+    }
+}
+
+public sealed class RecordingInvalidator : ICacheInvalidator
+{
+    public List<string[]> Calls { get; } = [];
+
+    public Task InvalidateAsync(IReadOnlyCollection<string> tags, CancellationToken cancellationToken)
+    {
+        Calls.Add([.. tags.Order()]);
+        return Task.CompletedTask;
+    }
+}
+
+public sealed class ReactionsCacheAndPagingTests : IDisposable
+{
+    private readonly SqliteConnection _connection = new("Data Source=:memory:");
+    private readonly ServiceProvider _services;
+    private readonly RecordingInvalidator _invalidator = new();
+
+    public ReactionsCacheAndPagingTests()
+    {
+        _connection.Open();
+        _services = new ServiceCollection()
+            .AddDbContext<InventoryContext>(options => options.UseSqlite(_connection))
+            .AddScoped<IDomainEventReaction<OrderPlaced>, ReserveStock>()
+            .AddScoped<IDomainEventReaction<StockRanLow>, RequestRestock>()
+            .AddSingleton<ICacheInvalidator>(_invalidator)
+            .BuildServiceProvider();
+
+        using var scope = _services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<InventoryContext>();
+        db.Database.EnsureCreated();
+        db.Stock.AddRange(StockItem.Of("Tea", 5), StockItem.Of("Coffee", 1));
+        db.SaveChanges();
+        _invalidator.Calls.Clear();
+    }
+
+    public void Dispose()
+    {
+        _services.Dispose();
+        _connection.Dispose();
+    }
+
+    private T InScope<T>(Func<InventoryContext, T> work)
+    {
+        using var scope = _services.CreateScope();
+        return work(scope.ServiceProvider.GetRequiredService<InventoryContext>());
+    }
+
+    private Task<T> InScopeAsync<T>(Func<InventoryContext, Task<T>> work)
+    {
+        var scope = _services.CreateAsyncScope();
+        return Run();
+
+        async Task<T> Run()
+        {
+            await using (scope) return await work(scope.ServiceProvider.GetRequiredService<InventoryContext>());
+        }
+    }
+
+    [Fact]
+    public async Task Reactions_RunInTheSameSave_IncludingReactionsToTheirOwnEvents()
+    {
+        await InScopeAsync(async db =>
+        {
+            var order = Order.Place("Tea", 4);
+            db.Orders.Add(order);
+            await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+            Assert.Single(order.DomainEvents); // still there for publishing after the commit
+            return 0;
+        });
+
+        var (tea, restocks) = InScope(db => (db.Stock.Single(s => s.Product == "Tea").Quantity,
+            db.Restocks.Select(r => r.Product).ToList()));
+        Assert.Equal(1, tea);
+        Assert.Equal(["Tea"], restocks);
+    }
+
+    [Fact]
+    public async Task AFailingReaction_AbortsTheWholeSave()
+    {
+        var error = await Assert.ThrowsAsync<DomainException>(() => InScopeAsync(async db =>
+        {
+            db.Orders.Add(Order.Place("Coffee", 3));
+            return await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+        }));
+
+        Assert.Equal("out_of_stock", error.Code);
+        Assert.Equal(0, InScope(db => db.Orders.Count()));
+    }
+
+    [Fact]
+    public void Reactions_RunOncePerEvent_AcrossSaves()
+    {
+        InScope(db =>
+        {
+            var order = Order.Place("Tea", 1);
+            db.Orders.Add(order);
+            db.SaveChanges();
+            db.SaveChanges();
+            return 0;
+        });
+
+        Assert.Equal(4, InScope(db => db.Stock.Single(s => s.Product == "Tea").Quantity));
+    }
+
+    [Fact]
+    public void ChangingACachedEntity_InvalidatesItsTags_AfterTheSave()
+    {
+        InScope(db =>
+        {
+            db.Restocks.Add(RestockRequest.For("Milk"));
+            db.SaveChanges();
+            Assert.Empty(_invalidator.Calls);
+
+            db.Stock.Single(s => s.Product == "Tea").Take(1);
+            db.SaveChanges();
+            return 0;
+        });
+
+        Assert.Equal([["catalog"]], _invalidator.Calls);
+    }
+
+    [Fact]
+    public void InsideATransaction_InvalidatesOnCommit_AndNotOnRollback()
+    {
+        InScope(db =>
+        {
+            using (var rolledBack = db.Database.BeginTransaction())
+            {
+                db.Stock.Add(StockItem.Of("Cocoa", 3));
+                db.SaveChanges();
+                rolledBack.Rollback();
+            }
+
+            Assert.Empty(_invalidator.Calls);
+            db.ChangeTracker.Clear();
+
+            using var committed = db.Database.BeginTransaction();
+            db.Stock.Add(StockItem.Of("Matcha", 3));
+            db.SaveChanges();
+            Assert.Empty(_invalidator.Calls);
+
+            committed.Commit();
+            return 0;
+        });
+
+        Assert.Equal([["catalog"]], _invalidator.Calls);
+    }
+
+    [Fact]
+    public async Task KeysetPages_WalkEveryRowOnce_ForwardAndBackward()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await InScopeAsync(async db =>
+        {
+            db.Stock.AddRange(Enumerable.Range(1, 5).Select(i => StockItem.Of($"Item {i}", i)));
+            return await db.SaveChangesAsync(ct);
+        });
+
+        var expected = InScope(db => db.Stock.OrderByDescending(s => s.Id).Select(s => s.Id).ToList());
+        Assert.Equal(7, expected.Count);
+
+        var seen = new List<Guid>();
+        var request = KeysetRequest<Guid>.First(3);
+        var pages = new List<KeysetPage<Guid>>();
+        while (true)
+        {
+            var page = await InScopeAsync(db => db.Stock.ToKeysetPageAsync(request, null, q => q.Select(s => s.Id), ct));
+            pages.Add(page);
+            seen.AddRange(page.Items);
+            if (!page.HasNext) break;
+            request = new KeysetRequest<Guid>(After: page.Items[^1], Size: 3);
+        }
+
+        Assert.Equal(expected, seen);
+        Assert.Equal([3, 3, 1], pages.Select(p => p.Items.Count));
+        Assert.False(pages[0].HasPrevious);
+        Assert.True(pages[2].HasPrevious);
+
+        var back = await InScopeAsync(db => db.Stock.ToKeysetPageAsync(
+            new KeysetRequest<Guid>(Before: pages[2].Items[0], Size: 3), null, q => q.Select(s => s.Id), ct));
+        Assert.Equal(pages[1].Items, back.Items);
+        Assert.True(back.HasPrevious);
+        Assert.True(back.HasNext);
+    }
+
+    [Fact]
+    public async Task KeysetPages_FollowTheGivenOrder_WithTheIdAsTieBreaker()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await InScopeAsync(async db =>
+        {
+            db.Stock.AddRange(StockItem.Of("Apple", 3), StockItem.Of("Banana", 3), StockItem.Of("Cherry", 9));
+            return await db.SaveChangesAsync(ct);
+        });
+
+        void Order(KeysetOrder<StockItem> o) => o.Ascending(s => s.Quantity).Ascending(s => s.Product);
+
+        var first = await InScopeAsync(db => db.Stock.ToKeysetPageAsync(KeysetRequest<Guid>.First(2), Order, ct));
+        var second = await InScopeAsync(db => db.Stock.ToKeysetPageAsync(
+            new KeysetRequest<Guid>(After: first.Items[^1].Id, Size: 2), Order, ct));
+        var third = await InScopeAsync(db => db.Stock.ToKeysetPageAsync(
+            new KeysetRequest<Guid>(After: second.Items[^1].Id, Size: 2), Order, ct));
+
+        Assert.Equal(["Coffee", "Apple", "Banana", "Tea", "Cherry"],
+            first.Items.Concat(second.Items).Concat(third.Items).Select(s => s.Product));
+        Assert.False(third.HasNext);
+    }
+
+    [Fact]
+    public async Task KeysetPages_AfterAnUnknownRow_IsNotFound()
+    {
+        await Assert.ThrowsAsync<NotFoundException>(() => InScopeAsync(db => db.Stock.ToKeysetPageAsync(
+            new KeysetRequest<Guid>(After: Guid.CreateVersion7()), cancellationToken: TestContext.Current.CancellationToken)));
+    }
+}

@@ -109,7 +109,7 @@ name.En;            // "Garden Suite"
 name.In("ar-SA");   // "جناح الحديقة"; matched on the language, unknown locales fall back to the first one
 ```
 
-- `LocalizedText` trims each value and throws (`ArgumentException`, or your `ExceptionType`) when one is blank, so
+- `LocalizedText` trims each value and throws (`DomainException` with code `required`, or your `ExceptionType`) when one is blank, so
   readers never get an empty string.
 - `OptionalLocalizedText` stores blanks as `null`, and `In(...)` falls back to another locale that has text.
   `OptionalLocalizedText.Empty` has none.
@@ -118,6 +118,20 @@ name.In("ar-SA");   // "جناح الحديقة"; matched on the language, unkno
 Both are records (value equality). Map them as a JSON or complex column, for example
 `builder.ComplexProperty(r => r.Name, b => b.ToJson())`. Set `GenerateLocalizedText = false` on
 `TranslatableOptions` if your project already has types with these names.
+
+### Other values per locale (`Localized<T>`)
+
+`Localized<T>` holds any other value that differs per language, such as an image with lettering in each language:
+
+```csharp
+public Localized<Guid?> Logo { get; private set; } = Localized<Guid?>.Empty;
+
+var logo = new Localized<Guid?>(en: englishLogoId, ar: null);
+logo.In("ar");     // englishLogoId: a missing locale falls back to the first present one
+logo.Values();     // the distinct present values, e.g. to check that every referenced asset exists
+```
+
+A locale left at `default` is missing, so use a nullable `T`. Map it like `LocalizedText`, as a JSON or complex column.
 
 ## Benefits
 

@@ -50,4 +50,28 @@ public class LocalizedTextFunctionalTests
         Assert.True(OptionalLocalizedText.Empty.IsEmpty);
         Assert.Null(OptionalLocalizedText.Empty.In("ar"));
     }
+
+    [Fact]
+    public void Localized_FallsBackToAPresentLocale_AndListsDistinctValues()
+    {
+        var logo = Guid.CreateVersion7();
+        var asset = new Localized<Guid?>(logo, null);
+
+        Assert.Equal(logo, asset.In("ar"));
+        Assert.Equal(logo, asset.In("en-GB"));
+        Assert.Equal([logo], asset.Values().Select(v => v!.Value));
+        Assert.False(asset.IsEmpty);
+        Assert.True(Localized<Guid?>.Empty.IsEmpty);
+        Assert.Null(Localized<Guid?>.Empty.In("en"));
+    }
+
+    [Fact]
+    public void Localized_PrefersTheRequestedLocale()
+    {
+        var banner = new Localized<string?>("banner-en.png", "banner-ar.png");
+
+        Assert.Equal("banner-ar.png", banner.In("ar"));
+        Assert.Equal("banner-en.png", banner.In("fr"));
+        Assert.Equal(new Localized<string?>("banner-en.png", "banner-ar.png"), banner);
+    }
 }

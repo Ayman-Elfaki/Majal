@@ -74,6 +74,13 @@ Use `[Translatable<TLocale>]` (usually `TLocale` is `CultureInfo` or `string`) f
 - Enforce rules with `Guard.*` (throws `DomainException` with a code); use `NotFoundException.For<T>(id)` and
   `ConflictException`. Prefer `GetAsync(id)` and `EnsureUniqueAsync(...)` over hand-written lookups.
 
+### 7. Reactions, Caching and Paging
+- `IDomainEventReaction<TEvent>` (scoped service) runs inside the save that raised the event; its changes commit with
+  the command and a throw aborts it. Publish events after the commit for anything else.
+- `[Cached("tag")]` on an entity plus one `ICacheInvalidator` service invalidates those tags after the commit.
+- `ToKeysetPageAsync(new KeysetRequest<Guid>(after, before, size), order => order.Descending(...), map, ct)` for
+  paging; ids are the cursors. `Localized<T>` holds non-text values per locale.
+
 ## Interaction Guidelines for AI
 
 1.  **Always use `partial`**: When creating or modifying classes/records marked with Majal attributes, ensure they have the `partial` keyword.

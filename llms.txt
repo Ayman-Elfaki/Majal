@@ -13,11 +13,11 @@ Majal simplifies DDD in .NET applications by automatically generating boilerplat
 
 ### Domain-Driven Design Core Generators
 - [Entities Guide](/docs/entities.md): Time-ordered UUID v7 ids assigned in code, identity equality by type and id, IEntity<TId>, and generated foreign keys.
-- [Aggregates Guide](/docs/aggregates.md): Aggregate roots: IDomainEvent, Raise, DequeueDomainEvents, Touch for child changes, and the Version concurrency token.
+- [Aggregates Guide](/docs/aggregates.md): Aggregate roots: IDomainEvent, Raise, DequeueDomainEvents, IDomainEventReaction in-save reactions, Touch for child changes, and the Version concurrency token.
 - [Value Objects Guide](/docs/value-objects.md): Generic [ValueObject<T>], enum-based value objects, complex multi-property [ValueObject], equality caching, and parsing.
 - [Soft Deletes Guide (Soft-Deletion)](/docs/soft-deletes.md): Soft deletion with ISoftDeletable: DeletedAt, Delete(now), Restore(), the named soft-delete query filter, and Remove-to-delete interception.
 - [Auditables Guide (Creation & Update Tracking)](/docs/auditables.md): Creation and update timestamps with IAuditable: CreatedAt and UpdatedAt stamped on save from a TimeProvider.
-- [Translatables Guide (Multi-Language Support)](/docs/translatables.md): Multi-language content: [Translatable<TLocale>] translation rows, [TranslatableOptions], completeness validation, and inline LocalizedText values.
+- [Translatables Guide (Multi-Language Support)](/docs/translatables.md): Multi-language content: [Translatable<TLocale>] translation rows, [TranslatableOptions], completeness validation, and inline LocalizedText and Localized<T> values.
 - [Scopes Guide (Tenant, Branch & Owner Filters)](/docs/scopes.md): [ScopeKey] properties, IScoped<TKey>, IScopedDbContext<TKey> and IDataScope<TKey>, the named scope query filter, optional keys, and GetOwnedAsync.
 - [Domain Errors Guide](/docs/errors.md): Guard invariant checks, DomainException with stable codes, NotFoundException and ConflictException, and mapping them to HTTP problem details.
 - [Sortables Guide (Custom Sort Order)](/docs/sortables.md): User-defined order with ISortable: int SortOrder, MoveTo(), and one-statement ReorderAsync.
@@ -26,7 +26,7 @@ Majal simplifies DDD in .NET applications by automatically generating boilerplat
 - [DTOs Guide (Compile-Time DTO Generation & Projections)](/docs/dtos.md): Zero-overhead compile-time forward mapping (FromEntity/Projection), reverse reconstruction (ToEntity), [DtoMember], [DtoIgnore], [DtoFlatten], polymorphism, and query expressions.
 
 ### Framework Integration & Samples
-- [Entity Framework Core Integration](/docs/ef-core.md): Majal.EntityFrameworkCore package, MajalDbContext<TLocale> base class, automatic SaveChangesInterceptors, query filters, and value converters.
+- [Entity Framework Core Integration](/docs/ef-core.md): Majal.EntityFrameworkCore package, MajalDbContext<TLocale> base class, interceptors (domain event reactions, save rules, [Cached] invalidation), query filters, query helpers, keyset pagination, and value converters.
 - [EShop Sample & Web Front-End](/samples/EShop.Web/README.md): Full-stack sample architecture exercising every Majal generator over Wolverine.Http, EF Core SQLite, and Nuxt UI.
 
 ## Optional

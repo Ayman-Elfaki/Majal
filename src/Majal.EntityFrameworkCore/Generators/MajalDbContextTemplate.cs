@@ -94,7 +94,12 @@ public class MajalDbContextTemplate : BaseTemplate
         WriteLine("public static class MajalEfCoreExtensions");
         WriteLine("{");
         PushIndent();
-        WriteLine("/// <summary>Adds <see cref=\"MajalSaveChangesInterceptor\"/> to the EF Core options.</summary>");
+        WriteLine("/// <summary>");
+        WriteLine("/// Adds Majal's interceptors to the EF Core options, in order: <see cref=\"MajalDomainEventInterceptor\"/> (domain");
+        WriteLine("/// event reactions), <see cref=\"MajalSaveChangesInterceptor\"/> (soft deletes, audit times, versions) and");
+        WriteLine("/// <see cref=\"MajalCacheInvalidationInterceptor\"/> (cache tags after commit). Reactions and the cache invalidator");
+        WriteLine("/// are resolved from the context's application service provider.");
+        WriteLine("/// </summary>");
         WriteLine("/// <param name=\"optionsBuilder\">The options builder to configure.</param>");
         WriteLine("/// <param name=\"timeProvider\">The clock for audit and deletion times; the system clock when <see langword=\"null\"/>.</param>");
         WriteLine("/// <returns>The same options builder instance.</returns>");
@@ -104,7 +109,10 @@ public class MajalDbContextTemplate : BaseTemplate
         WriteLine("if (optionsBuilder is null)");
         WriteLine("    throw new System.ArgumentNullException(nameof(optionsBuilder));");
         WriteLine("");
-        WriteLine("optionsBuilder.AddInterceptors(new MajalSaveChangesInterceptor(timeProvider));");
+        WriteLine("optionsBuilder.AddInterceptors(");
+        WriteLine("    new MajalDomainEventInterceptor(),");
+        WriteLine("    new MajalSaveChangesInterceptor(timeProvider),");
+        WriteLine("    new MajalCacheInvalidationInterceptor());");
         WriteLine("return optionsBuilder;");
         PopIndent();
         WriteLine("}");

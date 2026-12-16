@@ -1,6 +1,8 @@
 using System.Text;
 using Majal.Generators;
 using Majal.Generators.SoftDeletables;
+using Majal.Generators.Caching;
+using Majal.Generators.Events;
 using Majal.Generators.Persistence;
 using Majal.Generators.Queries;
 using Majal.Generators.Scopes;
@@ -37,6 +39,12 @@ public sealed class StaticArtifactsGenerator : IIncrementalGenerator
                 SourceText.From(new ScopeFilterConventionTemplate().TransformText(), Encoding.UTF8));
             ctx.AddSource("MajalQueryableExtensions.g.cs",
                 SourceText.From(new QueryableExtensionsTemplate().TransformText(), Encoding.UTF8));
+            ctx.AddSource("MajalKeysetPagination.g.cs",
+                SourceText.From(new KeysetPaginationTemplate().TransformText(), Encoding.UTF8));
+            ctx.AddSource("MajalDomainEventInterceptor.g.cs",
+                SourceText.From(new DomainEventReactionInterceptorTemplate().TransformText(), Encoding.UTF8));
+            ctx.AddSource("MajalCacheInvalidationInterceptor.g.cs",
+                SourceText.From(new CacheInvalidationInterceptorTemplate().TransformText(), Encoding.UTF8));
             ctx.AddSource("MajalModelConvention.g.cs",
                 SourceText.From(new ModelConventionTemplate().TransformText(), Encoding.UTF8));
             ctx.AddSource("MajalSaveChangesInterceptor.g.cs",

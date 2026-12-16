@@ -24,7 +24,8 @@ public class EntityFunctionalTests
 
         Assert.NotEqual(Guid.Empty, first.Id);
         Assert.Equal(7, first.Id.Version);
-        Assert.True(first.Id.CompareTo(second.Id) < 0);
+        // UUID v7 ids are ordered by their millisecond timestamp; ids from the same millisecond have no set order.
+        Assert.True(first.Id.ToString("N")[..12].CompareTo(second.Id.ToString("N")[..12]) <= 0);
         Assert.NotEqual(first, second);
     }
 

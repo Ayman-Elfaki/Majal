@@ -76,6 +76,34 @@ public class EShopE2ETests : IClassFixture<EShopApplicationFactory>
     }
 
     [Fact]
+    public async Task Categories_Browse_WalksEveryCategoryOnce()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        foreach (var name in new[] { "Zz Garden", "Zz Audio", "Zz Toys" })
+        {
+            var created = await _client.PostAsJsonAsync("/categories", new { Name = name, Translations = new[] { new { Description = name, Locale = "en-US" } } }, ct);
+            Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        }
+
+        var names = new List<string>();
+        string? after = null;
+        while (true)
+        {
+            var url = "/categories/browse?size=2" + (after is null ? "" : $"&after={after}");
+            var page = JsonNode.Parse(await _client.GetStringAsync(url, ct))!;
+            var items = page["items"]!.AsArray();
+            names.AddRange(items.Select(i => i!["name"]!.GetValue<string>()));
+            if (!page["hasNext"]!.GetValue<bool>()) break;
+            after = items[^1]!["id"]!.GetValue<Guid>().ToString();
+        }
+
+        var all = JsonNode.Parse(await _client.GetStringAsync("/categories", ct))!.AsArray();
+        Assert.Equal(all.Count, names.Count);
+        Assert.Equal(names.Distinct(), names);
+        Assert.Equal(["Zz Audio", "Zz Garden", "Zz Toys"], names.Where(n => n.StartsWith("Zz ")).Order());
+    }
+
+    [Fact]
     public async Task Products_CreateAndGet_UsesFromPolymorphicMapping()
     {
         var ct = TestContext.Current.CancellationToken;

@@ -124,7 +124,7 @@ public class TranslatableGeneratorUnitTest
     }
 
     [Fact]
-    public void GeneratesLocalizedText_WithAPropertyPerLocale_AndCompiles()
+    public void GeneratesLocalizedTypes_WithAPropertyPerLocale_AndCompiles()
     {
         const string source =
             $$"""
@@ -134,8 +134,8 @@ public class TranslatableGeneratorUnitTest
 
              public static class Usage
              {
-                 public static string Read(LocalizedText text, OptionalLocalizedText optional) =>
-                     text.En + text.PtBr + text.Ar + text.In("pt") + optional.In("ar");
+                 public static string Read(LocalizedText text, OptionalLocalizedText optional, Localized<int?> logo) =>
+                     text.En + text.PtBr + text.Ar + text.In("pt") + optional.In("ar") + logo.PtBr + logo.In("ar");
              }
              """;
 
