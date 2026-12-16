@@ -39,14 +39,14 @@ public class KeysetPaginationTemplate : BaseTemplate
         {
             internal global::System.Collections.Generic.List<KeysetKey<TEntity>> Keys { get; } = [];
 
-            /// <summary>Orders by <paramref name="key"/>, smallest first. The key must not be null.</summary>
+            /// <summary>Orders by <paramref name="key"/>, smallest first. The key must not be null; it may be a Majal value object.</summary>
             public KeysetOrder<TEntity> Ascending<TKey>(global::System.Linq.Expressions.Expression<global::System.Func<TEntity, TKey>> key)
             {
                 Keys.Add(KeysetKey<TEntity>.For(key, descending: false));
                 return this;
             }
 
-            /// <summary>Orders by <paramref name="key"/>, largest first. The key must not be null.</summary>
+            /// <summary>Orders by <paramref name="key"/>, largest first. The key must not be null; it may be a Majal value object.</summary>
             public KeysetOrder<TEntity> Descending<TKey>(global::System.Linq.Expressions.Expression<global::System.Func<TEntity, TKey>> key)
             {
                 Keys.Add(KeysetKey<TEntity>.For(key, descending: true));
@@ -224,9 +224,19 @@ public class KeysetPaginationTemplate : BaseTemplate
                         : global::System.Linq.Expressions.Expression.LessThan(compare, zero);
                 }
 
-                return greater
-                    ? global::System.Linq.Expressions.Expression.GreaterThan(left, right)
-                    : global::System.Linq.Expressions.Expression.LessThan(left, right);
+                try
+                {
+                    // Majal value objects define < and >, which EF Core translates on the converted column.
+                    return greater
+                        ? global::System.Linq.Expressions.Expression.GreaterThan(left, right)
+                        : global::System.Linq.Expressions.Expression.LessThan(left, right);
+                }
+                catch (global::System.InvalidOperationException exception)
+                {
+                    throw new global::System.InvalidOperationException(
+                        $"A keyset key of type {left.Type.Name} needs the < and > operators. Order by a scalar column or a Majal value object instead.",
+                        exception);
+                }
             }
 
             private sealed class ParameterSwap(

@@ -76,7 +76,7 @@ public class EShopE2ETests : IClassFixture<EShopApplicationFactory>
     }
 
     [Fact]
-    public async Task Categories_Browse_WalksEveryCategoryOnce()
+    public async Task Categories_Browse_PagesByNameWithKeysets()
     {
         var ct = TestContext.Current.CancellationToken;
         foreach (var name in new[] { "Zz Garden", "Zz Audio", "Zz Toys" })
@@ -100,7 +100,8 @@ public class EShopE2ETests : IClassFixture<EShopApplicationFactory>
         var all = JsonNode.Parse(await _client.GetStringAsync("/categories", ct))!.AsArray();
         Assert.Equal(all.Count, names.Count);
         Assert.Equal(names.Distinct(), names);
-        Assert.Equal(["Zz Audio", "Zz Garden", "Zz Toys"], names.Where(n => n.StartsWith("Zz ")).Order());
+        Assert.Equal(names.Order(StringComparer.Ordinal), names);
+        Assert.Equal(["Zz Audio", "Zz Garden", "Zz Toys"], names.Where(n => n.StartsWith("Zz ")));
     }
 
     [Fact]

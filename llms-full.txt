@@ -1612,8 +1612,9 @@ page.Items; page.HasPrevious; page.HasNext;
 ```
 
 - The reference row is looked up in the same query, so a stale or foreign id is a `NotFoundException`.
-- Keys must be non-null scalar columns (numbers, strings, `Guid`, dates, enums). A value object stored through a value
-  converter can be ordered by but not compared, so use another key for it.
+- Keys must be non-null columns: numbers, strings, `Guid`, dates, enums, or Majal value objects such as a
+  `CategoryName`. A value object's generated `<` and `>` operators let EF Core compare the converted column in SQL, so
+  rows are ordered and compared by the stored value. (SQLite cannot compare `DateTimeOffset`; other providers can.)
 - Add an index that matches the order, ending with the id.
 
 ## Multi-language Support (Translatables)

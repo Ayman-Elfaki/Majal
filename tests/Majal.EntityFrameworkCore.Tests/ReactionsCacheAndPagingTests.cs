@@ -22,13 +22,22 @@ public sealed partial class Order
     }
 }
 
+[ValueObject<string>]
+public readonly partial struct Sku;
+
+[ValueObject<int>]
+public readonly partial struct Shelf;
+
 [Entity, Aggregate, Cached("catalog")]
 public sealed partial class StockItem
 {
     public string Product { get; private set; } = string.Empty;
     public int Quantity { get; private set; }
+    public Sku Sku { get; private set; }
+    public Shelf Shelf { get; private set; }
 
-    public static StockItem Of(string product, int quantity) => new() { Product = product, Quantity = quantity };
+    public static StockItem Of(string product, int quantity, int shelf = 1) =>
+        new() { Product = product, Quantity = quantity, Sku = Sku.Create(product.ToUpperInvariant()), Shelf = Shelf.Create(shelf) };
 
     public void Take(int quantity)
     {
@@ -285,5 +294,45 @@ public sealed class ReactionsCacheAndPagingTests : IDisposable
     {
         await Assert.ThrowsAsync<NotFoundException>(() => InScopeAsync(db => db.Stock.ToKeysetPageAsync(
             new KeysetRequest<Guid>(After: Guid.CreateVersion7()), cancellationToken: TestContext.Current.CancellationToken)));
+    }
+
+    [Fact]
+    public async Task KeysetPages_CanOrderByValueObjects()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await InScopeAsync(async db =>
+        {
+            db.Stock.AddRange(StockItem.Of("Apple", 1, shelf: 2), StockItem.Of("Banana", 1, shelf: 1), StockItem.Of("Cherry", 1, shelf: 2));
+            return await db.SaveChangesAsync(ct);
+        });
+
+        async Task<List<string>> Walk(Action<KeysetOrder<StockItem>> order)
+        {
+            var products = new List<string>();
+            var request = KeysetRequest<Guid>.First(2);
+            while (true)
+            {
+                var page = await InScopeAsync(db => db.Stock.ToKeysetPageAsync(request, order, ct));
+                products.AddRange(page.Items.Select(s => s.Product));
+                if (!page.HasNext) return products;
+                request = new KeysetRequest<Guid>(After: page.Items[^1].Id, Size: 2);
+            }
+        }
+
+        Assert.Equal(["Tea", "Coffee", "Cherry", "Banana", "Apple"], await Walk(o => o.Descending(s => s.Sku)));
+        Assert.Equal(["Banana", "Coffee", "Tea", "Apple", "Cherry"],
+            await Walk(o => o.Ascending(s => s.Shelf).Ascending(s => s.Sku)));
+    }
+
+    [Fact]
+    public async Task KeysetPages_ExplainAKeyThatCannotBeCompared()
+    {
+        var first = await InScopeAsync(db => db.Stock.ToKeysetPageAsync(KeysetRequest<Guid>.First(1),
+            o => o.Ascending(s => s.Quantity > 2), TestContext.Current.CancellationToken));
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => InScopeAsync(db => db.Stock.ToKeysetPageAsync(
+            new KeysetRequest<Guid>(After: first.Items[0].Id), o => o.Ascending(s => s.Quantity > 2),
+            TestContext.Current.CancellationToken)));
+        Assert.Contains("needs the < and > operators", error.Message);
     }
 }

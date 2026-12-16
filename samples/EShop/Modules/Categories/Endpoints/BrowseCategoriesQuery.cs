@@ -5,9 +5,9 @@ using Wolverine.Http;
 namespace EShop.Modules.Categories.Endpoints;
 
 /// <summary>
-/// Browses categories a page at a time, newest first, with Majal's keyset pagination: the client passes the id of the
-/// last row it has as <c>after</c> (or of the first as <c>before</c>), so deep pages cost the same as the first. With
-/// no order given, rows are ordered by their UUID v7 id, which follows creation time.
+/// Browses categories by name a page at a time with Majal's keyset pagination: the client passes the id of the last
+/// row it has as <c>after</c> (or of the first as <c>before</c>), so deep pages cost the same as the first. The name
+/// is a <c>CategoryName</c> value object; its generated comparison operators let EF Core compare the column.
 /// </summary>
 public static class BrowseCategoriesQuery
 {
@@ -24,7 +24,7 @@ public static class BrowseCategoriesQuery
     {
         var page = await db.Categories.ToKeysetPageAsync(
             new KeysetRequest<Guid>(after, before, Math.Clamp(size, 1, 100)),
-            order: null,
+            order => order.Ascending(c => c.Name),
             query => query.Select(c => new CategoryRow(c.Id, c.Name.Value)),
             ct);
 
