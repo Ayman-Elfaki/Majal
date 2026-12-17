@@ -108,7 +108,9 @@ Use `[Translatable<TLocale>]` (usually `TLocale` is `CultureInfo` or `string`) f
     - Mark a partial class/record with `[DtoFor<TSource>]`, where `TSource` has a static `Create` factory method.
     - Generates forward mapping (`FromEntity`, `FromEntityOrDefault`), queryable expressions (`Projection`), and reverse mapping (`ToEntity`).
     - Customize mappings with `[DtoMember("...", MapFrom = "...", Nullable = true, Using = typeof(...))]`, `[DtoIgnore]`, `[DtoIgnoreType<T>]`, and `[DtoFlatten<TValueObject>]`.
-    - Configure defaults with `[assembly: DtoConfig]`. Refer to `docs/dtos.md` for full details.
+    - Nested entities and composite value objects map to shared nested DTOs generated beside the root (`OrderLineDto`), or to a `[DtoFor]` DTO you declare for that type; pick one with `[DtoMember("Lines", Dto = typeof(LineDto))]`. Aggregates map to their id.
+    - Factory arguments the DTO can't supply (aggregates, ignored members) become `ToEntity(...)` parameters. Break a cycle with `[DtoMember("Parent", AsId = true)]` or `[DtoIgnore("Parent")]`.
+    - Configure defaults with `[assembly: DtoConfig]` (including `NestedDtos = NestedDtoMode.PerRoot`). Refer to `docs/dtos.md` for full details.
 
 ## Common Patterns
 
