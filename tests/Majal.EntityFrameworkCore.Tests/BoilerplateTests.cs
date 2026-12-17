@@ -121,7 +121,7 @@ public sealed class NamingContext(DbContextOptions<NamingContext> options) : Maj
 
 public sealed record EditTariff(uint? ExpectedVersion);
 
-public sealed class RouteContext(DbContextOptions<RouteContext> options, IDataScope<Guid> scope)
+public class RouteContext(DbContextOptions options, IDataScope<Guid> scope)
     : MajalDbContext(options), IScopedDbContext<Guid>
 {
     public DbSet<Route> Routes => Set<Route>();
@@ -144,6 +144,18 @@ public sealed class RouteContext(DbContextOptions<RouteContext> options, IDataSc
             route.Ignore(r => r.Hidden);
         });
     }
+}
+
+public sealed class AppError(string message, string code) : Exception(message)
+{
+    public string Code { get; } = code;
+}
+
+/// <summary>A context that throws the application's own exception for a missing reference.</summary>
+public sealed class AppErrorRouteContext(DbContextOptions options) : RouteContext(options, DataScope<Guid>.Unrestricted), IMissingReferenceErrors
+{
+    public Exception MissingReference(MissingReference missing) =>
+        new AppError($"No such {missing.Reference.EntityType.Name}.", missing.Reference.EntityType.Name.ToLowerInvariant() + "_not_found");
 }
 
 public sealed class BoilerplateTests : IDisposable
@@ -278,6 +290,26 @@ public sealed class BoilerplateTests : IDisposable
         var stop = await Assert.ThrowsAsync<DomainException>(() =>
             db.EnsureReferencesExistAsync(Route.Plan(North, live.Id, new LocalizedText("a", "b"), stops: [dock.Id, Guid.CreateVersion7()]), ct));
         Assert.Equal("unknown_dock", stop.Code);
+    }
+
+    [Fact]
+    public async Task EnsureReferencesExist_ThrowsTheExceptionTheCallerOrContextChooses()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var route = Route.Plan(North, Guid.CreateVersion7(), new LocalizedText("a", "b"));
+
+        using (var db = Routes())
+        {
+            var thrown = await Assert.ThrowsAsync<AppError>(() => db.EnsureReferencesExistAsync(
+                route, missing => new AppError(missing.Message, missing.Code + "_custom"), ct));
+            Assert.Equal("unknown_hub_custom", thrown.Code);
+            Assert.Equal("The chosen hub does not exist.", thrown.Message);
+        }
+
+        using var app = new AppErrorRouteContext(new DbContextOptionsBuilder<AppErrorRouteContext>().UseSqlite(_connection).Options);
+        var fromContext = await Assert.ThrowsAsync<AppError>(() => app.EnsureReferencesExistAsync(route, ct));
+        Assert.Equal("hub_not_found", fromContext.Code);
+        Assert.Equal("No such Hub.", fromContext.Message);
     }
 
     // LookupAsync
