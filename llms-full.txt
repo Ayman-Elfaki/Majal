@@ -306,7 +306,8 @@ public readonly partial struct Money
 Use `[Translatable<TLocale>]` (usually `TLocale` is `CultureInfo` or `string`) for translation rows.
 - **Generation**: Adds a `Locale` property of type `TLocale`.
 - With `[assembly: TranslatableOptions("en", "ar")]`, Majal also generates `LocalizedText` / `OptionalLocalizedText`
-  records (`En`, `Ar`, `In(locale)`) for text stored inline on the entity.
+  records (`En`, `Ar`, `In(locale)`) for text stored inline on the entity. EF Core stores them as JSON columns with no
+  configuration.
 
 ### 5. Sorting
 - `[Sortable]`: Adds `int SortOrder` and `MoveTo(int)`. `ReorderAsync(idsInOrder)` saves a new order in one statement.
@@ -329,7 +330,14 @@ Use `[Translatable<TLocale>]` (usually `TLocale` is `CultureInfo` or `string`) f
   the saving context; its changes commit with the command and a throw aborts it. Prefer it to `IDomainEventReaction<TEvent>`
   (no context parameter) whenever the reaction changes data. Register them all with the generated `services.Add<Assembly>DomainEventReactions()`.
   Publish events after the commit for anything else, with `db.AfterCommit(ct => ...)`.
-- An edit that sends back the `Version` it read calls `db.AssertVersion(aggregate, version)` before changing it.
+- An edit that sends back the `Version` it read calls `db.AssertVersion(aggregate, version)` before changing it. A
+  `[DtoFor<T>(ExpectedVersion = true)]` DTO carries it as `ExpectedVersion`: `db.AssertVersion(aggregate, dto)`.
+- Collections an entity owns: `[Encapsulated] public partial IReadOnlyList<T> Items { get; }`, changed through the
+  generated `_items` list; EF Core maps it with no configuration.
+- Ids of other aggregates: `[References<Branch>] public Guid BranchId`; indexed, checked with
+  `db.EnsureReferencesExistAsync(entity, ct)`, and shown with `db.Branches.LookupAsync(ids, b => b.Name)`.
+- Table names: `[assembly: TableNaming]` (snake_case plural) and `[assembly: DatabaseSchema("billing", Namespace = "App.Billing")]`
+  instead of `ToTable(...)`. Scope keys, references and `(SortOrder, Id)` are indexed by convention.
 - Store a list or object as one JSON column with `.HasJsonConversion()`.
 - `[Cached("tag")]` on an entity plus one `ICacheInvalidator` service invalidates those tags after the commit.
 - `ToKeysetPageAsync(new KeysetRequest(after, before, size), order => order.Descending(...), e => new Row(...), ct)`
@@ -481,6 +489,48 @@ dotnet_diagnostic.MJ018.severity = warning
 For each navigation to another entity, Majal adds the foreign key property (`Customer` → `CustomerId`) with the
 target's id type, unless you declare it. Turn this off with `[Entity(GenerateForeignKeys = false)]` or
 `[assembly: EntityOptions(GenerateForeignKeys = false)]`.
+
+## Collections (`[Encapsulated]`)
+
+A collection only its entity may change needs a private list and a read-only view of it. Declare the view as a partial,
+get-only property and Majal writes the rest:
+
+```csharp
+[Entity, Aggregate]
+public sealed partial class Pricing
+{
+    [Encapsulated] public partial IReadOnlyList<PricingTier> Tiers { get; }
+    [Encapsulated] public partial IReadOnlyList<Guid> RoomIds { get; }
+
+    public void AddTier(PricingTier tier) => _tiers.Add(tier);   // the generated backing list
+}
+
+// Generated:
+// private global::System.Collections.Generic.List<PricingTier> _tiers = new();
+// public partial global::System.Collections.Generic.IReadOnlyList<PricingTier> Tiers => _tiers;
+```
+
+`IReadOnlyList<T>`, `IReadOnlyCollection<T>` and `IEnumerable<T>` are backed by a `List<T>`, `IReadOnlySet<T>` by a
+`HashSet<T>`; the field is the property's name in `_camelCase`. The property must be an instance `partial` property
+with only `get;` (C# 13 or later); anything else is reported as MJ020. With EF Core the collection is mapped through
+the field with no configuration (see [EF Core](ef-core.md#collections-encapsulated)).
+
+## References to other aggregates
+
+Aggregates point at each other by id, without navigations. Mark such an id (or a list of ids) with `[References<T>]`:
+
+```csharp
+[Entity, Aggregate]
+public sealed partial class Pricing
+{
+    [References<Branch>] public Guid? BranchId { get; private set; }
+    [References<Room>, Encapsulated] public partial IReadOnlyList<Guid> RoomIds { get; }
+}
+```
+
+With EF Core, a single id is indexed (`Indexed = false` turns that off) without a foreign key constraint, so the target
+can live in another module or schema, and `db.EnsureReferencesExistAsync(pricing, ct)` checks every marked id in one
+call (see [EF Core](ef-core.md#references-to-other-aggregates)). `[References(typeof(Branch))]` is the non-generic form.
 
 ## With EF Core
 
@@ -974,8 +1024,9 @@ name.In("ar-SA");   // "جناح الحديقة"; matched on the language, unkno
   `OptionalLocalizedText.Empty` has none.
 - Locale codes become property names: `en` → `En`, `pt-BR` → `PtBr`.
 
-Both are records (value equality). Map them as a JSON or complex column, for example
-`builder.ComplexProperty(r => r.Name, b => b.ToJson())`. Set `GenerateLocalizedText = false` on
+Both are records (value equality). With Majal's EF Core integration they are stored as a JSON column named after the
+property without any configuration (see [EF Core](ef-core.md#localized-values-are-json-columns)); configure
+`builder.ComplexProperty(r => r.Name)` yourself to keep one column per locale instead. Set `GenerateLocalizedText = false` on
 `TranslatableOptions` if your project already has types with these names.
 
 ### Other values per locale (`Localized<T>`)
@@ -1737,6 +1788,38 @@ public partial class Branch
 With EF Core, `DeclaredMaxLengthConvention` maps the same constant to the column length (see
 [EF Core](ef-core.md#declared-string-lengths)), so one constant drives all three.
 
+## Expected Version
+
+An edit form reads an aggregate and sends it back later; by then someone else may have saved it. Set
+`ExpectedVersion = true` and the DTO of an aggregate carries the version it was read at:
+
+```csharp
+[DtoFor<Pricing>(ExpectedVersion = true)]
+public partial record PricingForm;
+
+// Generated: partial record PricingForm : global::Majal.IExpectedVersion
+//   public uint? ExpectedVersion { get; init; }           // FromEntity/Projection: ExpectedVersion = source.Version
+
+var pricing = await db.Pricings.GetAsync(id, ct);
+db.AssertVersion(pricing, form);   // DbUpdateConcurrencyException (409) when it moved on; null skips the check
+```
+
+`ToEntity` ignores it. Set it for every DTO with `[assembly: DtoConfig(ExpectedVersion = true)]`; DTOs of types that
+are not aggregates never get it. Your own request types can implement `IExpectedVersion` too.
+
+## Required Strings
+
+With `RequiredStrings = true` (on `[DtoFor]`, or for every DTO on `[DtoConfig]`), each non-nullable `string` member
+gets `[Required]`, so model validation rejects a blank value before it reaches the domain and the OpenAPI schema marks
+the member required. It applies to the DTO and the nested DTOs generated under it. It is off by default because a
+factory may accept an empty string.
+
+```csharp
+[assembly: DtoConfig(RequiredStrings = true)]
+
+// CustomerDto.Name: [Required] [StringLength(80)] public required string Name { get; init; }
+```
+
 ## Excluding Properties & Types
 
 ### Ignoring Individual Properties (`[DtoIgnore]`)
@@ -2072,6 +2155,53 @@ migrationBuilder.Sql("""
 On SQLite the update can run before or after the table rebuild. On other databases, change the type first, then
 update, or mark the enum `[StoredAsNumber]` to keep the numbers.
 
+### Localized values are JSON columns
+
+`LocalizedValueConvention` maps every `LocalizedText`, `OptionalLocalizedText` and `Localized<T>` property (they
+implement `ILocalizedValue`) as a complex property stored in one JSON column named after the property, so you no longer
+write `builder.ComplexProperty(x => x.Name, c => c.ToJson())`. Configuring it yourself wins:
+`ComplexProperty(x => x.Name)` without `ToJson()` keeps one column per locale, and `Ignore(x => x.Name)` leaves it
+unmapped.
+
+### Collections (`[Encapsulated]`)
+
+`EncapsulatedCollectionConvention` maps the generated backing field of an [`[Encapsulated]`](entities.md#collections-encapsulated)
+collection: a collection of entities stays a navigation and a list of primitives (ids, strings, numbers, enums, dates)
+a primitive collection, as EF Core would map them; any other element (a record, a value object), and a set of
+primitives, is stored as one JSON column named after the property, with a comparer that sees items added or removed in
+place. Configuring the property yourself wins.
+
+### Inferred indexes
+
+`InferredIndexConvention` indexes the columns Majal knows queries filter or order on, unless an index or key already
+starts with the column:
+
+- a `[ScopeKey]` property, which the scope filter compares on every query;
+- a single id marked [`[References<T>]`](entities.md#references-to-other-aggregates) (not a list of ids, and not with
+  `Indexed = false`);
+- `(SortOrder, Id)` on an `ISortable` entity, the order its lists are read in.
+
+Declare your own index that starts with the column (a composite or unique one) to replace the inferred one.
+
+### Table and schema names
+
+Opt in with assembly attributes in the project that declares the entities, and `ToTable(...)` calls go away:
+
+```csharp
+[assembly: TableNaming]                                               // PricingChange -> pricing_changes
+[assembly: DatabaseSchema("schedules", Namespace = "Hotel.Schedules")] // one schema per module
+[assembly: DatabaseSchema("billing", Namespace = "Hotel.Billing")]
+
+[Entity, DatabaseSchema("audit")]                                     // or per entity
+public sealed partial class LoginAttempt;
+```
+
+`TableNamingConvention` names each root entity's table snake_case and plural (English rules: `category` to
+`categories`, `box` to `boxes`); set `SnakeCase = false` or `Plural = false` to change that. A schema comes from the
+entity's own `[DatabaseSchema]`, otherwise from the longest matching namespace. Explicit configuration (`ToTable`,
+`[Table]`) wins, derived types in a hierarchy keep their root's table, and views, SQL queries, functions, owned and
+shared-type entities are left alone. Irregular plurals (`person`) need `ToTable`.
+
 ## Saving: `MajalSaveChangesInterceptor`
 
 One pass over the change tracker on every save, with the time read once from the context's `TimeProvider`:
@@ -2300,7 +2430,8 @@ var matches = db.Products.Where(p => EF.Functions.Like(p.Name, LikePattern.Conta
 ```
 
 `AssertVersion(aggregate, expectedVersion)` checks the version a caller read earlier (see
-[Aggregates](aggregates.md#with-ef-core)), and `VisibleOrGlobal(scope)` reads a scope's rows together with the global
+[Aggregates](aggregates.md#with-ef-core)); `AssertVersion(aggregate, request)` reads it from a request that implements
+`IExpectedVersion`, such as a [DTO declared with `ExpectedVersion = true`](dtos.md#expected-version). And `VisibleOrGlobal(scope)` reads a scope's rows together with the global
 ones (see [Scopes](scopes.md#global-rows)).
 
 `EnsureUniqueAsync` ignores the query filters by default, so a soft-deleted row or another branch's row clashes, as it
@@ -2308,6 +2439,26 @@ does in a plain unique index. If the index is filtered the same way, pass `ignor
 for a unique index of a soft-deletable entity, which `SoftDeleteUniqueIndexConvention` filters (see
 [below](#unique-indexes-of-soft-deletable-entities)) unless it is marked `IncludeDeleted()`. Keep the unique index either way, because two concurrent requests can both pass the
 check.
+
+### References to other aggregates
+
+For id properties marked [`[References<T>]`](entities.md#references-to-other-aggregates), one call checks that every
+id the entity holds still names a row the context can see (soft-deleted rows and rows outside the scope count as
+missing). It replaces one `Guard.Against(!await db.X.AnyAsync(...))` per reference:
+
+```csharp
+var pricing = Pricing.Create(command.Name, command.BranchId, command.RoomIds);
+await db.EnsureReferencesExistAsync(pricing, ct);   // DomainException "unknown_branch" or "unknown_room"
+```
+
+Empty ids (`null`, `Guid.Empty`, an empty list) are skipped. To show the names behind ids, `LookupAsync` runs one query
+for the distinct ids and returns a dictionary. It includes soft-deleted rows by default, so a record that points at a
+deleted branch still shows its name:
+
+```csharp
+var branchNames = await db.Branches.LookupAsync(list.Select(p => p.BranchId), b => b.Name, cancellationToken: ct);
+var visibleOnly = await db.Rooms.LookupAsync(roomIds, r => r.Name, includeDeleted: false, cancellationToken: ct);
+```
 
 ### Search
 
@@ -2396,6 +2547,8 @@ For inline `LocalizedText` and `Localized<T>` values, see the [Translatables Gui
 
 | Unique indexes of soft-deletable entities cover deleted rows | They leave deleted rows out; `IncludeDeleted()` keeps them |
 | Enum columns stored as numbers | Stored as member names; add a migration that converts the numbers to names (see "Enums are stored as names"), or mark the enum or property `[StoredAsNumber]` to keep numbers |
+| `[ScopeKey]` and `ISortable` columns unindexed unless configured | Indexed by `InferredIndexConvention`; add a migration (it only creates indexes) |
+| `ComplexProperty(x => x.Name, c => c.ToJson())` for `LocalizedText` | Mapped that way by convention; the call can go and the model doesn't change |
 
 Columns change name and type (`ArchivedOn` → `DeletedAt`, `Ordinal` → `SortOrder`, `CreatedOn` → `CreatedAt`, plus
 `Version` on aggregates), so add a migration. Keep `[assembly: EntityOptions(DefaultIdType = typeof(int))]` if your

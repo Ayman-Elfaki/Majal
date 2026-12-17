@@ -260,6 +260,38 @@ public partial class Branch
 With EF Core, `DeclaredMaxLengthConvention` maps the same constant to the column length (see
 [EF Core](ef-core.md#declared-string-lengths)), so one constant drives all three.
 
+## Expected Version
+
+An edit form reads an aggregate and sends it back later; by then someone else may have saved it. Set
+`ExpectedVersion = true` and the DTO of an aggregate carries the version it was read at:
+
+```csharp
+[DtoFor<Pricing>(ExpectedVersion = true)]
+public partial record PricingForm;
+
+// Generated: partial record PricingForm : global::Majal.IExpectedVersion
+//   public uint? ExpectedVersion { get; init; }           // FromEntity/Projection: ExpectedVersion = source.Version
+
+var pricing = await db.Pricings.GetAsync(id, ct);
+db.AssertVersion(pricing, form);   // DbUpdateConcurrencyException (409) when it moved on; null skips the check
+```
+
+`ToEntity` ignores it. Set it for every DTO with `[assembly: DtoConfig(ExpectedVersion = true)]`; DTOs of types that
+are not aggregates never get it. Your own request types can implement `IExpectedVersion` too.
+
+## Required Strings
+
+With `RequiredStrings = true` (on `[DtoFor]`, or for every DTO on `[DtoConfig]`), each non-nullable `string` member
+gets `[Required]`, so model validation rejects a blank value before it reaches the domain and the OpenAPI schema marks
+the member required. It applies to the DTO and the nested DTOs generated under it. It is off by default because a
+factory may accept an empty string.
+
+```csharp
+[assembly: DtoConfig(RequiredStrings = true)]
+
+// CustomerDto.Name: [Required] [StringLength(80)] public required string Name { get; init; }
+```
+
 ## Excluding Properties & Types
 
 ### Ignoring Individual Properties (`[DtoIgnore]`)

@@ -116,6 +116,53 @@ migrationBuilder.Sql("""
 On SQLite the update can run before or after the table rebuild. On other databases, change the type first, then
 update, or mark the enum `[StoredAsNumber]` to keep the numbers.
 
+### Localized values are JSON columns
+
+`LocalizedValueConvention` maps every `LocalizedText`, `OptionalLocalizedText` and `Localized<T>` property (they
+implement `ILocalizedValue`) as a complex property stored in one JSON column named after the property, so you no longer
+write `builder.ComplexProperty(x => x.Name, c => c.ToJson())`. Configuring it yourself wins:
+`ComplexProperty(x => x.Name)` without `ToJson()` keeps one column per locale, and `Ignore(x => x.Name)` leaves it
+unmapped.
+
+### Collections (`[Encapsulated]`)
+
+`EncapsulatedCollectionConvention` maps the generated backing field of an [`[Encapsulated]`](entities.md#collections-encapsulated)
+collection: a collection of entities stays a navigation and a list of primitives (ids, strings, numbers, enums, dates)
+a primitive collection, as EF Core would map them; any other element (a record, a value object), and a set of
+primitives, is stored as one JSON column named after the property, with a comparer that sees items added or removed in
+place. Configuring the property yourself wins.
+
+### Inferred indexes
+
+`InferredIndexConvention` indexes the columns Majal knows queries filter or order on, unless an index or key already
+starts with the column:
+
+- a `[ScopeKey]` property, which the scope filter compares on every query;
+- a single id marked [`[References<T>]`](entities.md#references-to-other-aggregates) (not a list of ids, and not with
+  `Indexed = false`);
+- `(SortOrder, Id)` on an `ISortable` entity, the order its lists are read in.
+
+Declare your own index that starts with the column (a composite or unique one) to replace the inferred one.
+
+### Table and schema names
+
+Opt in with assembly attributes in the project that declares the entities, and `ToTable(...)` calls go away:
+
+```csharp
+[assembly: TableNaming]                                               // PricingChange -> pricing_changes
+[assembly: DatabaseSchema("schedules", Namespace = "Hotel.Schedules")] // one schema per module
+[assembly: DatabaseSchema("billing", Namespace = "Hotel.Billing")]
+
+[Entity, DatabaseSchema("audit")]                                     // or per entity
+public sealed partial class LoginAttempt;
+```
+
+`TableNamingConvention` names each root entity's table snake_case and plural (English rules: `category` to
+`categories`, `box` to `boxes`); set `SnakeCase = false` or `Plural = false` to change that. A schema comes from the
+entity's own `[DatabaseSchema]`, otherwise from the longest matching namespace. Explicit configuration (`ToTable`,
+`[Table]`) wins, derived types in a hierarchy keep their root's table, and views, SQL queries, functions, owned and
+shared-type entities are left alone. Irregular plurals (`person`) need `ToTable`.
+
 ## Saving: `MajalSaveChangesInterceptor`
 
 One pass over the change tracker on every save, with the time read once from the context's `TimeProvider`:
@@ -344,7 +391,8 @@ var matches = db.Products.Where(p => EF.Functions.Like(p.Name, LikePattern.Conta
 ```
 
 `AssertVersion(aggregate, expectedVersion)` checks the version a caller read earlier (see
-[Aggregates](aggregates.md#with-ef-core)), and `VisibleOrGlobal(scope)` reads a scope's rows together with the global
+[Aggregates](aggregates.md#with-ef-core)); `AssertVersion(aggregate, request)` reads it from a request that implements
+`IExpectedVersion`, such as a [DTO declared with `ExpectedVersion = true`](dtos.md#expected-version). And `VisibleOrGlobal(scope)` reads a scope's rows together with the global
 ones (see [Scopes](scopes.md#global-rows)).
 
 `EnsureUniqueAsync` ignores the query filters by default, so a soft-deleted row or another branch's row clashes, as it
@@ -352,6 +400,26 @@ does in a plain unique index. If the index is filtered the same way, pass `ignor
 for a unique index of a soft-deletable entity, which `SoftDeleteUniqueIndexConvention` filters (see
 [below](#unique-indexes-of-soft-deletable-entities)) unless it is marked `IncludeDeleted()`. Keep the unique index either way, because two concurrent requests can both pass the
 check.
+
+### References to other aggregates
+
+For id properties marked [`[References<T>]`](entities.md#references-to-other-aggregates), one call checks that every
+id the entity holds still names a row the context can see (soft-deleted rows and rows outside the scope count as
+missing). It replaces one `Guard.Against(!await db.X.AnyAsync(...))` per reference:
+
+```csharp
+var pricing = Pricing.Create(command.Name, command.BranchId, command.RoomIds);
+await db.EnsureReferencesExistAsync(pricing, ct);   // DomainException "unknown_branch" or "unknown_room"
+```
+
+Empty ids (`null`, `Guid.Empty`, an empty list) are skipped. To show the names behind ids, `LookupAsync` runs one query
+for the distinct ids and returns a dictionary. It includes soft-deleted rows by default, so a record that points at a
+deleted branch still shows its name:
+
+```csharp
+var branchNames = await db.Branches.LookupAsync(list.Select(p => p.BranchId), b => b.Name, cancellationToken: ct);
+var visibleOnly = await db.Rooms.LookupAsync(roomIds, r => r.Name, includeDeleted: false, cancellationToken: ct);
+```
 
 ### Search
 
@@ -440,6 +508,8 @@ For inline `LocalizedText` and `Localized<T>` values, see the [Translatables Gui
 
 | Unique indexes of soft-deletable entities cover deleted rows | They leave deleted rows out; `IncludeDeleted()` keeps them |
 | Enum columns stored as numbers | Stored as member names; add a migration that converts the numbers to names (see "Enums are stored as names"), or mark the enum or property `[StoredAsNumber]` to keep numbers |
+| `[ScopeKey]` and `ISortable` columns unindexed unless configured | Indexed by `InferredIndexConvention`; add a migration (it only creates indexes) |
+| `ComplexProperty(x => x.Name, c => c.ToJson())` for `LocalizedText` | Mapped that way by convention; the call can go and the model doesn't change |
 
 Columns change name and type (`ArchivedOn` → `DeletedAt`, `Ordinal` → `SortOrder`, `CreatedOn` → `CreatedAt`, plus
 `Version` on aggregates), so add a migration. Keep `[assembly: EntityOptions(DefaultIdType = typeof(int))]` if your
