@@ -115,6 +115,8 @@ Use `[Translatable<TLocale>]` (usually `TLocale` is `CultureInfo` or `string`) f
     - Enable by adding `<PackageReference Include="Majal.EntityFrameworkCore" />` alongside `Majal` in the `.csproj` (no MSBuild property needed — the package reference itself is the opt-in).
     - Prefer inheriting from `MajalDbContext<TLocale>` so conventions and interceptors are registered automatically via `UseMajal(...)` and `AddMajalInterceptors()`.
     - If you need custom conversions or extra conventions, call `base.ConfigureConventions(builder)` and add your custom configuration afterward.
+    - Turn single conventions off in `ConfigureMajal(MajalConventionOptions options)` (`options.Conventions &= ~MajalConventions.EnumsAsNames`). A plain `DbContext` picks them with `configurationBuilder.UseMajalConventions(majal => ...)`; options set jsonb collections (`majal.Collections`), the app's own indexed interfaces (`majal.Indexes.Index<T>(...)`) and irregular plurals (`majal.Tables.Pluralize`).
+    - A missing reference throws the context's own exception when it implements `IMissingReferenceErrors`.
     - Refer to `docs/ef-core.md` for full details.
 
 ## Common Patterns
