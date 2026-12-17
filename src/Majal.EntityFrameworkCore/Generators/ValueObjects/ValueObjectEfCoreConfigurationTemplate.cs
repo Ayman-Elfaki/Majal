@@ -3,7 +3,7 @@ using static Majal.EntityFrameworkCore.Common.EfCoreConstants;
 
 namespace Majal.Generators.ValueObjects;
 
-public sealed class ValueObjectEfCoreConfigurationTemplate(ValueObjectEfCoreData[] valueObjects, bool hasRegistry = false) : BaseTemplate
+public sealed class ValueObjectEfCoreConfigurationTemplate(ValueObjectEfCoreData[] valueObjects, bool hasRegistry = false, string? shadowSuffix = null) : BaseTemplate
 {
     public override string TransformText()
     {
@@ -15,16 +15,22 @@ public sealed class ValueObjectEfCoreConfigurationTemplate(ValueObjectEfCoreData
             /// <summary>Provides EF Core model-configuration extensions for source-generated value objects.</summary>
             """);
 
-        using (Block("internal static class ValueObjectExtensions"))
+        // A project that can already see another assembly's Majal.ValueObjectExtensions (InternalsVisibleTo) gets its
+        // own uniquely named class whose method is not an extension, so neither the type nor the call is ambiguous;
+        // its value objects still register through the module initializer.
+        var className = shadowSuffix is null ? "ValueObjectExtensions" : $"ValueObjectExtensions_{shadowSuffix}";
+        var thisModifier = shadowSuffix is null ? "this " : "";
+
+        using (Block($"internal static class {className}"))
         {
             if (hasRegistry)
             {
-                WriteLines("""
+                WriteLines($$"""
                     [global::System.Runtime.CompilerServices.ModuleInitializer]
                     internal static void Register()
                     {
                         global::Majal.MajalEfCoreRegistry.RegisterValueObjects(
-                            typeof(ValueObjectExtensions).Assembly.FullName ?? "Majal.ValueObjects",
+                            typeof({{className}}).Assembly.FullName ?? "Majal.ValueObjects",
                             RegisterValueObjectsConventions);
                     }
 
@@ -32,7 +38,7 @@ public sealed class ValueObjectEfCoreConfigurationTemplate(ValueObjectEfCoreData
             }
 
             WriteLine("/// <summary>Registers EF Core scalar-property conventions (conversion and max-length) for all accessible value objects.</summary>");
-            using (Block($"public static void RegisterValueObjectsConventions(this {EfCoreNamespace}.ModelConfigurationBuilder config)"))
+            using (Block($"public static void RegisterValueObjectsConventions({thisModifier}{EfCoreNamespace}.ModelConfigurationBuilder config)"))
             {
                 for (var i = 0; i < valueObjects.Length; i++)
                 {
