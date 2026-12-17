@@ -9,3 +9,5 @@ MJ011   | Usage    | Error    | StateMachineTransitionAnalyzer
 MJ012   | Usage    | Warning  | StateMachineTransitionAnalyzer
 MJ015   | Naming   | Warning  | ErrorCodeAnalyzer
 MJ016   | Design   | Info     | ErrorCodeAnalyzer
+MJ017   | Design   | Info     | EntityEncapsulationAnalyzer
+MJ018   | Design   | Info     | EntityEncapsulationAnalyzer

@@ -65,6 +65,24 @@ partial class Product : IEntity<Guid>, IComparable, IComparable<Product>
 Two entities are equal when they have the same runtime type and the same id. A transient entity (one whose id is
 still the default, such as an `int` id before the first save) is equal only to itself.
 
+## Encapsulation
+
+An entity is in charge of its own state. Two analyzers suggest it (both `Info` by default):
+
+| Rule | Reports | Instead |
+| --- | --- | --- |
+| MJ017 | A public `set` or `init` accessor on an `[Entity]` or `[Aggregate]` (or a type derived from one) | A method that keeps the rules, with a `private set`. The code fix makes the accessor private. |
+| MJ018 | A public constructor (or primary constructor) on a concrete entity | A static factory (`Create`) that validates its input, and a private constructor for EF Core. |
+
+A setter an interface requires, a static property, a `required` member (no code fix) and the constructors of an
+abstract entity are left alone. To enforce the rules, raise them in `.editorconfig`:
+
+```ini
+[*.cs]
+dotnet_diagnostic.MJ017.severity = warning
+dotnet_diagnostic.MJ018.severity = warning
+```
+
 ## Foreign keys
 
 For each navigation to another entity, Majal adds the foreign key property (`Customer` → `CustomerId`) with the
