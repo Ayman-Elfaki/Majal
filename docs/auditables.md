@@ -17,7 +17,7 @@ public sealed partial class Invoice;
 ## Generated Code
 
 ```csharp
-public partial class Invoice : global::Majal.IAuditable
+partial class Invoice : global::Majal.IAuditable
 {
     public DateTimeOffset CreatedAt { get; private set; }
     public DateTimeOffset UpdatedAt { get; private set; }

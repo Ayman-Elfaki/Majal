@@ -373,7 +373,9 @@ Majal's `[Entity]` attribute generates the id and the identity-based equality.
 
 ## Usage
 
-Mark the class with `[Entity]`. The class must be `partial`.
+Mark the class with `[Entity]`. The class must be `partial`, and so must any type it is nested in (MJ008 otherwise).
+The generated part declares no access modifier, so the class is as accessible as you declare it; records aren't
+supported (MJ009), because they already define the equality an entity generates.
 
 ```csharp
 using Majal;
@@ -412,7 +414,7 @@ Declare `Id` yourself and Majal keeps yours.
 ## Generated Code
 
 ```csharp
-public partial class Product : IEntity<Guid>, IComparable, IComparable<Product>
+partial class Product : IEntity<Guid>, IComparable, IComparable<Product>
 {
     private Product() { }   // protected on a class that is not sealed, unless you declare a constructor
 
@@ -504,7 +506,7 @@ project-wide default with `[assembly: AggregateOptions(DefaultDomainEventType = 
 ## Generated Code
 
 ```csharp
-public partial class Cart : global::Majal.IAggregate<global::Majal.IDomainEvent>
+partial class Cart : global::Majal.IAggregate<global::Majal.IDomainEvent>
 {
     public uint Version { get; private set; }
 
@@ -686,7 +688,7 @@ category.Restore();
 ## Generated Code
 
 ```csharp
-public partial class Category : global::Majal.ISoftDeletable
+partial class Category : global::Majal.ISoftDeletable
 {
     public DateTimeOffset? DeletedAt { get; private set; }
     public bool IsDeleted => DeletedAt is not null;   // not mapped
@@ -743,7 +745,7 @@ public sealed partial class Invoice;
 ## Generated Code
 
 ```csharp
-public partial class Invoice : global::Majal.IAuditable
+partial class Invoice : global::Majal.IAuditable
 {
     public DateTimeOffset CreatedAt { get; private set; }
     public DateTimeOffset UpdatedAt { get; private set; }
@@ -819,7 +821,7 @@ The `[Translatable]` generator produces a partial class that:
 ### Example of Generated Code Structure
 
 ```csharp
-public partial class ProductDescription : global::Majal.ITranslatable
+partial class ProductDescription : global::Majal.ITranslatable
 {
     public required global::System.String Locale { get; set; }
 }
@@ -1133,7 +1135,7 @@ var menu = items.OrderBy(i => i.SortOrder);
 ## Generated Code
 
 ```csharp
-public partial class MenuItem : global::Majal.ISortable
+partial class MenuItem : global::Majal.ISortable
 {
     public int SortOrder { get; private set; }
 

@@ -50,13 +50,30 @@ The generated model follows the Hotel project's domain kernel:
 
 ## Conventions
 
-- Generators are `sealed`, incremental (`ForAttributeWithMetadataName`), and keep their pipeline data in equatable
-  records (`EquatableList<T>`). Templates write fully qualified names (`global::System.Guid`) through the constants in
-  `Majal.SourceGeneration.Common/Constants.cs`.
+- Generators are `sealed` and built on the shared core in `Majal.SourceGeneration.Common/Core`:
+  - `FeaturePipeline.Register(Feature<TFacts, TOptions, TModel>)` wires one attribute (generic and non-generic forms) to
+    one file per target: **Extract** (the only step that touches symbols) -> **Resolve** (with the feature's slice of
+    `MajalOptions`) -> **Render** (a pure function of the model). No `Collect()` unless the output really lists every
+    target (e.g. `ValueObjectExtensions`).
+  - `TypeShape` is a target's identity: namespace, containing types, keyword and a unique hint name. Templates open
+    their partial with `OpenPartialType(shape, ...)`, which writes no accessibility modifier, so the user's declaration
+    decides it, and handles nesting.
+  - Type references go through `ToFullyQualifiedName()` (`global::`-qualified, keywords for special types).
+  - `KnownAttributes` and `DomainTraitReader` are the only way to recognise Majal attributes; don't compare names.
+  - Models are equatable records (`EquatableList<T>`) of strings, bools and other models: never `ISymbol`,
+    `Location` or `AttributeData` (`IncrementalityTests` checks). They hold decisions (`EmitId`, `DeclaresCreate`),
+    not member lists for a template to inspect.
+  - When a target can't be generated into, extraction returns a diagnostic from `MajalDiagnostics` (MJ008 not
+    partial, MJ009 record, MJ010 generic single-value value object) instead of emitting code that won't compile.
+- Templates derive from `BaseTemplate`; write fixed code as raw string literals through `WriteLines`, and use
+  `Block(...)` rather than paired `PushIndent`/`PopIndent`.
+- Input-free EF Core code lives as plain C# in `src/Majal.EntityFrameworkCore/Runtime` and is embedded and emitted
+  verbatim; add a file there rather than a template.
 - Generators target Roslyn 4.8 and `netstandard2.0`; tests run on newer Roslyn. Package versions are in
   `Directory.Packages.props`, never in a project file.
-- Every generator change gets a unit test on the generated text (`tests/Majal.Tests`) and a behavior test that
-  compiles and runs it (`tests/Majal.FunctionalTests`, or `tests/Majal.EntityFrameworkCore.Tests` for EF Core).
+- Every generator change gets a unit test on the generated text (`tests/Majal.Tests`, including the committed
+  snapshots in `Snapshots/Verified`; accept an intended change with `MAJAL_UPDATE_SNAPSHOTS=1 dotnet test`), a row in
+  `ShapeMatrixTests` for a new feature, and a behavior test that compiles and runs it (`tests/Majal.FunctionalTests`, or `tests/Majal.EntityFrameworkCore.Tests` for EF Core).
 - A change to a generated member's name or type is a breaking change: update the docs' migration table
   (`docs/ef-core.md`) and the EShop sample, and add a sample migration.
 - Private fields are `_camelCase` (`.editorconfig`).

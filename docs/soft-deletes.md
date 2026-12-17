@@ -23,7 +23,7 @@ category.Restore();
 ## Generated Code
 
 ```csharp
-public partial class Category : global::Majal.ISoftDeletable
+partial class Category : global::Majal.ISoftDeletable
 {
     public DateTimeOffset? DeletedAt { get; private set; }
     public bool IsDeleted => DeletedAt is not null;   // not mapped

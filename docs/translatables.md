@@ -41,7 +41,7 @@ The `[Translatable]` generator produces a partial class that:
 ### Example of Generated Code Structure
 
 ```csharp
-public partial class ProductDescription : global::Majal.ITranslatable
+partial class ProductDescription : global::Majal.ITranslatable
 {
     public required global::System.String Locale { get; set; }
 }

@@ -58,7 +58,7 @@ project-wide default with `[assembly: AggregateOptions(DefaultDomainEventType = 
 ## Generated Code
 
 ```csharp
-public partial class Cart : global::Majal.IAggregate<global::Majal.IDomainEvent>
+partial class Cart : global::Majal.IAggregate<global::Majal.IDomainEvent>
 {
     public uint Version { get; private set; }
 

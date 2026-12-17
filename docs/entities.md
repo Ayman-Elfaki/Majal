@@ -7,7 +7,9 @@ Majal's `[Entity]` attribute generates the id and the identity-based equality.
 
 ## Usage
 
-Mark the class with `[Entity]`. The class must be `partial`.
+Mark the class with `[Entity]`. The class must be `partial`, and so must any type it is nested in (MJ008 otherwise).
+The generated part declares no access modifier, so the class is as accessible as you declare it; records aren't
+supported (MJ009), because they already define the equality an entity generates.
 
 ```csharp
 using Majal;
@@ -46,7 +48,7 @@ Declare `Id` yourself and Majal keeps yours.
 ## Generated Code
 
 ```csharp
-public partial class Product : IEntity<Guid>, IComparable, IComparable<Product>
+partial class Product : IEntity<Guid>, IComparable, IComparable<Product>
 {
     private Product() { }   // protected on a class that is not sealed, unless you declare a constructor
 

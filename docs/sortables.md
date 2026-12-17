@@ -22,7 +22,7 @@ var menu = items.OrderBy(i => i.SortOrder);
 ## Generated Code
 
 ```csharp
-public partial class MenuItem : global::Majal.ISortable
+partial class MenuItem : global::Majal.ISortable
 {
     public int SortOrder { get; private set; }
 
