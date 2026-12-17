@@ -256,7 +256,7 @@ public class TranslatableGeneratorUnitTest
 
         Assert.NotNull(extGenerated);
         Assert.Contains("public static readonly string[] Locales = [\"ar\", \"en\"];", extGenerated);
-        Assert.Contains("public static void ThrowIfMissingTranslations(this IEnumerable<global::Majal.ITranslatable<int>> translations)", extGenerated);
+        Assert.Contains("public static void ThrowIfMissingTranslations(this global::System.Collections.Generic.IEnumerable<global::Majal.ITranslatable<int>> translations)", extGenerated);
     }
 
     [Fact]
@@ -281,8 +281,8 @@ public class TranslatableGeneratorUnitTest
 
         Assert.NotNull(generated);
         Assert.Contains("StringComparer.OrdinalIgnoreCase", generated);
-        Assert.Contains("throw new InvalidOperationException(", generated);
-        Assert.Contains("throw new ArgumentNullException(", generated);
+        Assert.Contains("throw new global::System.InvalidOperationException(", generated);
+        Assert.Contains("throw new global::System.ArgumentNullException(", generated);
     }
 
     [Fact]

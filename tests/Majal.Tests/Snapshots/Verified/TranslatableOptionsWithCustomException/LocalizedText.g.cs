@@ -10,7 +10,6 @@ namespace Shop.Localization;
 /// </summary>
 public sealed record LocalizedText
 {
-    /// <summary>Creates the text; every value is trimmed and must not be blank.</summary>
     /// <summary>For EF Core: reading a stored value never re-runs the rules, so one bad row cannot break a query.</summary>
     private LocalizedText()
     {
@@ -18,6 +17,7 @@ public sealed record LocalizedText
         Ar = string.Empty;
     }
 
+    /// <summary>Creates the text; every value is trimmed and must not be blank.</summary>
     public LocalizedText(string en, string ar)
     {
         En = Required(en, "en");
@@ -59,12 +59,12 @@ public sealed record OptionalLocalizedText
     /// <summary>Text that is empty in every locale.</summary>
     public static readonly OptionalLocalizedText Empty = new(null, null);
 
-    /// <summary>Creates the text; blank values are stored as <see langword="null"/>.</summary>
     /// <summary>For EF Core: reading a stored value keeps it as stored.</summary>
     private OptionalLocalizedText()
     {
     }
 
+    /// <summary>Creates the text; blank values are stored as <see langword="null"/>.</summary>
     public OptionalLocalizedText(string? en, string? ar)
     {
         En = string.IsNullOrWhiteSpace(en) ? null : en!.Trim();

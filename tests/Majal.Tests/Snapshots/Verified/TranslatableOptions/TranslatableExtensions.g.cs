@@ -2,10 +2,6 @@
 
 #nullable enable
 
-using System;
-using System.Collections.Generic;
-using System.Linq;
-
 namespace Majal;
 
 /// <summary>
@@ -21,16 +17,16 @@ public static class TranslatableExtensions
     /// <summary>
     /// Throws an exception if any supported locale is missing from the translations collection.
     /// </summary>
-    public static void ThrowIfMissingTranslations(this IEnumerable<global::Majal.ITranslatable<string>> translations)
+    public static void ThrowIfMissingTranslations(this global::System.Collections.Generic.IEnumerable<global::Majal.ITranslatable<string>> translations)
     {
         if (translations is null)
         {
-            throw new ArgumentNullException(nameof(translations));
+            throw new global::System.ArgumentNullException(nameof(translations));
         }
 
         if (translations.IsMissingTranslations())
         {
-            throw new InvalidOperationException(
+            throw new global::System.InvalidOperationException(
                 $"Missing translations, please provide translations for {string.Join(',', Locales)}");
         }
     }
@@ -38,14 +34,16 @@ public static class TranslatableExtensions
     /// <summary>
     /// Checks whether any supported locale is missing from the translations collection.
     /// </summary>
-    public static bool IsMissingTranslations(this IEnumerable<global::Majal.ITranslatable<string>> translations)
+    public static bool IsMissingTranslations(this global::System.Collections.Generic.IEnumerable<global::Majal.ITranslatable<string>> translations)
     {
         if (translations is null) return true;
-        return !Locales.All(l => translations.Any(t => string.Equals(t.Locale, l, StringComparison.OrdinalIgnoreCase)));
+        return !global::System.Linq.Enumerable.All(Locales, l => global::System.Linq.Enumerable.Any(translations,
+            t => string.Equals(t.Locale, l, global::System.StringComparison.OrdinalIgnoreCase)));
     }
 
     /// <summary>
     /// Checks whether the specified locale is supported.
     /// </summary>
-    public static bool IsLocaleSupported(this string locale) => locale is not null && Locales.Contains(locale, StringComparer.OrdinalIgnoreCase);
+    public static bool IsLocaleSupported(this string locale) =>
+        locale is not null && global::System.Linq.Enumerable.Contains(Locales, locale, global::System.StringComparer.OrdinalIgnoreCase);
 }
