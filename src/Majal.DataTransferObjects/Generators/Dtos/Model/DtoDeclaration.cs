@@ -9,7 +9,9 @@ internal sealed record DtoSettings(
     string Suffix,
     NameMatchingStrategy NameMatching,
     MapDirection Directions,
-    NestedDtoMode NestedDtos);
+    NestedDtoMode NestedDtos,
+    bool ExpectedVersion = false,
+    bool RequiredStrings = false);
 
 /// <summary><c>[DtoMember]</c> on one DTO property.</summary>
 /// <param name="Using">A converter type with a static <c>Convert</c> method.</param>

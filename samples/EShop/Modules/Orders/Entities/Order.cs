@@ -17,6 +17,8 @@ namespace EShop.Modules.Orders.Entities;
 [Timeline]
 public partial class Order
 {
+    /// <summary>The customer who placed the order, by id: <c>[References]</c> indexes it without a foreign key.</summary>
+    [References<Customer>]
     public Guid CustomerId { get; private init; }
 
     public OrderStatus Status { get; private set; }

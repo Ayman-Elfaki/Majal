@@ -161,6 +161,54 @@ public static class MajalQueryableExtensions
         return found == distinct.Count;
     }
 
+    /// <summary>
+    /// One value per id, such as the names to show next to the ids a list holds: <c>await db.Branches.LookupAsync(ids,
+    /// b =&gt; b.Name, cancellationToken: ct)</c>. Runs one query for the distinct ids and skips the query when there are none. Soft-deleted
+    /// rows are included by default, because a record that still points at a deleted row should still show its name; the
+    /// other query filters (scope, translation) apply. Ids with no visible row are left out of the result.
+    /// </summary>
+    public static async global::System.Threading.Tasks.Task<global::System.Collections.Generic.Dictionary<TId, TValue>> LookupAsync<TEntity, TId, TValue>(
+        this global::System.Linq.IQueryable<TEntity> source,
+        global::System.Collections.Generic.IEnumerable<TId> ids,
+        global::System.Linq.Expressions.Expression<global::System.Func<TEntity, TValue>> selector,
+        bool includeDeleted = true,
+        global::System.Threading.CancellationToken cancellationToken = default)
+        where TEntity : class, IEntity<TId>
+        where TId : notnull
+    {
+        if (source is null) throw new global::System.ArgumentNullException(nameof(source));
+        if (ids is null) throw new global::System.ArgumentNullException(nameof(ids));
+        if (selector is null) throw new global::System.ArgumentNullException(nameof(selector));
+
+        var distinct = global::System.Linq.Enumerable.ToList(global::System.Linq.Enumerable.Distinct(ids));
+        if (distinct.Count == 0) return new global::System.Collections.Generic.Dictionary<TId, TValue>();
+
+        if (includeDeleted && typeof(ISoftDeletable).IsAssignableFrom(typeof(TEntity)))
+            source = global::Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions
+                .IgnoreQueryFilters(source, MajalQueryFilters.SoftDeleteOnly);
+
+        var entity = selector.Parameters[0];
+        var id = global::System.Linq.Expressions.Expression.Property(entity, nameof(IEntity<TId>.Id));
+        var contains = global::System.Linq.Expressions.Expression.Call(
+            typeof(global::System.Linq.Enumerable), nameof(global::System.Linq.Enumerable.Contains), [typeof(TId)],
+            Parameter<global::System.Collections.Generic.IEnumerable<TId>>(distinct, typeof(global::System.Collections.Generic.IEnumerable<TId>)),
+            id);
+        var pair = global::System.Linq.Expressions.Expression.New(
+            typeof(global::System.Collections.Generic.KeyValuePair<TId, TValue>).GetConstructor([typeof(TId), typeof(TValue)])!,
+            id, selector.Body);
+
+        var rows = await global::Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions.ToListAsync(
+            global::System.Linq.Queryable.Select(
+                global::System.Linq.Queryable.Where(source,
+                    global::System.Linq.Expressions.Expression.Lambda<global::System.Func<TEntity, bool>>(contains, entity)),
+                global::System.Linq.Expressions.Expression.Lambda<global::System.Func<TEntity, global::System.Collections.Generic.KeyValuePair<TId, TValue>>>(pair, entity)),
+            cancellationToken).ConfigureAwait(false);
+
+        var result = new global::System.Collections.Generic.Dictionary<TId, TValue>(rows.Count);
+        foreach (var row in rows) result[row.Key] = row.Value;
+        return result;
+    }
+
     private static global::System.Linq.Expressions.Expression IdEquals<TEntity, TId>(
         global::System.Linq.Expressions.ParameterExpression entity, TId id) =>
         global::System.Linq.Expressions.Expression.Equal(
@@ -205,5 +253,19 @@ public static class MajalConcurrencyExtensions
 
         // Pin the original value, so that the UPDATE checks the caller's version even if the row is refreshed.
         context.Entry(aggregate).Property(nameof(IAggregate.Version)).OriginalValue = expected;
+    }
+
+    /// <summary>
+    /// <see cref="AssertVersion{TAggregate}(global::Microsoft.EntityFrameworkCore.DbContext, TAggregate, uint?)"/> with the
+    /// version <paramref name="request"/> carries, such as a <c>[DtoFor]</c> DTO declared with <c>ExpectedVersion = true</c>.
+    /// </summary>
+    public static void AssertVersion<TAggregate>(
+        this global::Microsoft.EntityFrameworkCore.DbContext context,
+        TAggregate aggregate,
+        IExpectedVersion request)
+        where TAggregate : class, IAggregate
+    {
+        if (request is null) throw new global::System.ArgumentNullException(nameof(request));
+        AssertVersion(context, aggregate, request.ExpectedVersion);
     }
 }

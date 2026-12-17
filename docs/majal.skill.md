@@ -68,7 +68,8 @@ public readonly partial struct Money
 Use `[Translatable<TLocale>]` (usually `TLocale` is `CultureInfo` or `string`) for translation rows.
 - **Generation**: Adds a `Locale` property of type `TLocale`.
 - With `[assembly: TranslatableOptions("en", "ar")]`, Majal also generates `LocalizedText` / `OptionalLocalizedText`
-  records (`En`, `Ar`, `In(locale)`) for text stored inline on the entity.
+  records (`En`, `Ar`, `In(locale)`) for text stored inline on the entity. EF Core stores them as JSON columns with no
+  configuration.
 
 ### 5. Sorting
 - `[Sortable]`: Adds `int SortOrder` and `MoveTo(int)`. `ReorderAsync(idsInOrder)` saves a new order in one statement.
@@ -91,7 +92,14 @@ Use `[Translatable<TLocale>]` (usually `TLocale` is `CultureInfo` or `string`) f
   the saving context; its changes commit with the command and a throw aborts it. Prefer it to `IDomainEventReaction<TEvent>`
   (no context parameter) whenever the reaction changes data. Register them all with the generated `services.Add<Assembly>DomainEventReactions()`.
   Publish events after the commit for anything else, with `db.AfterCommit(ct => ...)`.
-- An edit that sends back the `Version` it read calls `db.AssertVersion(aggregate, version)` before changing it.
+- An edit that sends back the `Version` it read calls `db.AssertVersion(aggregate, version)` before changing it. A
+  `[DtoFor<T>(ExpectedVersion = true)]` DTO carries it as `ExpectedVersion`: `db.AssertVersion(aggregate, dto)`.
+- Collections an entity owns: `[Encapsulated] public partial IReadOnlyList<T> Items { get; }`, changed through the
+  generated `_items` list; EF Core maps it with no configuration.
+- Ids of other aggregates: `[References<Branch>] public Guid BranchId`; indexed, checked with
+  `db.EnsureReferencesExistAsync(entity, ct)`, and shown with `db.Branches.LookupAsync(ids, b => b.Name)`.
+- Table names: `[assembly: TableNaming]` (snake_case plural) and `[assembly: DatabaseSchema("billing", Namespace = "App.Billing")]`
+  instead of `ToTable(...)`. Scope keys, references and `(SortOrder, Id)` are indexed by convention.
 - Store a list or object as one JSON column with `.HasJsonConversion()`.
 - `[Cached("tag")]` on an entity plus one `ICacheInvalidator` service invalidates those tags after the commit.
 - `ToKeysetPageAsync(new KeysetRequest(after, before, size), order => order.Descending(...), e => new Row(...), ct)`

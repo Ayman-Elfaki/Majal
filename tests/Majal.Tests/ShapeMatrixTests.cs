@@ -160,4 +160,46 @@ public sealed class ShapeMatrixTests
 
         Assert.True(result.GeneratorDiagnostics.IsEmpty && result.CompilationErrors.Count == 0, result.Describe());
     }
+
+    public static TheoryData<ShapeCase> AllShapes() => new(Shapes);
+
+    [Theory]
+    [MemberData(nameof(AllShapes))]
+    public void Encapsulated_GeneratesCompilingCode_ThatLandsOnTheDeclaredType(ShapeCase shape)
+    {
+        const string body =
+            "[Encapsulated] public partial global::System.Collections.Generic.IReadOnlyList<int> Items { get; } " +
+            "[Encapsulated] internal partial global::System.Collections.Generic.IReadOnlySet<string> Tags { get; } " +
+            "public void Add(int item) { _items.Add(item); _tags.Add(\"x\"); }";
+        var declaration = shape.Template.Replace("{0}", "partial class").Replace("{1}", "[Entity]").Replace("{2}", body);
+        var probes = string.Join("\n", shape.Probes.Select((type, i) =>
+            $"internal static class Probe{i} {{ internal static object? Get({type} x) => x.Items.Count + x.Tags.Count; }}"));
+
+        var result = GeneratorHarness.Run(["using Majal;\n" + declaration, probes]);
+
+        Assert.True(result.GeneratorDiagnostics.IsEmpty && result.CompilationErrors.Count == 0,
+            $"Encapsulated / {shape}:\n{result.Describe()}\n\n{string.Join("\n\n", result.GeneratedTrees)}");
+    }
+
+    [Theory]
+    [InlineData("[Encapsulated] public global::System.Collections.Generic.IReadOnlyList<int> Items { get; } = [];")]
+    [InlineData("[Encapsulated] public partial global::System.Collections.Generic.IReadOnlyList<int> Items { get; set; }")]
+    [InlineData("[Encapsulated] public partial global::System.Collections.Generic.List<int> Items { get; }")]
+    [InlineData("[Encapsulated] public static partial global::System.Collections.Generic.IReadOnlyList<int> Items { get; }")]
+    public void Encapsulated_OnAnUnsupportedProperty_IsReported(string member)
+    {
+        var result = GeneratorHarness.Run($"using Majal; namespace N {{ [Entity] public partial class T {{ {member} }} }}");
+
+        Assert.Contains("MJ020", result.GeneratorDiagnostics.Select(d => d.Id));
+        Assert.DoesNotContain(result.GeneratedTrees, t => t.ToString().Contains("partial global::System.Collections.Generic"));
+    }
+
+    [Fact]
+    public void Encapsulated_InANonPartialContainingType_IsReported()
+    {
+        var result = GeneratorHarness.Run(
+            "using Majal; namespace N { public static class Outer { [Entity] public partial class T { [Encapsulated] public partial global::System.Collections.Generic.IReadOnlyList<int> Items { get; } } } }");
+
+        Assert.Contains(result.GeneratorDiagnostics, d => d.Id == "MJ008" && d.GetMessage().Contains("'Outer'"));
+    }
 }

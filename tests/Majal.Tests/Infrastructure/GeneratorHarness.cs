@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using Majal.Generators.Aggregates;
 using Majal.Generators.Auditables;
+using Majal.Generators.Collections;
 using Majal.Generators.Entities;
 using Majal.Generators.Scopes;
 using Majal.Generators.SoftDeletables;
@@ -41,7 +42,7 @@ public static class GeneratorHarness
     [
         new EntityGenerator(), new AggregateGenerator(), new AuditableGenerator(), new SoftDeletableGenerator(),
         new SortableGenerator(), new TranslatableGenerator(), new ValueObjectGenerator(), new ScopeKeyGenerator(),
-        new StateMachineGenerator(), new TimelineGenerator()
+        new StateMachineGenerator(), new TimelineGenerator(), new EncapsulatedGenerator()
     ];
 
     public static CSharpCompilation Compile(params string[] sources) =>

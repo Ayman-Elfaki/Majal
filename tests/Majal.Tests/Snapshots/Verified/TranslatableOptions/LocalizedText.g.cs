@@ -8,7 +8,7 @@ namespace Majal;
 /// Text required in every supported locale, stored inline on the entity (map it as a JSON or complex column).
 /// Every locale is mandatory, so readers never fall back to a blank string.
 /// </summary>
-public sealed record LocalizedText
+public sealed record LocalizedText : global::Majal.ILocalizedValue
 {
     /// <summary>For EF Core: reading a stored value never re-runs the rules, so one bad row cannot break a query.</summary>
     private LocalizedText()
@@ -60,7 +60,7 @@ public sealed record LocalizedText
 /// <summary>
 /// Localized text that may be left empty in any locale. Reading a missing locale falls back to another one.
 /// </summary>
-public sealed record OptionalLocalizedText
+public sealed record OptionalLocalizedText : global::Majal.ILocalizedValue
 {
     /// <summary>Text that is empty in every locale.</summary>
     public static readonly OptionalLocalizedText Empty = new(null, null, null);
@@ -106,7 +106,7 @@ public sealed record OptionalLocalizedText
 /// it is <see langword="null"/> (or a blank string), so use a nullable <typeparamref name="T"/> such as
 /// <c>Localized&lt;Guid?&gt;</c> when a locale may have none. Reading a missing locale falls back to another one.
 /// </summary>
-public sealed record Localized<T>
+public sealed record Localized<T> : global::Majal.ILocalizedValue
 {
     /// <summary>A value that is missing in every locale.</summary>
     public static readonly Localized<T> Empty = new(default!, default!, default!);

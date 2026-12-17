@@ -134,8 +134,6 @@ public sealed class FolderContext(DbContextOptions<FolderContext> options) : Maj
         builder.Entity<Folder>().HasIndex(f => f.Slug).IsUnique();
         builder.Entity<Folder>().HasMany(f => f.Docs).WithOne().IsRequired().OnDelete(DeleteBehavior.Cascade);
         builder.Entity<Folder>().HasMany(f => f.Drafts).WithOne().IsRequired().OnDelete(DeleteBehavior.Cascade);
-        builder.Entity<Sign>().ComplexProperty(s => s.Title, c => c.ToJson());
-        builder.Entity<Sign>().ComplexProperty(s => s.Logo, c => c.ToJson());
         builder.Entity<DerivedSoftShape>();
     }
 }

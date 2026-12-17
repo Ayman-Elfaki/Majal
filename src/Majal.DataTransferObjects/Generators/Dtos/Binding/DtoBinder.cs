@@ -513,6 +513,19 @@ internal sealed class DtoBinder
     /// <summary><c>[DtoInclude]</c> members and properties the user declared on the DTO.</summary>
     private void AddOwnMembers(DtoNode node, DtoDeclaration own)
     {
+        if (own.Settings.ExpectedVersion && node.Role == DtoRole.Declared && node.Base is null &&
+            node.Properties.All(p => p.Name != ExpectedVersion) &&
+            own.DeclaredProperties.All(d => d.Name != ExpectedVersion) &&
+            Match(node.Source.Members, "Version", NameMatchingStrategy.Exact) is { Shape.TypeName: "uint" } version)
+        {
+            node.Properties.Add(new PropertyMap(ExpectedVersion, "uint?", true,
+                "/// <summary>The version that was read; send it back with an edit, so a save fails when someone else saved first.</summary>")
+            {
+                Forward = Read(version.Name, version.Shape, null, "uint?")
+            });
+            node.ExpectsVersion = true;
+        }
+
         foreach (var include in own.Includes)
         {
             if (node.Properties.Any(p => string.Equals(p.Name, include, StringComparison.OrdinalIgnoreCase)) ||
@@ -767,6 +780,8 @@ internal sealed class DtoBinder
     }
 
     /// <summary>Reads a member as a DTO value: as is, through a value object's value, or through <paramref name="accessor"/>.</summary>
+    private const string ExpectedVersion = "ExpectedVersion";
+
     private static ValueMap Read(string access, ValueShape member, string? accessor, string resultType)
     {
         accessor ??= member.Kind switch

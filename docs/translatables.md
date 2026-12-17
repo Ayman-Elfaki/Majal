@@ -115,8 +115,9 @@ name.In("ar-SA");   // "جناح الحديقة"; matched on the language, unkno
   `OptionalLocalizedText.Empty` has none.
 - Locale codes become property names: `en` → `En`, `pt-BR` → `PtBr`.
 
-Both are records (value equality). Map them as a JSON or complex column, for example
-`builder.ComplexProperty(r => r.Name, b => b.ToJson())`. Set `GenerateLocalizedText = false` on
+Both are records (value equality). With Majal's EF Core integration they are stored as a JSON column named after the
+property without any configuration (see [EF Core](ef-core.md#localized-values-are-json-columns)); configure
+`builder.ComplexProperty(r => r.Name)` yourself to keep one column per locale instead. Set `GenerateLocalizedText = false` on
 `TranslatableOptions` if your project already has types with these names.
 
 ### Other values per locale (`Localized<T>`)

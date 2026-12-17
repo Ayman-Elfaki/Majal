@@ -118,6 +118,8 @@ namespace EShop.Persistence.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("CustomerId");
+
                     b.ToTable("Orders");
                 });
 
@@ -157,6 +159,8 @@ namespace EShop.Persistence.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("OrderId");
+
+                    b.HasIndex("SortOrder", "Id");
 
                     b.ToTable("OrderLine");
                 });
@@ -246,6 +250,8 @@ namespace EShop.Persistence.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("CategoryId");
+
+                    b.HasIndex("SortOrder", "Id");
 
                     b.ToTable("Products");
 
