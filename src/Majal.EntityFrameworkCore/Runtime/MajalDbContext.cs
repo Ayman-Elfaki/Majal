@@ -98,7 +98,7 @@ public abstract partial class MajalDbContext<TLocale> : Microsoft.EntityFramewor
     // A read-only scope gets options that don't track by default instead.
     private static Microsoft.EntityFrameworkCore.DbContextOptions ReadOnlyAware(Microsoft.EntityFrameworkCore.DbContextOptions options)
     {
-        if (options is null || MajalReadOnly.HintFrom(ApplicationServicesOf(options)) != true) return options;
+        if (MajalReadOnly.HintFrom(ApplicationServicesOf(options)) != true) return options;
 
         var core = options.FindExtension<Microsoft.EntityFrameworkCore.Infrastructure.CoreOptionsExtension>();
         if (core is null || core.QueryTrackingBehavior == Microsoft.EntityFrameworkCore.QueryTrackingBehavior.NoTracking) return options;
