@@ -10,12 +10,22 @@ namespace Majal;
 public sealed class TableNamingConvention : global::Microsoft.EntityFrameworkCore.Metadata.Conventions.IModelFinalizingConvention
 {
     private readonly TableNamingAttribute? _fallback;
+    private readonly global::System.Func<string, string?>? _pluralize;
 
     /// <summary>Creates the convention.</summary>
     /// <param name="fallback">The naming for entities whose assembly declares no <see cref="TableNamingAttribute"/>.</param>
     public TableNamingConvention(TableNamingAttribute? fallback = null)
     {
         _fallback = fallback;
+    }
+
+    /// <summary>Creates the convention.</summary>
+    /// <param name="options">The fallback naming and the plurals of irregular words.</param>
+    public TableNamingConvention(TableNamingOptions options)
+    {
+        if (options is null) throw new global::System.ArgumentNullException(nameof(options));
+        _fallback = options.Fallback;
+        _pluralize = options.Pluralize;
     }
 
     /// <inheritdoc />
@@ -38,7 +48,7 @@ public sealed class TableNamingConvention : global::Microsoft.EntityFrameworkCor
 
             var tableSource = global::Microsoft.EntityFrameworkCore.RelationalEntityTypeExtensions.GetTableNameConfigurationSource(entityType);
             var tableName = naming is not null && !Overrides(tableSource)
-                ? TableName(clrType.Name, naming)
+                ? TableName(clrType.Name, naming, _pluralize)
                 : global::Microsoft.EntityFrameworkCore.RelationalEntityTypeExtensions.GetTableName(entityType);
             if (tableName is null) continue;
 
@@ -52,13 +62,25 @@ public sealed class TableNamingConvention : global::Microsoft.EntityFrameworkCor
     }
 
     /// <summary>The table name <paramref name="typeName"/> gets under <paramref name="naming"/>.</summary>
-    public static string TableName(string typeName, TableNamingAttribute naming)
+    public static string TableName(string typeName, TableNamingAttribute naming) => TableName(typeName, naming, null);
+
+    /// <summary>
+    /// The table name <paramref name="typeName"/> gets under <paramref name="naming"/>, with <paramref name="pluralize"/>
+    /// giving the plural of irregular last words (it returns <see langword="null"/> for the English rules).
+    /// </summary>
+    public static string TableName(string typeName, TableNamingAttribute naming, global::System.Func<string, string?>? pluralize)
     {
+        if (naming is null) throw new global::System.ArgumentNullException(nameof(naming));
+
         var tick = typeName.IndexOf('`');
         if (tick >= 0) typeName = typeName.Substring(0, tick);
 
         var words = Words(typeName);
-        if (naming.Plural) words[words.Count - 1] = Plural(words[words.Count - 1]);
+        if (naming.Plural)
+        {
+            var last = words[words.Count - 1];
+            words[words.Count - 1] = pluralize?.Invoke(last) ?? Plural(last);
+        }
         return naming.SnakeCase
             ? string.Join("_", global::System.Linq.Enumerable.Select(words, w => w.ToLowerInvariant()))
             : string.Concat(words);

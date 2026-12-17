@@ -15,7 +15,8 @@ public sealed class TableNamingAttribute : Attribute
 
     /// <summary>
     /// Gets or sets whether the last word is made plural with English rules (<c>category</c> to <c>categories</c>,
-    /// <c>box</c> to <c>boxes</c>). Defaults to <see langword="true"/>. Irregular words need <c>ToTable</c>.
+    /// <c>box</c> to <c>boxes</c>). Defaults to <see langword="true"/>. Irregular words need <c>[Table]</c>, <c>ToTable</c>
+    /// or the EF Core package's <c>TableNamingOptions.Pluralize</c>.
     /// </summary>
     public bool Plural { get; set; } = true;
 }
