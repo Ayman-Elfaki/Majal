@@ -414,6 +414,8 @@ public class EShopE2ETests : IClassFixture<EShopApplicationFactory>
             Assert.Equal("Placed", placed["status"]!.GetValue<string>());
             Assert.Equal(["Paid", "Canceled"], placed["nextStates"]!.AsArray().Select(s => s!.GetValue<string>()));
             Assert.Equal("placed", placed["timeline"]![0]!["event"]!.GetValue<string>());
+            // Logged with an Actor<Guid>, so the step keeps the customer's id beside their name.
+            Assert.Equal(customerId.ToString(), placed["timeline"]![0]!["actorId"]!.GetValue<string>());
             var version = placed["version"]!.GetValue<uint>();
 
             var customers = (await _client.GetFromJsonAsync<JsonArray>("/customers?search=100%25_", ct))!;

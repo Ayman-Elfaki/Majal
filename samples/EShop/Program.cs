@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using System.Text.Json.Serialization;
 using EShop.Common.Errors;
 using EShop.Persistence;
@@ -38,6 +38,12 @@ builder.Services.AddDbContext<EShopDbContext>(option =>
 
     option.UseSqlite(connectionString);
 });
+
+// GET, HEAD and OPTIONS requests get a read-only EShopDbContext: untracked queries, and SaveChanges refuses.
+builder.Services.AddMajalReadOnlyRequests();
+
+// Logs a warning when one request creates a second EShopDbContext, which would split its unit of work.
+builder.Services.AddMajalContextGuard();
 
 builder.Host.UseWolverine(options =>
 {
