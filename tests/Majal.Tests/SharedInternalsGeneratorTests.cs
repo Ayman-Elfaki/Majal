@@ -27,13 +27,13 @@ public sealed class SharedInternalsGeneratorTests
         var generators = new IIncrementalGenerator[] { new StaticArtifactsGenerator(), new ValueObjectEfCoreGenerator() };
         var domain = GeneratorHarness.Compile(Domain).WithAssemblyName("Domain");
         GeneratorHarness.CreateDriver(generators)
-            .RunGeneratorsAndUpdateCompilation(domain, out var domainOutput, out _);
+            .RunGeneratorsAndUpdateCompilation(domain, out var domainOutput, out _, TestContext.Current.CancellationToken);
 
         var host = GeneratorHarness.Compile(Domain.Replace("[assembly: InternalsVisibleTo(\"Host\")]", ""))
             .WithAssemblyName("Host")
             .AddReferences(domainOutput.ToMetadataReference());
         var driver = GeneratorHarness.CreateDriver(generators)
-            .RunGeneratorsAndUpdateCompilation(host, out _, out _);
+            .RunGeneratorsAndUpdateCompilation(host, out _, out _, TestContext.Current.CancellationToken);
 
         var generated = driver.GetRunResult().GeneratedTrees.Select(t => t.ToString()).ToList();
         Assert.DoesNotContain(generated, t => t.Contains("class MajalDataProtection"));

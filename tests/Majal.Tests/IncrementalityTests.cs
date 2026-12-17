@@ -44,12 +44,12 @@ public sealed class IncrementalityTests
     public void UnrelatedEdit_ReusesEveryStep()
     {
         var compilation = GeneratorHarness.Compile(Customer, Order);
-        var driver = GeneratorHarness.CreateDriver(GeneratorHarness.CoreGenerators()).RunGenerators(compilation);
+        var driver = GeneratorHarness.CreateDriver(GeneratorHarness.CoreGenerators()).RunGenerators(compilation, TestContext.Current.CancellationToken);
 
         var edited = compilation.AddSyntaxTrees(
             CSharpSyntaxTree.ParseText("namespace Shop; public class Unrelated { }",
-                new CSharpParseOptions(LanguageVersion.Preview)));
-        var result = driver.RunGenerators(edited).GetRunResult();
+                new CSharpParseOptions(LanguageVersion.Preview), cancellationToken: TestContext.Current.CancellationToken));
+        var result = driver.RunGenerators(edited, TestContext.Current.CancellationToken).GetRunResult();
 
         AssertAllReused(result, TrackingNames.Extract, TrackingNames.Resolve);
         AssertOutputsReused(result);
@@ -59,14 +59,14 @@ public sealed class IncrementalityTests
     public void EditToOneEntity_LeavesTheOtherAlone()
     {
         var compilation = GeneratorHarness.Compile(Customer, Order);
-        var driver = GeneratorHarness.CreateDriver(GeneratorHarness.CoreGenerators()).RunGenerators(compilation);
+        var driver = GeneratorHarness.CreateDriver(GeneratorHarness.CoreGenerators()).RunGenerators(compilation, TestContext.Current.CancellationToken);
 
         var orderTree = compilation.SyntaxTrees.Single(t => t.ToString().Contains("class Order"));
         var edited = compilation.ReplaceSyntaxTree(orderTree, CSharpSyntaxTree.ParseText(
             Order.Replace("public Customer? Customer", "public Customer? Buyer { get; set; }\n    public Customer? Customer"),
-            new CSharpParseOptions(LanguageVersion.Preview), path: orderTree.FilePath));
+            new CSharpParseOptions(LanguageVersion.Preview), path: orderTree.FilePath, cancellationToken: TestContext.Current.CancellationToken));
 
-        var entity = driver.RunGenerators(edited).GetRunResult().Results
+        var entity = driver.RunGenerators(edited, TestContext.Current.CancellationToken).GetRunResult().Results
             .Single(r => r.Generator.GetGeneratorType().Name == "EntityGenerator");
 
         var resolved = entity.TrackedSteps[TrackingNames.Resolve]

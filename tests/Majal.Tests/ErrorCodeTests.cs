@@ -65,9 +65,9 @@ public sealed class ErrorCodeTests
     public void Catalog_IsNotEmitted_WithoutMajal()
     {
         var compilation = Microsoft.CodeAnalysis.CSharp.CSharpCompilation.Create("NoMajal",
-            [Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree.ParseText("class C { }")],
+            [Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree.ParseText("class C { }", cancellationToken: TestContext.Current.CancellationToken)],
             [MetadataReference.CreateFromFile(typeof(object).Assembly.Location)]);
-        var driver = GeneratorHarness.CreateDriver(new ErrorCodeCatalogGenerator()).RunGenerators(compilation);
+        var driver = GeneratorHarness.CreateDriver(new ErrorCodeCatalogGenerator()).RunGenerators(compilation, TestContext.Current.CancellationToken);
 
         Assert.Empty(driver.GetRunResult().GeneratedTrees);
     }

@@ -12,3 +12,4 @@ MJ016   | Design   | Info     | ErrorCodeAnalyzer
 MJ017   | Design   | Info     | EntityEncapsulationAnalyzer
 MJ018   | Design   | Info     | EntityEncapsulationAnalyzer
 MJ019   | Usage    | Error    | MajalDiagnostics (generators)
+MJ020   | Usage    | Error    | MajalDiagnostics (generators)
