@@ -85,8 +85,10 @@ dotnet test Majal.slnx
 ## Samples
 
 - [`samples/EShop`](samples/EShop) -- an ASP.NET Core + Wolverine.Http API exercising every Majal generator
-  feature (entities, aggregates, value objects, translatables, soft-deletables, auditables, sort orders, and
-  `[DtoFor<T>]` including polymorphic and flattened DTOs) over EF Core/SQLite.
+  feature (entities, aggregates, value objects, translatables, soft-deletables, auditables, sort orders, an order
+  status state machine with a timeline, a domain event reaction with generated registration, after-commit
+  publishing, version checks, escaped search, and `[DtoFor<T>]` including polymorphic and flattened DTOs) over EF
+  Core/SQLite.
 - [`samples/EShop.Web`](samples/EShop.Web) -- a Nuxt UI front end for the EShop API, calling it through
   [nuxt-api-party](https://nuxt-api-party.byjohann.dev/)'s server-side proxy.
 

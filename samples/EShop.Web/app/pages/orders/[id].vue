@@ -1,5 +1,10 @@
 <script setup lang="ts">
-import type { GetOrderResponse } from '~/types/eshop'
+import {
+  orderStatusColors,
+  type ChangeOrderStatusRequest,
+  type GetOrderResponse,
+  type OrderStatus
+} from '~/types/eshop'
 
 const route = useRoute()
 const orderId = route.params.id as string
@@ -20,6 +25,36 @@ const lineRows = computed(() => {
 const total = computed(() =>
   lineRows.value.reduce((sum, l) => sum + l.unitPrice.amount * l.quantity, 0)
 )
+
+// The buttons come from `nextStates`, which the API reads from the generated OrderStatusTransitions, so the page
+// never offers a move the state machine refuses. `version` is the one this page loaded: if someone else changed the
+// order meanwhile, the API answers 409 and the page reloads instead of overwriting their change.
+const note = ref('')
+const changing = ref<OrderStatus | null>(null)
+
+async function changeStatus(target: OrderStatus) {
+  if (!data.value) return
+
+  changing.value = target
+  try {
+    const body: ChangeOrderStatusRequest = {
+      status: target,
+      version: data.value.version,
+      note: note.value.trim() || null
+    }
+    await $eshop(`orders/${orderId}/status`, { method: 'POST', body })
+    toast.add({ title: `Order marked ${target.toLowerCase()}`, color: 'success' })
+    note.value = ''
+  } catch (error) {
+    const response = (error as { response?: { status?: number, _data?: { title?: string } } }).response
+    toast.add(response?.status === 409
+      ? { title: 'Someone else changed this order', description: 'It has been reloaded; try again.', color: 'warning' }
+      : { title: 'Could not change the status', description: response?._data?.title ?? String(error), color: 'error' })
+  } finally {
+    changing.value = null
+    await refresh()
+  }
+}
 
 async function move(index: number, direction: -1 | 1) {
   const targetIndex = index + direction
@@ -58,6 +93,89 @@ async function move(index: number, direction: -1 | 1) {
     />
 
     <template v-else-if="data">
+      <UCard>
+        <template #header>
+          <div class="flex items-center justify-between">
+            <span class="font-semibold">Status</span>
+            <span class="text-sm text-muted">version {{ data.version }}</span>
+          </div>
+        </template>
+        <div class="flex flex-col gap-4">
+          <UBadge
+            :label="data.status"
+            :color="orderStatusColors[data.status]"
+            size="lg"
+            variant="subtle"
+            class="self-start"
+          />
+          <div
+            v-if="data.nextStates.length"
+            class="flex flex-wrap items-end gap-2"
+          >
+            <UFormField
+              label="Note"
+              class="min-w-64 flex-1"
+            >
+              <UInput
+                v-model="note"
+                class="w-full"
+                placeholder="Optional, e.g. a tracking number or reason"
+              />
+            </UFormField>
+            <UButton
+              v-for="next in data.nextStates"
+              :key="next"
+              :label="`Mark ${next.toLowerCase()}`"
+              :color="next === 'Canceled' ? 'error' : 'primary'"
+              :variant="next === 'Canceled' ? 'soft' : 'solid'"
+              :loading="changing === next"
+              :disabled="changing !== null"
+              @click="changeStatus(next)"
+            />
+          </div>
+          <p
+            v-else
+            class="text-sm text-muted"
+          >
+            {{ data.status }} is final: no further changes.
+          </p>
+        </div>
+      </UCard>
+
+      <UCard>
+        <template #header>
+          <span class="font-semibold">Timeline</span>
+        </template>
+        <ol class="flex flex-col gap-3">
+          <li
+            v-for="(entry, i) in data.timeline"
+            :key="i"
+            class="flex gap-3"
+          >
+            <UIcon
+              name="i-lucide-circle-dot"
+              class="mt-1 shrink-0 text-primary"
+            />
+            <div>
+              <p class="font-medium capitalize">
+                {{ entry.event }}
+              </p>
+              <p class="text-sm text-muted">
+                {{ new Date(entry.at).toLocaleString() }}<template v-if="entry.actor">
+                  by {{ entry.actor }}
+                </template>
+              </p>
+              <p
+                v-if="entry.note"
+                class="text-sm"
+              >
+                {{ entry.note }}
+              </p>
+            </div>
+          </li>
+        </ol>
+      </UCard>
+
       <UCard>
         <template #header>
           <span class="font-semibold">Customer</span>

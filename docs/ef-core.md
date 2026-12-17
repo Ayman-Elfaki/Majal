@@ -96,6 +96,11 @@ through `MajalDbContext.Services`:
 - **Contexts created with `new`.** They have no provider, so set `Services` or no reaction runs. Majal logs a warning
   when a context saves domain events without one.
 
+- **Frameworks that construct the context themselves.** A reaction that injects the context gets the scope's
+  instance, so it must be the one being saved. Wolverine, for example, builds a `DbContext` parameter inline unless told
+  otherwise; the EShop sample uses `options.CodeGeneration.AlwaysUseServiceLocationFor<EShopDbContext>()` so that its
+  endpoints and reactions share one context.
+
 `AddMajalInterceptors` only registers once per options, so calling it in `AddDbContext` as well as through the base
 class does not apply the rules twice.
 

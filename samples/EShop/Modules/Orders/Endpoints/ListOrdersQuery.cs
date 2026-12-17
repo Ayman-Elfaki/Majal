@@ -23,6 +23,7 @@ public partial class ListOrdersQuery
         public Guid Id { get; set; }
         public IEnumerable<Guid> LineIds { get; set; } = [];
         public DateTimeOffset CreatedAt { get; set; }
+        public OrderStatus Status { get; set; }
         public required OrderDto Order { get; set; }
     }
 
@@ -36,6 +37,7 @@ public partial class ListOrdersQuery
         {
             Id = o.Id,
             CreatedAt = o.CreatedAt,
+            Status = o.Status,
             LineIds = o.LineItems.Select(l => l.Id),
             Order = OrderDto.FromEntity(o)
         });

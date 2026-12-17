@@ -6,15 +6,20 @@ namespace EShop.Modules.Orders.Entities;
 
 /// <summary>
 /// Order aggregate root. Lets the generator add its own <c>Id</c> property (contrast with
-/// <see cref="Customer"/>, which pre-declares its own) and actually raises a domain event that the endpoint dequeues and publishes,
-/// unlike <see cref="Products.Entities.Product"/>'s bare, unused <c>[Aggregate]</c> declaration.
+/// <see cref="Customer"/>, which pre-declares its own) and actually raises a domain event that a reaction handles in the
+/// same save and the endpoint publishes after the commit, unlike <see cref="Products.Entities.Product"/>'s bare, unused
+/// <c>[Aggregate]</c> declaration. Its <see cref="Status"/> is a generated state machine, and <c>[Timeline]</c> keeps
+/// the history of status changes in one JSON column.
 /// </summary>
 [Entity<Guid>(GenerateForeignKeys = false)]
 [Aggregate<OrderEvent>]
 [Auditable]
+[Timeline]
 public partial class Order
 {
     public Guid CustomerId { get; private init; }
+
+    public OrderStatus Status { get; private set; }
 
     /// <summary>
     /// Named differently from the "lines" factory parameter for the same reason as <see cref="Payment"/>:
@@ -33,7 +38,8 @@ public partial class Order
     /// </summary>
     public PaymentMethod Payment { get; private init; } = null!;
 
-    public static Order Create(Customer customer, IReadOnlyList<OrderLine> lines, PaymentMethod paymentMethod)
+    public static Order Create(Customer customer, IReadOnlyList<OrderLine> lines, PaymentMethod paymentMethod,
+        DateTimeOffset placedAt)
     {
         var total = Money.Create(lines.Sum(l => l.UnitPrice.Amount * l.Quantity), lines[0].UnitPrice.Currency);
 
@@ -44,7 +50,21 @@ public partial class Order
             Payment = paymentMethod
         };
 
+        order.Log(placedAt, "placed");
         order.Raise(new OrderPlaced(order.Id, customer.Id, total));
         return order;
+    }
+
+    /// <summary>
+    /// Moves the order to <paramref name="target"/>. The generated <c>TransitionTo</c> throws a
+    /// <see cref="DomainException"/> (code <c>invalid_order_status_transition</c>) for a move the enum doesn't declare,
+    /// and allows staying put, so repeating a request is harmless and logs nothing.
+    /// </summary>
+    public void ChangeStatus(OrderStatus target, DateTimeOffset at, string? note)
+    {
+        if (Status == target) return;
+
+        Status = Status.TransitionTo(target);
+        Log(at, target.ToString().ToLowerInvariant(), Guard.Optional(note));
     }
 }

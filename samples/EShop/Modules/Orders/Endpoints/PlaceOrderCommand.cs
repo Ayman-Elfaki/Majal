@@ -22,6 +22,7 @@ public partial record PlaceOrderCommand
 {
     [DtoFor<Order>(Directions = MapDirection.ToEntity)]
     [DtoFlatten<Money>(IsReversed = true)]
+    [DtoIgnore("PlacedAt")] // the server's clock sets it, not the client
     public partial record OrderDto;
 
     public class ResponseDto
@@ -46,7 +47,7 @@ public partial record PlaceOrderCommand
     [Tags("Orders")]
     [WolverinePost("/orders")]
     public static async Task<IResult> Place(OrderDto dto, [FromServices] EShopDbContext db,
-        [FromServices] IMessageBus bus, CancellationToken ct)
+        [FromServices] IMessageBus bus, [FromServices] TimeProvider clock, CancellationToken ct)
     {
         var customer = await db.Customers.FindAsync([dto.CustomerId], ct);
         if (customer is null) return Results.NotFound($"Customer '{dto.CustomerId}' not found.");
@@ -74,12 +75,17 @@ public partial record PlaceOrderCommand
                 $"Unknown payment method DTO '{dto.PaymentMethod.GetType()}'.")
         };
 
-        var order = Order.Create(customer, [.. lines], paymentMethod);
+        var order = Order.Create(customer, [.. lines], paymentMethod, clock.GetUtcNow());
 
         db.Orders.Add(order);
-        await db.SaveChangesAsync(ct);
 
-        foreach (var domainEvent in order.DequeueDomainEvents()) await bus.PublishAsync(domainEvent);
+        // OrderPlaced is handled twice: CountCustomerOrders reacts inside the save below, and Wolverine's
+        // OrderPlacedHandler gets it once the save is committed. AfterCommit drops the publish if the save fails.
+        db.AfterCommit(async _ =>
+        {
+            foreach (var domainEvent in order.DequeueDomainEvents()) await bus.PublishAsync(domainEvent);
+        });
+        await db.SaveChangesAsync(ct);
 
         return Results.Ok(new ResponseDto { Id = order.Id });
     }
