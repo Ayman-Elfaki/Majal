@@ -1,2199 +1,1255 @@
-using Majal.Generators.Aggregates;
-using Majal.Generators.Dtos;
-using Majal.Generators.Entities;
-using Majal.Generators.ValueObjects;
 using Microsoft.CodeAnalysis;
-using Microsoft.CodeAnalysis.CSharp;
-using static Majal.Common.Abstractions.Constants;
 
 namespace Majal.DataTransferObjects.Tests;
 
+/// <summary>
+/// Unit tests for <c>[DtoFor&lt;T&gt;]</c>. Each test runs every Majal generator, checks the generated DTO text and, unless
+/// the test is about a diagnostic, that the output compiles with no warnings.
+/// </summary>
 public class DtoForGeneratorUnitTest
 {
-    [Fact]
-    public void GeneratesSimpleEntityDto()
-    {
-        const string source =
-            """
-            using Majal;
+    private const string Money =
+        """
+        using Majal;
 
-            [Entity]
-            public partial class User
+        [ValueObject]
+        public partial class Money
+        {
+            public decimal Amount { get; private set; }
+            public string Currency { get; private set; } = "";
+
+            public static Money Create(decimal amount, string currency) => new() { Amount = amount, Currency = currency };
+
+            private System.Collections.Generic.IEnumerable<object?> GetEqualityComponents()
             {
-                public string Name { get; set; } = string.Empty;
-                public int Age { get; set; }
-
-                public static User Create(string name, int age) => new User();
+                yield return Amount;
+                yield return Currency;
             }
+        }
+        """;
 
-            [DtoFor<User>]
-            public partial record UserDto;
-            """;
+    private const string Orders =
+        """
+        using Majal;
+        using System.Collections.Generic;
 
-        var compilation = CreateCompilation(source);
-        var generator = new DtoForGenerator();
+        [Entity, Aggregate]
+        public partial class Customer
+        {
+            public string Name { get; private set; } = "";
+            public static Customer Create(string name) => new() { Name = name };
+        }
 
-        var driver = CSharpGeneratorDriver.Create(generator);
-        var result = driver.RunGenerators(compilation, TestContext.Current.CancellationToken);
+        [Entity]
+        public partial class OrderLine
+        {
+            public string Product { get; private set; } = "";
+            public int Quantity { get; private set; }
+            public static OrderLine Create(string product, int quantity) => new() { Product = product, Quantity = quantity };
+        }
 
-        var runResult = result.GetRunResult();
-        var generated = runResult.GeneratedTrees
-            .FirstOrDefault(t => t.FilePath.Contains("UserDto.g.cs", StringComparison.OrdinalIgnoreCase))?
-            .ToString();
+        [Entity, Aggregate]
+        public partial class Order
+        {
+            public Customer Customer { get; private set; } = null!;
+            public List<OrderLine> Lines { get; private set; } = [];
+            public static Order Create(Customer customer, List<OrderLine> lines) => new() { Customer = customer, Lines = lines };
+        }
+        """;
 
-        Assert.NotNull(generated);
-        Assert.Contains("public partial record UserDto", generated);
-        Assert.Contains("public required global::System.String Name { get; init; }", generated);
-        Assert.Contains("public required global::System.Int32 Age { get; init; }", generated);
-        Assert.Contains("public static UserDto FromEntity(global::User source)", generated);
-        Assert.Contains("public static UserDto? FromEntityOrDefault(global::User? source)", generated);
-        Assert.Contains("public static global::System.Linq.Expressions.Expression<global::System.Func<global::User, UserDto>> Projection", generated);
-    }
+    private const string Tree =
+        """
+        using Majal;
 
-    [Fact]
-    public void DtoIgnore_AcceptsMultiplePropertyNames()
-    {
-        var generated = RunDto("UserDto",
-            """
-            using Majal;
+        [Entity]
+        public partial class Node
+        {
+            public string Name { get; private set; } = "";
+            public Node? Parent { get; private set; }
+            public static Node Create(string name, Node? parent) => new() { Name = name, Parent = parent };
+        }
+        """;
 
-            [Entity]
-            public partial class User
-            {
-                public string Name { get; set; } = string.Empty;
-                public int Age { get; set; }
-                public string Secret { get; set; } = string.Empty;
+    private const string Payments =
+        """
+        using Majal;
 
-                public static User Create(string name, int age, string secret) => new User();
-            }
+        [Entity]
+        public abstract partial class Payment
+        {
+            public decimal Amount { get; protected set; }
+        }
 
-            [DtoFor<User>(Directions = MapDirection.ToDto)]
-            [DtoIgnore("Age", "Secret")]
-            public partial record UserDto;
-            """);
+        public partial class CardPayment : Payment
+        {
+            public string Last4 { get; private set; } = "";
+            public static CardPayment Create(decimal amount, string last4) => new() { Amount = amount, Last4 = last4 };
+        }
 
-        Assert.Contains("Name { get; init; }", generated);
-        Assert.DoesNotContain("Age { get; init; }", generated);
-        Assert.DoesNotContain("Secret { get; init; }", generated);
-    }
+        public partial class CashPayment : Payment
+        {
+            public static CashPayment Create(decimal amount) => new() { Amount = amount };
+        }
+        """;
 
-    [Fact]
-    public void DtoConfig_AssemblyDirections_AreApplied()
-    {
-        var generated = RunDto("UserDto",
-            """
-            using Majal;
-
-            [assembly: DtoConfig(Directions = MapDirection.ToDto)]
-
-            [Entity]
-            public partial class User
-            {
-                public string Name { get; set; } = string.Empty;
-
-                public static User Create(string name) => new User();
-            }
-
-            [DtoFor<User>]
-            public partial record UserDto;
-            """);
-
-        Assert.Contains("public static UserDto FromEntity(", generated);
-        Assert.DoesNotContain("public global::User ToEntity()", generated);
-    }
+    // ---------------------------------------------------------------- basics
 
     [Fact]
-    public void NameMatching_IgnoreCase_MapsDifferentlyCasedMember()
+    public void SimpleEntity_GeneratesPropertiesAndAllMappings()
     {
-        var generated = RunDto("UserDto",
-            """
-            using Majal;
-
-            [Entity]
-            public partial class User
-            {
-                public string FirstName { get; set; } = string.Empty;
-
-                public static User Create(string firstname) => new User();
-            }
-
-            [DtoFor<User>(NameMatching = NameMatchingStrategy.IgnoreCase, Directions = MapDirection.ToDto)]
-            public partial record UserDto;
-            """);
-
-        Assert.Contains("Firstname = source.FirstName", generated);
-    }
-
-    [Fact]
-    public void DtoMember_MapFrom_SupportsDottedPath()
-    {
-        var generated = RunDto("UserDto",
-            """
-            using Majal;
-
-            public class Address { public string City { get; set; } = string.Empty; }
-
-            [Entity]
-            public partial class User
-            {
-                public Address Address { get; set; } = new();
-
-                public static User Create(string city) => new User();
-            }
-
-            [DtoFor<User>(Directions = MapDirection.ToDto)]
-            [DtoMember("City", MapFrom = "Address.City")]
-            public partial record UserDto;
-            """);
-
-        Assert.Contains("City = source.Address.City", generated);
-    }
-
-    private static string RunDto(string dtoName, string source)
-    {
-        var compilation = CreateCompilation(source);
-        var result = CSharpGeneratorDriver.Create(new DtoForGenerator())
-            .RunGenerators(compilation, TestContext.Current.CancellationToken)
-            .GetRunResult();
-
-        var generated = result.GeneratedTrees
-            .FirstOrDefault(t => t.FilePath.Contains($"{dtoName}.g.cs", StringComparison.OrdinalIgnoreCase))?
-            .ToString();
-
-        Assert.NotNull(generated);
-        return generated!;
-    }
-
-    [Fact]
-    public void GeneratesRecursiveFromForNestedEntity()
-    {
-        const string source =
-            """
-            using Majal;
-
-            [Entity<int>]
-            public partial class Address
-            {
-                public int Id { get; set; }
-                public string Street { get; set; } = string.Empty;
-
-                public static Address Create(int id, string street) => new Address();
-            }
-
-            [Entity<int>]
-            public partial class User
-            {
-                public int Id { get; set; }
-                public string Name { get; set; } = string.Empty;
-                public Address Address { get; set; } = null!;
-
-                public static User Create(int id, string name, Address address) => new User();
-            }
-
-            [DtoFor<User>]
-            public partial record UserDto;
-            """;
-
-        var compilation = CreateCompilation(source);
-        var result = CSharpGeneratorDriver.Create(new DtoForGenerator())
-            .RunGenerators(compilation, TestContext.Current.CancellationToken)
-            .GetRunResult();
-
-        var generated = result.GeneratedTrees
-            .FirstOrDefault(t => t.FilePath.Contains("UserDto.g.cs", StringComparison.OrdinalIgnoreCase))?
-            .ToString();
-
-        Assert.NotNull(generated);
-        Assert.Contains("public static UserDto FromEntity(global::User source)", generated);
-        Assert.Contains("Address = UserDtoAddressDto.FromEntity(source.Address)", generated);
-        AssertNoCompilationErrors(compilation, result);
-    }
-
-    [Fact]
-    public void GeneratesRecursiveFromForNestedCollection()
-    {
-        const string source =
+        var dto = DtoHarness.Run(
             """
             using Majal;
             using System.Collections.Generic;
 
-            [Entity<int>]
-            public partial class Line
-            {
-                public int Id { get; set; }
-                public string Value { get; set; } = string.Empty;
-
-                public static Line Create(int id, string value) => new Line();
-            }
-
-            [Entity<int>]
-            public partial class Order
-            {
-                public int Id { get; set; }
-                public List<Line> Lines { get; set; } = [];
-
-                public static Order Create(int id, IEnumerable<Line> lines) => new Order();
-            }
-
-            [DtoFor<Order>]
-            public partial record OrderDto;
-            """;
-
-        var compilation = CreateCompilation(source);
-        var result = CSharpGeneratorDriver.Create(new DtoForGenerator())
-            .RunGenerators(compilation, TestContext.Current.CancellationToken)
-            .GetRunResult();
-
-        var generated = result.GeneratedTrees
-            .FirstOrDefault(t => t.FilePath.Contains("OrderDto.g.cs", StringComparison.OrdinalIgnoreCase))?
-            .ToString();
-
-        Assert.NotNull(generated);
-        Assert.Contains("item => OrderDtoLineDto.FromEntity(item)", generated);
-        AssertNoCompilationErrors(compilation, result);
-    }
-
-    [Fact]
-    public void GeneratesDtoWithAggregateParameterId()
-    {
-        const string source =
-            """
-            using Majal;
-
-            [Entity<int>, Aggregate]
+            [Entity]
             public partial class User
             {
-                public static User Create(int id, string name) => new User();
+                public string Name { get; private set; } = "";
+                public int Age { get; private set; }
+                public List<string> Tags { get; private set; } = [];
+                public static User Create(string name, int age, List<string> tags) => new() { Name = name, Age = age, Tags = tags };
             }
 
-            [Entity, Aggregate]
-            public partial class Order
-            {
-                public static Order Create(User user) => new Order();
-            }
+            [DtoFor<User>]
+            public partial record UserDto;
+            """).Clean().Dto("UserDto");
 
-            [DtoFor<Order>]
-            public partial record OrderDto;
-            """;
-
-        var compilation = CreateCompilation(source);
-        var generator = new DtoForGenerator();
-
-        var driver = CSharpGeneratorDriver.Create(generator);
-        var result = driver.RunGenerators(compilation, TestContext.Current.CancellationToken);
-
-        var runResult = result.GetRunResult();
-        var dto = runResult.GeneratedTrees
-            .FirstOrDefault(t => t.FilePath.Contains("OrderDto.g.cs", StringComparison.OrdinalIgnoreCase))?
-            .ToString();
-
-        Assert.NotNull(dto);
-        Assert.Contains("public required global::System.Int32 UserId { get; init; }", dto);
-        Assert.DoesNotContain("public partial record UserDto", dto);
+        Assert.Contains("partial record UserDto\n{", dto);
+        Assert.Contains("public required string Name { get; init; }", dto);
+        Assert.Contains("public required int Age { get; init; }", dto);
+        Assert.Contains("public required global::System.Collections.Generic.IReadOnlyList<string> Tags { get; init; }", dto);
+        Assert.Contains("public static UserDto FromEntity(global::User source) =>", dto);
+        Assert.Contains("public static UserDto? FromEntityOrDefault(global::User? source) =>", dto);
+        Assert.Contains("Expression<global::System.Func<global::User, UserDto>> Projection =>", dto);
+        Assert.Contains("Tags = global::System.Linq.Enumerable.ToList(source.Tags),", dto);
+        Assert.Contains("public global::User ToEntity() =>", dto);
+        Assert.Contains("name: this.Name,", dto);
     }
 
     [Fact]
-    public void GeneratesDtoWithAggregateParameterWithDefaultId()
+    public void IncludedId_IsMappedButNotPassedToFactory()
     {
-        const string source =
+        var dto = DtoHarness.Run(
             """
             using Majal;
 
-            [assembly:EntityOptions(DefaultIdType = typeof(System.Guid))]
-
-            [Entity, Aggregate]
+            [Entity]
             public partial class User
             {
-                public static User Create(int id, string name) => new User();
+                public string Name { get; private set; } = "";
+                public static User Create(string name) => new() { Name = name };
             }
 
-            [Entity, Aggregate]
-            public partial class Order
-            {
-                public static Order Create(User user) => new Order();
-            }
+            [DtoFor<User>]
+            [DtoInclude("Id")]
+            public partial record UserDto;
+            """).Clean().Dto("UserDto");
 
-            [DtoFor<Order>]
-            public partial record OrderDto;
-            """;
-
-        var compilation = CreateCompilation(source);
-
-        var driver = CSharpGeneratorDriver.Create(new DtoForGenerator(), new EntityGenerator());
-        var result = driver.RunGenerators(compilation, TestContext.Current.CancellationToken);
-
-        var runResult = result.GetRunResult();
-        var dto = runResult.GeneratedTrees
-            .FirstOrDefault(t => t.FilePath.Contains("OrderDto.g.cs", StringComparison.OrdinalIgnoreCase))?
-            .ToString();
-
-        Assert.NotNull(dto);
-        Assert.Contains("public required global::System.Guid UserId { get; init; }", dto);
-        Assert.DoesNotContain("public partial record UserDto", dto);
+        Assert.Contains("Id { get; init; }", dto);
+        Assert.Contains("Id = source.Id,", dto);
+        Assert.DoesNotContain("id: this.Id", dto);
     }
 
     [Fact]
-    public void GeneratesNestedDtoInsideParentClass()
+    public void PlainClass_WithFactory_IsSupported()
     {
-        const string source =
+        var dto = DtoHarness.Run(
             """
             using Majal;
 
-            public partial class Outer
+            public class Settings
             {
-                [Entity]
-                public partial class User
-                {
-                    public static User Create(string name) => new User();
-                }
+                public string Theme { get; private set; } = "";
+                public static Settings Create(string theme) => new() { Theme = theme };
+            }
 
+            [DtoFor<Settings>]
+            public partial record SettingsDto;
+            """).Clean().Dto("SettingsDto");
+
+        Assert.Contains("public required string Theme { get; init; }", dto);
+        Assert.Contains("global::Settings.Create(", dto);
+    }
+
+    [Fact]
+    public void DtoInsideContainer_IsWrittenInsideIt()
+    {
+        var dto = DtoHarness.Run(
+            """
+            using Majal;
+
+            namespace App;
+
+            [Entity]
+            public partial class User
+            {
+                public string Name { get; private set; } = "";
+                public static User Create(string name) => new() { Name = name };
+            }
+
+            public static partial class Outer
+            {
                 [DtoFor<User>]
                 public partial record UserDto;
             }
-            """;
+            """).Clean().Dto("UserDto");
 
-        var compilation = CreateCompilation(source);
-        var generator = new DtoForGenerator();
-
-        var driver = CSharpGeneratorDriver.Create(generator);
-        var result = driver.RunGenerators(compilation, TestContext.Current.CancellationToken);
-
-        var runResult = result.GetRunResult();
-        var generated = runResult.GeneratedTrees
-            .FirstOrDefault(t => t.FilePath.Contains("Outer_UserDto.g.cs", StringComparison.OrdinalIgnoreCase))?
-            .ToString();
-
-        Assert.NotNull(generated);
-        Assert.Contains("public partial class Outer", generated);
-        Assert.Contains("public partial record UserDto", generated);
-        Assert.Contains("public required global::System.String Name { get; init; }", generated);
+        Assert.Contains("namespace App;", dto);
+        Assert.Contains("partial class Outer\n{", dto);
+        Assert.Contains("    partial record UserDto\n    {", dto);
     }
 
     [Fact]
-    public void GeneratesDtoWithNullableValueObject()
+    public void GenericDto_IsSupported()
     {
-        const string source =
+        var run = DtoHarness.Run(
+            """
+            using Majal;
+
+            [Entity]
+            public partial class User
+            {
+                public string Name { get; private set; } = "";
+                public static User Create(string name) => new() { Name = name };
+            }
+
+            [DtoFor<User>]
+            public partial record UserDto<TMeta>
+            {
+                public TMeta? Meta { get; init; }
+            }
+            """).Clean();
+
+        var dto = Assert.Single(run.DtoFiles).ToString();
+        Assert.Contains("partial record UserDto<TMeta>", dto);
+    }
+
+    [Fact]
+    public void CollectionKinds_MapToReadOnlyListAndBack()
+    {
+        var dto = DtoHarness.Run(
+            """
+            using Majal;
+            using System.Collections.Generic;
+
+            [Entity]
+            public partial class Bag
+            {
+                public string[] Array { get; private set; } = [];
+                public IReadOnlyList<int> List { get; private set; } = [];
+                public HashSet<string> Set { get; private set; } = [];
+                public IEnumerable<int> Sequence { get; private set; } = [];
+                public static Bag Create(string[] array, IReadOnlyList<int> list, HashSet<string> set, IEnumerable<int> sequence) =>
+                    new() { Array = array, List = list, Set = set, Sequence = sequence };
+            }
+
+            [DtoFor<Bag>]
+            public partial record BagDto;
+            """).Clean().Dto("BagDto");
+
+        Assert.Contains("IReadOnlyList<string> Array { get; init; }", dto);
+        Assert.Contains("IReadOnlyList<int> List { get; init; }", dto);
+        Assert.Contains("IReadOnlyList<string> Set { get; init; }", dto);
+        Assert.Contains("IReadOnlyList<int> Sequence { get; init; }", dto);
+        Assert.Contains("global::System.Linq.Enumerable.ToArray(this.Array)", dto);
+        Assert.Contains("global::System.Linq.Enumerable.ToHashSet(this.Set)", dto);
+    }
+
+    [Fact]
+    public void XmlDocs_AreCopiedFromFactory()
+    {
+        var dto = DtoHarness.Run(
+            """
+            using Majal;
+
+            [Entity]
+            public partial class User
+            {
+                public string Email { get; private set; } = "";
+
+                /// <summary>
+                /// Create a user
+                /// </summary>
+                /// <param name="email">the user email</param>
+                public static User Create(string email) => new() { Email = email };
+            }
+
+            [DtoFor<User>]
+            public partial record UserDto;
+            """).Clean().Dto("UserDto");
+
+        Assert.Contains("/// <summary>\n/// Create a user\n/// </summary>\npartial record UserDto", dto);
+        Assert.Contains("    /// <summary>\n    /// the user email\n    /// </summary>\n    public required string Email", dto);
+    }
+
+    // ---------------------------------------------------------------- value objects and aggregates
+
+    [Fact]
+    public void SingleValueObject_IsUnwrapped()
+    {
+        var dto = DtoHarness.Run(
+            """
+            using Majal;
+
+            [ValueObject<string>]
+            public partial struct Email;
+
+            [Entity]
+            public partial class User
+            {
+                public Email Email { get; private set; }
+                public Email? Backup { get; private set; }
+                public static User Create(Email email, Email? backup) => new() { Email = email, Backup = backup };
+            }
+
+            [DtoFor<User>]
+            public partial record UserDto;
+            """).Clean().Dto("UserDto");
+
+        Assert.Contains("public required string Email { get; init; }", dto);
+        Assert.Contains("public string? Backup { get; init; }", dto);
+        Assert.Contains("Email = source.Email.Value,", dto);
+        Assert.Contains("global::Email.Create(this.Email)", dto);
+        Assert.Contains("Backup = source.Backup", dto);
+    }
+
+    [Fact]
+    public void Aggregate_IsReferencedById_AndBecomesToEntityParameter()
+    {
+        var run = DtoHarness.Run(Orders,
+            """
+            using Majal;
+
+            [DtoFor<Order>]
+            public partial record OrderDto;
+            """);
+
+        var dto = run.Dto("OrderDto");
+        Assert.Contains("CustomerId { get; init; }", dto);
+        Assert.Contains("CustomerId = source.Customer.Id,", dto);
+        Assert.Contains("public global::Order ToEntity(global::Customer customer) =>", dto);
+        Assert.Single(run.Reported("MJ108"));
+        Assert.Empty(run.Errors);
+    }
+
+    [Fact]
+    public void AssemblyIdDefault_IsUsedForAggregateIds()
+    {
+        var dto = DtoHarness.Run(Orders,
+            """
+            using Majal;
+
+            [assembly: EntityOptions(DefaultIdType = typeof(long))]
+
+            [DtoFor<Order>(Directions = MapDirection.ToDto)]
+            public partial record OrderDto;
+            """).Clean().Dto("OrderDto");
+
+        Assert.Contains("public required long CustomerId { get; init; }", dto);
+    }
+
+    [Fact]
+    public void Flatten_InlinesValueObjectMembers()
+    {
+        var dto = DtoHarness.Run(Money,
             """
             using Majal;
 
             [Entity]
             public partial class Product
             {
-                public static Product Create(string name, ProductId? id) => new Product();
+                public string Name { get; private set; } = "";
+                public Money Price { get; private set; } = null!;
+                public static Product Create(string name, Money price) => new() { Name = name, Price = price };
             }
 
-            [ValueObject<global::System.Guid>]
-            public partial struct ProductId;
-
             [DtoFor<Product>]
+            [DtoFlatten<Money>]
             public partial record ProductDto;
-            """;
+            """).Clean().Dto("ProductDto");
 
-        var compilation = CreateCompilation(source);
-        var generator = new DtoForGenerator();
-
-        var driver = CSharpGeneratorDriver.Create(generator);
-        var result = driver.RunGenerators(compilation, TestContext.Current.CancellationToken);
-
-        var runResult = result.GetRunResult();
-        var productDto = runResult.GeneratedTrees
-            .FirstOrDefault(t => t.FilePath.Contains("ProductDto.g.cs", StringComparison.OrdinalIgnoreCase))?
-            .ToString();
-
-        Assert.NotNull(productDto);
-        Assert.Contains("public global::System.Guid? Id { get; init; }", productDto);
-        Assert.DoesNotContain("public required global::System.Guid? Id { get; init; }", productDto);
+        Assert.Contains("public required decimal PriceAmount { get; init; }", dto);
+        Assert.Contains("public required string PriceCurrency { get; init; }", dto);
+        Assert.Contains("PriceAmount = source.Price.Amount,", dto);
+        Assert.Contains("global::Money.Create(", dto);
     }
 
     [Fact]
-    public void GeneratesDtoWithNullablePropertyAttribute()
+    public void CompositeValueObject_GetsSharedNestedDto()
     {
-        const string source =
+        var run = DtoHarness.Run(Money,
             """
             using Majal;
 
             [Entity]
+            public partial class Product
+            {
+                public Money Price { get; private set; } = null!;
+                public static Product Create(Money price) => new() { Price = price };
+            }
+
+            [DtoFor<Product>]
+            public partial record ProductDto;
+            """).Clean();
+
+        var product = run.Dto("ProductDto");
+        var money = run.Dto("MoneyDto");
+        Assert.Contains("public required global::MoneyDto Price { get; init; }", product);
+        Assert.Contains("public static MoneyDto FromValueObject(global::Money source) =>", money);
+        Assert.Contains("public global::Money ToValueObject() =>", money);
+    }
+
+    // ---------------------------------------------------------------- nested DTOs
+
+    [Fact]
+    public void NestedEntity_GetsSharedDtoBesideRoot()
+    {
+        var run = DtoHarness.Run(Orders,
+            """
+            using Majal;
+
+            namespace Api
+            {
+                [DtoFor<global::Order>]
+                public partial record OrderDto;
+
+                [DtoFor<global::Order>(Directions = MapDirection.ToDto)]
+                public partial record OrderSummaryDto;
+            }
+            """);
+
+        Assert.Empty(run.Errors);
+        var line = run.Dto("Api.OrderLineDto");
+        Assert.Contains("namespace Api;", line);
+        Assert.Contains("public partial record OrderLineDto", line);
+        Assert.Contains("IReadOnlyList<global::Api.OrderLineDto> Lines", run.Dto("Api.OrderDto"));
+        Assert.Contains("IReadOnlyList<global::Api.OrderLineDto> Lines", run.Dto("Api.OrderSummaryDto"));
+    }
+
+    [Fact]
+    public void NestedEntity_ReusesDeclaredDto()
+    {
+        var run = DtoHarness.Run(Orders,
+            """
+            using Majal;
+
+            [DtoFor<OrderLine>]
+            public partial record LineDto;
+
+            [DtoFor<Order>]
+            public partial record OrderDto;
+            """);
+
+        Assert.Empty(run.Errors);
+        Assert.False(run.HasDto("OrderLineDto"));
+        Assert.Contains("IReadOnlyList<global::LineDto> Lines", run.Dto("OrderDto"));
+    }
+
+    [Fact]
+    public void DtoMember_Dto_PicksNestedDto()
+    {
+        var run = DtoHarness.Run(Orders,
+            """
+            using Majal;
+
+            [DtoFor<OrderLine>]
+            public partial record LineDto;
+
+            [DtoFor<OrderLine>]
+            public partial record OtherLineDto;
+
+            [DtoFor<Order>]
+            [DtoMember("Lines", Dto = typeof(OtherLineDto))]
+            public partial record OrderDto;
+            """);
+
+        Assert.Empty(run.Errors);
+        Assert.Empty(run.Reported("MJ106"));
+        Assert.Contains("IReadOnlyList<global::OtherLineDto> Lines", run.Dto("OrderDto"));
+    }
+
+    [Fact]
+    public void AmbiguousDeclaredDtos_ReportMJ106()
+    {
+        var run = DtoHarness.Run(Orders,
+            """
+            using Majal;
+
+            [DtoFor<OrderLine>]
+            public partial record LineDto;
+
+            [DtoFor<OrderLine>]
+            public partial record OtherLineDto;
+
+            [DtoFor<Order>]
+            public partial record OrderDto;
+            """);
+
+        Assert.Single(run.Reported("MJ106"));
+    }
+
+    [Fact]
+    public void PerRootMode_NestsDtoInsideRoot()
+    {
+        var run = DtoHarness.Run(Orders,
+            """
+            using Majal;
+
+            namespace Api
+            {
+                [DtoFor<global::Order>(NestedDtos = NestedDtoMode.PerRoot)]
+                public partial record OrderDto;
+            }
+            """);
+
+        Assert.Empty(run.Errors);
+        var line = run.Dto("Api.OrderDto.OrderDtoOrderLineDto");
+        Assert.Contains("partial record OrderDto\n{", line);
+        Assert.Contains("IReadOnlyList<global::Api.OrderDto.OrderDtoOrderLineDto> Lines", run.Dto("Api.OrderDto"));
+    }
+
+    [Fact]
+    public void Prefix_AppliesToImplicitDtos()
+    {
+        var run = DtoHarness.Run(Orders,
+            """
+            using Majal;
+
+            [DtoFor<Order>(Prefix = "Admin")]
+            public partial record OrderDto;
+            """);
+
+        Assert.Empty(run.Errors);
+        Assert.Contains("IReadOnlyList<global::AdminOrderLineDto> Lines", run.Dto("OrderDto"));
+        Assert.True(run.HasDto("AdminOrderLineDto"));
+    }
+
+    [Fact]
+    public void OwnConfig_DoesNotLeakIntoNestedDtos()
+    {
+        var run = DtoHarness.Run(Orders,
+            """
+            using Majal;
+
+            [DtoFor<Order>]
+            [DtoIgnore("Quantity")]
+            public partial record OrderDto;
+            """);
+
+        Assert.Contains("Quantity { get; init; }", run.Dto("OrderLineDto"));
+        Assert.Single(run.Reported("MJ107"));
+    }
+
+    [Fact]
+    public void DottedIgnore_ReachesNestedDto()
+    {
+        var run = DtoHarness.Run(
+            """
+            using Majal;
+
+            [Entity]
+            public partial class Address
+            {
+                public string Street { get; private set; } = "";
+                public string City { get; private set; } = "";
+                public static Address Create(string street, string city) => new() { Street = street, City = city };
+            }
+
+            [Entity]
             public partial class User
             {
-                public static User Create(string name, int age) => new User();
+                public Address Address { get; private set; } = null!;
+                public static User Create(Address address) => new() { Address = address };
             }
 
             [DtoFor<User>]
-            [DtoMember("Name", Nullable = true)]
+            [DtoIgnore("Address.City")]
             public partial record UserDto;
-            """;
+            """);
 
-        var compilation = CreateCompilation(source);
-        var generator = new DtoForGenerator();
-
-        var driver = CSharpGeneratorDriver.Create(generator);
-        var result = driver.RunGenerators(compilation, TestContext.Current.CancellationToken);
-
-        var runResult = result.GetRunResult();
-        var dto = runResult.GeneratedTrees
-            .FirstOrDefault(t => t.FilePath.Contains("UserDto.g.cs", StringComparison.OrdinalIgnoreCase))?
-            .ToString();
-
-        Assert.NotNull(dto);
-        Assert.Contains("public global::System.String? Name { get; init; }", dto);
-        Assert.DoesNotContain("public required global::System.String Name { get; init; }", dto);
-        Assert.Contains("public required global::System.Int32 Age { get; init; }", dto);
+        Assert.Empty(run.Errors);
+        var address = run.Dto("AddressDto");
+        Assert.DoesNotContain("City { get; init; }", address);
+        Assert.Contains("public global::Address ToEntity(string city) =>", address);
+        Assert.Contains("public global::User ToEntity(global::Address address) =>", run.Dto("UserDto"));
     }
 
-
     [Fact]
-    public void GeneratesRecursiveNestedDtoWithCollections()
+    public void TypeRules_CascadeIntoNestedDtos()
     {
-        const string source =
+        var run = DtoHarness.Run(Money,
             """
             using Majal;
             using System.Collections.Generic;
 
             [Entity]
-            public partial class Order
+            public partial class Line
             {
-                public static Order Create(string orderNumber, IEnumerable<LineItem> items) => new Order();
+                public Money Price { get; private set; } = null!;
+                public static Line Create(Money price) => new() { Price = price };
             }
 
             [Entity]
-            public partial class LineItem
+            public partial class Cart
             {
-                public static LineItem Create(string productName, int quantity) => new LineItem();
+                public List<Line> Lines { get; private set; } = [];
+                public static Cart Create(List<Line> lines) => new() { Lines = lines };
             }
 
-            [DtoFor<Order>]
-            public partial record OrderDto;
-            """;
+            [DtoFor<Cart>]
+            [DtoFlatten<Money>]
+            public partial record CartDto;
+            """).Clean();
 
-        var compilation = CreateCompilation(source);
-        var generator = new DtoForGenerator();
-
-        var driver = CSharpGeneratorDriver.Create(generator);
-        var result = driver.RunGenerators(compilation, TestContext.Current.CancellationToken);
-
-        var runResult = result.GetRunResult();
-        var orderDto = runResult.GeneratedTrees
-            .FirstOrDefault(t => t.FilePath.Contains("OrderDto.g.cs", StringComparison.OrdinalIgnoreCase))?
-            .ToString();
-
-        Assert.NotNull(orderDto);
-        Assert.Contains($"public required {GenericsNamespace}.IEnumerable<OrderDtoLineItemDto> Items {{ get; init; }}",
-            orderDto);
-        Assert.Contains("public partial record OrderDtoLineItemDto", orderDto);
+        Assert.Contains("PriceAmount { get; init; }", run.Dto("LineDto"));
+        Assert.False(run.HasDto("MoneyDto"));
     }
 
     [Fact]
-    public void TerminatesMutualEntityCycle()
+    public void ImplicitNameCollision_ReportsMJ104()
     {
-        const string source =
+        var run = DtoHarness.Run(
+            """
+            using Majal;
+
+            namespace A
+            {
+                [Entity]
+                public partial class Item
+                {
+                    public string Name { get; private set; } = "";
+                    public static Item Create(string name) => new() { Name = name };
+                }
+            }
+
+            namespace B
+            {
+                [Entity]
+                public partial class Item
+                {
+                    public int Count { get; private set; }
+                    public static Item Create(int count) => new() { Count = count };
+                }
+            }
+
+            [Entity]
+            public partial class Holder
+            {
+                public A.Item First { get; private set; } = null!;
+                public B.Item Second { get; private set; } = null!;
+                public static Holder Create(A.Item first, B.Item second) => new() { First = first, Second = second };
+            }
+
+            [DtoFor<Holder>]
+            public partial record HolderDto;
+            """);
+
+        Assert.Single(run.Reported("MJ104"));
+        Assert.DoesNotContain(run.Errors, e => e.Id.StartsWith("CS", StringComparison.Ordinal));
+        Assert.Contains("public global::Holder ToEntity(global::B.Item second) =>", run.Dto("HolderDto"));
+    }
+
+    // ---------------------------------------------------------------- cycles
+
+    [Fact]
+    public void SelfCycle_IsCutAndReported()
+    {
+        var run = DtoHarness.Run(Tree,
+            """
+            using Majal;
+
+            [DtoFor<Node>]
+            public partial record NodeDto;
+            """);
+
+        Assert.NotEmpty(run.Reported("MJ103"));
+        Assert.Contains("Parent = default!,", run.Dto("NodeDto"));
+    }
+
+    [Fact]
+    public void SelfCycle_AsIdBreaksIt()
+    {
+        var dto = DtoHarness.Run(Tree,
+            """
+            using Majal;
+
+            [DtoFor<Node>(Directions = MapDirection.ToDto)]
+            [DtoMember("Parent", AsId = true)]
+            public partial record NodeDto;
+            """).Clean().Dto("NodeDto");
+
+        Assert.Contains("ParentId { get; init; }", dto);
+        Assert.DoesNotContain("NodeDto? Parent", dto);
+    }
+
+    [Fact]
+    public void SelfCycle_IgnoreBreaksIt()
+    {
+        var dto = DtoHarness.Run(Tree,
+            """
+            using Majal;
+
+            [DtoFor<Node>]
+            [DtoIgnore("Parent")]
+            public partial record NodeDto;
+            """).Dto("NodeDto");
+
+        Assert.DoesNotContain("Parent {", dto);
+        Assert.Contains("public global::Node ToEntity(global::Node? parent) =>", dto);
+    }
+
+    [Fact]
+    public void MutualCycle_IsReported()
+    {
+        var run = DtoHarness.Run(
             """
             using Majal;
 
             [Entity]
             public partial class Parent
             {
-                public static Parent Create(Child child) => new Parent();
+                public Child Child { get; private set; } = null!;
+                public static Parent Create(Child child) => new() { Child = child };
             }
 
             [Entity]
             public partial class Child
             {
-                public static Child Create(Parent parent) => new Child();
+                public Parent Parent { get; private set; } = null!;
+                public static Child Create(Parent parent) => new() { Parent = parent };
             }
 
             [DtoFor<Parent>]
             public partial record ParentDto;
-            """;
+            """);
 
-        var compilation = CreateCompilation(source);
-        var result = CSharpGeneratorDriver.Create(new DtoForGenerator())
-            .RunGenerators(compilation, TestContext.Current.CancellationToken)
-            .GetRunResult();
-
-        var generated = result.GeneratedTrees
-            .FirstOrDefault(t => t.FilePath.Contains("ParentDto.g.cs", StringComparison.OrdinalIgnoreCase))?
-            .ToString();
-
-        Assert.NotNull(generated);
-        Assert.Equal(1, generated.Split("public partial record ParentDtoChildDto").Length - 1);
-        Assert.Contains("public required ParentDto Parent { get; init; }", generated);
-        AssertNoCompilationErrors(compilation, result);
+        var cycle = Assert.Single(run.Reported("MJ103"));
+        Assert.Contains("ParentDto.Child", cycle.GetMessage());
     }
 
     [Fact]
-    public void DeduplicatesSharedNestedEntity()
+    public void ReverseOnlyRecursion_HasNoCycle()
     {
-        const string source =
+        var run = DtoHarness.Run(Tree,
+            """
+            using Majal;
+
+            [DtoFor<Node>(Directions = MapDirection.ToEntity)]
+            public partial record NodeDto;
+            """);
+
+        Assert.Empty(run.Reported("MJ103"));
+        Assert.Empty(run.Errors);
+    }
+
+    // ---------------------------------------------------------------- polymorphism
+
+    [Fact]
+    public void AbstractSource_GeneratesPolymorphicDto()
+    {
+        var run = DtoHarness.Run(Payments,
+            """
+            using Majal;
+
+            [DtoFor<Payment>]
+            public partial record PaymentDto;
+            """);
+
+        Assert.Empty(run.Errors);
+        var dto = run.Dto("PaymentDto");
+        Assert.Contains("JsonPolymorphic", dto);
+        Assert.Contains("JsonDerivedType(typeof(global::PaymentDto.CardPaymentDto)", dto);
+        Assert.Contains("public required decimal Amount { get; init; }", dto);
+        Assert.Contains("public partial record CardPaymentDto : global::PaymentDto", dto);
+        Assert.Contains("global::CardPayment derived => global::PaymentDto.CardPaymentDto.FromEntity(derived),", dto);
+        Assert.Contains("global::PaymentDto.CardPaymentDto derived => derived.ToEntity(),", dto);
+        Assert.Contains("public new global::CardPayment ToEntity() =>", dto);
+    }
+
+    [Fact]
+    public void AbstractSource_UsedAsMember_GetsPolymorphicNestedDto()
+    {
+        var run = DtoHarness.Run(Payments,
             """
             using Majal;
 
             [Entity]
-            public partial class Address
+            public partial class Checkout
             {
-                public static Address Create(string street) => new Address();
+                public Payment Payment { get; private set; } = null!;
+                public static Checkout Create(Payment payment) => new() { Payment = payment };
             }
 
-            [Entity]
-            public partial class Order
-            {
-                public static Order Create(Address shipping, Address billing) => new Order();
-            }
+            [DtoFor<Checkout>]
+            public partial record CheckoutDto;
+            """);
 
-            [DtoFor<Order>]
-            public partial record OrderDto;
-            """;
-
-        var compilation = CreateCompilation(source);
-        var result = CSharpGeneratorDriver.Create(new DtoForGenerator())
-            .RunGenerators(compilation, TestContext.Current.CancellationToken)
-            .GetRunResult();
-
-        var generated = result.GeneratedTrees
-            .FirstOrDefault(t => t.FilePath.Contains("OrderDto.g.cs", StringComparison.OrdinalIgnoreCase))?
-            .ToString();
-
-        Assert.NotNull(generated);
-        Assert.Contains("public required OrderDtoAddressDto Shipping { get; init; }", generated);
-        Assert.Contains("public required OrderDtoAddressDto Billing { get; init; }", generated);
-        Assert.Equal(1, generated.Split("public partial record OrderDtoAddressDto").Length - 1);
-        AssertNoCompilationErrors(compilation, result);
+        Assert.Empty(run.Errors);
+        Assert.Contains("public required global::PaymentDto Payment { get; init; }", run.Dto("CheckoutDto"));
+        Assert.Contains("CardPaymentDto", run.Dto("PaymentDto"));
     }
 
     [Fact]
-    public void GeneratesDtoForDerivedEntityWithFactoryMethod()
+    public void Polymorphic_OwnConfigAppliesToDerivedDtos()
     {
-        const string source =
+        var run = DtoHarness.Run(Payments,
             """
             using Majal;
 
-            [Entity]
-            public abstract partial class OrderBase
-            {
-            }
+            [DtoFor<Payment>(Directions = MapDirection.ToDto)]
+            [DtoIgnore("Last4")]
+            public partial record PaymentDto;
+            """);
 
-            public class Order : OrderBase
-            {
-                public static Order Create(string orderNumber) => new Order();
-            }
-
-            [DtoFor<Order>]
-            public partial record OrderDto;
-            """;
-
-        var compilation = CreateCompilation(source);
-        var generator = new DtoForGenerator();
-
-        var driver = CSharpGeneratorDriver.Create(generator);
-        var result = driver.RunGenerators(compilation, TestContext.Current.CancellationToken);
-
-        var runResult = result.GetRunResult();
-        var dto = runResult.GeneratedTrees
-            .FirstOrDefault(t => t.FilePath.Contains("OrderDto.g.cs", StringComparison.OrdinalIgnoreCase))?
-            .ToString();
-
-        Assert.NotNull(dto);
-        Assert.Contains("public partial record OrderDto", dto);
-        Assert.Contains("public required global::System.String OrderNumber { get; init; }", dto);
-    }
-    
-    [Fact]
-    public void GeneratesPrefixedNestedDto()
-    {
-        const string source =
-            """
-            using Majal;
-
-            [assembly: DtoConfig(Prefix = "")]
-
-            [Entity]
-            public abstract partial class LineItemBase
-            {
-            }
-
-            public class LineItem : LineItemBase
-            {
-                public static LineItem Create(string productName) => new LineItem();
-            }
-
-            [Entity]
-            public partial class Order
-            {
-                public static Order Create(LineItemBase item) => new Order();
-            }
-
-            [DtoFor<Order>]
-            public partial record OrderDto;
-            """;
-
-        var compilation = CreateCompilation(source);
-        var generator = new DtoForGenerator();
-
-        var driver = CSharpGeneratorDriver.Create(generator);
-        var result = driver.RunGenerators(compilation, TestContext.Current.CancellationToken);
-
-        var runResult = result.GetRunResult();
-        var dto = runResult.GeneratedTrees
-            .FirstOrDefault(t => t.FilePath.Contains("OrderDto.g.cs", StringComparison.OrdinalIgnoreCase))?
-            .ToString();
-
-        Assert.NotNull(dto);
-        Assert.Contains("public required LineItemBaseDto Item { get; init; }", dto);
-        Assert.Contains("public abstract partial record LineItemBaseDto", dto);
-        Assert.Contains("public partial record LineItemDto : LineItemBaseDto", dto);
+        Assert.Empty(run.Errors);
+        Assert.DoesNotContain("Last4", run.Dto("PaymentDto"));
     }
 
-    [Fact]
-    public void GeneratesNestedDtoForEntityDerivedFromAbstractBase()
-    {
-        const string source =
-            """
-            using Majal;
-            
-            [assembly: DtoConfig(Prefix = "")]
-
-            [Entity]
-            public abstract partial class LineItemBase
-            {
-            }
-
-            public class LineItem : LineItemBase
-            {
-                public static LineItem Create(string productName) => new LineItem();
-            }
-
-            [Entity]
-            public partial class Order
-            {
-                public static Order Create(LineItemBase item) => new Order();
-            }
-
-            [DtoFor<Order>]
-            public partial record OrderDto;
-            """;
-
-        var compilation = CreateCompilation(source);
-        var generator = new DtoForGenerator();
-
-        var driver = CSharpGeneratorDriver.Create(generator);
-        var result = driver.RunGenerators(compilation, TestContext.Current.CancellationToken);
-
-        var runResult = result.GetRunResult();
-        var dto = runResult.GeneratedTrees
-            .FirstOrDefault(t => t.FilePath.Contains("OrderDto.g.cs", StringComparison.OrdinalIgnoreCase))?
-            .ToString();
-
-        Assert.NotNull(dto);
-        Assert.Contains("public required LineItemBaseDto Item { get; init; }", dto);
-        Assert.Contains("public abstract partial record LineItemBaseDto", dto);
-        Assert.Contains("public partial record LineItemDto : LineItemBaseDto", dto);
-    }
+    // ---------------------------------------------------------------- configuration
 
     [Fact]
-    public void GeneratesPolymorphicDtoForAbstractRootWithoutPrefixOverride()
+    public void Ignore_BecomesToEntityParameter()
     {
-        const string source =
-            """
-            using Majal;
-            using System;
-
-            [Entity]
-            public abstract partial class Project
-            {
-            }
-
-            public class StrategicProject : Project
-            {
-                public static StrategicProject Create(string name, string strategy, DayOfWeek[] offDays) =>
-                    new StrategicProject();
-            }
-
-            public class OperationalProject : Project
-            {
-                public static OperationalProject Create(string name, string operations) =>
-                    new OperationalProject();
-            }
-
-
-            [DtoFor<Project>]
-            public partial record ProjectDto;
-            """;
-
-        var compilation = CreateCompilation(source);
-        var generator = new DtoForGenerator();
-
-        var driver = CSharpGeneratorDriver.Create(generator);
-        var result = driver.RunGenerators(compilation, TestContext.Current.CancellationToken);
-
-        var runResult = result.GetRunResult();
-        var dto = runResult.GeneratedTrees
-            .FirstOrDefault(t => t.FilePath.Contains("ProjectDto.g.cs", StringComparison.OrdinalIgnoreCase))?
-            .ToString();
-
-        Assert.NotNull(dto);
-        Assert.Contains("public abstract partial record ProjectDto", dto);
-        Assert.Contains("public partial record ProjectDtoStrategicProjectDto : ProjectDto", dto);
-        Assert.Contains("public partial record ProjectDtoOperationalProjectDto : ProjectDto", dto);
-        Assert.Contains(
-            $"""[{JsonSerializationNamespace}.JsonDerivedType(typeof(ProjectDtoStrategicProjectDto), typeDiscriminator: "strategicProject")]""",
-            dto);
-        Assert.Contains(
-            $"""[{JsonSerializationNamespace}.JsonDerivedType(typeof(ProjectDtoOperationalProjectDto), typeDiscriminator: "operationalProject")]""",
-            dto);
-    }
-
-    [Fact]
-    public void GeneratesPolymorphicDtoForAbstractRootWithPrefixOverride()
-    {
-        const string source =
-            """
-            using Majal;
-            using System;
-
-            [Entity]
-            public abstract partial class Project
-            {
-            }
-
-            public class StrategicProject : Project
-            {
-                public static StrategicProject Create(string name, string strategy, DayOfWeek[] offDays) =>
-                    new StrategicProject();
-            }
-
-            public class OperationalProject : Project
-            {
-                public static OperationalProject Create(string name, string operations) =>
-                    new OperationalProject();
-            }
-
-
-            [DtoFor<Project>(Prefix = "")]
-            public partial record ProjectDto;
-            """;
-
-        var compilation = CreateCompilation(source);
-        var generator = new DtoForGenerator();
-
-        var driver = CSharpGeneratorDriver.Create(generator);
-        var result = driver.RunGenerators(compilation, TestContext.Current.CancellationToken);
-
-        var runResult = result.GetRunResult();
-        var dto = runResult.GeneratedTrees
-            .FirstOrDefault(t => t.FilePath.Contains("ProjectDto.g.cs", StringComparison.OrdinalIgnoreCase))?
-            .ToString();
-
-        Assert.NotNull(dto);
-        Assert.Contains(
-            $"[{JsonSerializationNamespace}.JsonPolymorphic(UnknownDerivedTypeHandling = {JsonSerializationNamespace}.JsonUnknownDerivedTypeHandling.FailSerialization)]",
-            dto);
-        Assert.Contains(
-            $"""[{JsonSerializationNamespace}.JsonDerivedType(typeof(StrategicProjectDto), typeDiscriminator: "strategicProject")]""",
-            dto);
-        Assert.Contains(
-            $"""[{JsonSerializationNamespace}.JsonDerivedType(typeof(OperationalProjectDto), typeDiscriminator: "operationalProject")]""",
-            dto);
-        Assert.Contains("public abstract partial record ProjectDto", dto);
-        Assert.Contains("public partial record StrategicProjectDto : ProjectDto", dto);
-        Assert.Contains("public partial record OperationalProjectDto : ProjectDto", dto);
-        Assert.Contains("public required global::System.String Name { get; init; }", dto);
-        Assert.Equal(1, dto.Split("public required global::System.String Name { get; init; }").Length - 1);
-        Assert.Contains("public required global::System.String Strategy { get; init; }", dto);
-        Assert.Contains(
-            $"public required {GenericsNamespace}.IEnumerable<global::System.DayOfWeek> OffDays {{ get; init; }}", dto);
-        Assert.Contains("public required global::System.String Operations { get; init; }", dto);
-    }
-
-    [Fact]
-    public void GeneratesPolymorphicDtoWithMultipleDerivedTypes()
-    {
-        const string source =
-            """
-            using Majal;
-            using System;
-
-            [Entity]
-            public abstract partial class Project
-            {
-            }
-
-            public class StrategicProject : Project
-            {
-                public static StrategicProject Create(string name, string strategy, DayOfWeek[] offDays) => 
-                    new StrategicProject();
-            }
-
-            public class OperationalProject : Project
-            {
-                public static OperationalProject Create(string name, string operations) => 
-                    new OperationalProject();
-            }
-
-            [Entity]
-            public partial class Team 
-            {
-                public static Team Create(string name, Project project) => 
-                    new Team();
-            }
-
-
-            [DtoFor<Team>(Prefix = "")]
-            public partial record TeamDto;
-            """;
-
-        var compilation = CreateCompilation(source);
-        var generator = new DtoForGenerator();
-
-        var driver = CSharpGeneratorDriver.Create(generator);
-        var result = driver.RunGenerators(compilation, TestContext.Current.CancellationToken);
-
-        var runResult = result.GetRunResult();
-        var dto = runResult.GeneratedTrees
-            .FirstOrDefault(t => t.FilePath.Contains("TeamDto.g.cs", StringComparison.OrdinalIgnoreCase))?
-            .ToString();
-
-        Assert.NotNull(dto);
-        Assert.Contains(
-            $"[{JsonSerializationNamespace}.JsonPolymorphic(UnknownDerivedTypeHandling = {JsonSerializationNamespace}.JsonUnknownDerivedTypeHandling.FailSerialization)]",
-            dto);
-        Assert.Contains(
-            $"""[{JsonSerializationNamespace}.JsonDerivedType(typeof(StrategicProjectDto), typeDiscriminator: "strategicProject")]""",
-            dto);
-        Assert.Contains(
-            $"""[{JsonSerializationNamespace}.JsonDerivedType(typeof(OperationalProjectDto), typeDiscriminator: "operationalProject")]""",
-            dto);
-        Assert.Contains("public abstract partial record ProjectDto", dto);
-        Assert.Contains("public partial record StrategicProjectDto : ProjectDto", dto);
-        Assert.Contains("public partial record OperationalProjectDto : ProjectDto", dto);
-        Assert.Contains("public required global::System.String Name { get; init; }", dto);
-        Assert.Equal(2, dto.Split("public required global::System.String Name { get; init; }").Length - 1);
-        Assert.Contains("public required global::System.String Strategy { get; init; }", dto);
-        Assert.Contains(
-            $"public required {GenericsNamespace}.IEnumerable<global::System.DayOfWeek> OffDays {{ get; init; }}", dto);
-        Assert.Contains("public required global::System.String Operations { get; init; }", dto);
-    }
-
-
-    [Fact]
-    public void GeneratesDtoWithoutNonParsableTypes()
-    {
-        const string source =
-            """
-            using Majal;
-            using System.Globalization;
-
-            [ValueObject<string>]
-            public readonly partial struct ProjectName;
-
-            [Entity]
-            public partial class Project
-            {
-                public static Project Create(ProjectName name, ProjectTranslation[] translations) => 
-                    new Project();
-            }
-
-
-            [Entity]
-            public partial class ProjectTranslation
-            {
-                public static ProjectTranslation Create(ProjectName displayName, CultureInfo culture) => 
-                    new ProjectTranslation();
-            }
-
-            [DtoFor<Project>]
-            public partial record ProjectDto;
-            """;
-
-        var compilation = CreateCompilation(source);
-
-
-        var driver = CSharpGeneratorDriver.Create(new DtoForGenerator(), new ValueObjectGenerator(),
-            new EntityGenerator(), new AggregateGenerator());
-
-        var result = driver.RunGenerators(compilation, TestContext.Current.CancellationToken);
-
-        var runResult = result.GetRunResult();
-        var dto = runResult.GeneratedTrees
-            .FirstOrDefault(t => t.FilePath.Contains("ProjectDto.g.cs", StringComparison.OrdinalIgnoreCase))?
-            .ToString();
-
-        Assert.NotNull(dto);
-        Assert.Contains("public partial record ProjectDto", dto);
-        Assert.Contains("public required global::System.String Name { get; init; }", dto);
-        Assert.DoesNotContain("public required global::System.Globalization.CultureInfo Culture { get; init; }", dto);
-    }
-
-    [Fact]
-    public void FlattensNonGenericValueObjectWithSingleProperty()
-    {
-        const string source =
-            """
-            using Majal;
-
-            [ValueObject]
-            public partial class Email
-            {
-                public static Email Create(string value) => new Email();
-            }
-
-            [Entity]
-            public partial class User
-            {
-                public static User Create(string name, Email email) => new User();
-            }
-
-            [DtoFor<User>]
-            public partial record UserDto;
-            """;
-
-        var compilation = CreateCompilation(source);
-        var generator = new DtoForGenerator();
-        var driver =
-            CSharpGeneratorDriver.Create(generator);
-        var result = driver.RunGenerators(compilation, TestContext.Current.CancellationToken);
-
-        var runResult = result.GetRunResult();
-        var userDto = runResult.GeneratedTrees
-            .FirstOrDefault(t => t.FilePath.Contains("UserDto.g.cs", StringComparison.OrdinalIgnoreCase))?
-            .ToString();
-
-        Assert.NotNull(userDto);
-        Assert.Contains("public required global::System.String Email { get; init; }", userDto);
-        Assert.DoesNotContain("EmailDto", userDto);
-    }
-
-    [Fact]
-    public void ExcludesSpecifiedTypeFromGeneratedDto()
-    {
-        const string source =
-            """
-            using Majal;
-
-            [Entity]
-            public partial class Address
-            {
-                public static Address Create(string street, string city) => new Address();
-            }
-
-            [Entity]
-            public partial class User
-            {
-                public static User Create(string name, Address address) => new User();
-            }
-
-            [DtoFor<User>]
-            [DtoIgnoreType<Address>]
-            public partial record UserDto;
-            """;
-
-        var compilation = CreateCompilation(source);
-        var generator = new DtoForGenerator();
-        var driver = CSharpGeneratorDriver.Create(generator);
-        var result = driver.RunGenerators(compilation, TestContext.Current.CancellationToken);
-
-        var runResult = result.GetRunResult();
-        var dto = runResult.GeneratedTrees
-            .FirstOrDefault(t => t.FilePath.Contains("UserDto.g.cs", StringComparison.OrdinalIgnoreCase))?
-            .ToString();
-
-        Assert.NotNull(dto);
-        Assert.Contains("public required global::System.String Name { get; init; }", dto);
-        Assert.DoesNotContain("Address", dto);
-    }
-
-    [Fact]
-    public void ExcludesSpecificPropertiesFromNestedDtoType()
-    {
-        const string source =
-            """
-            using Majal;
-
-            [Entity]
-            public partial class Address
-            {
-                public static Address Create(string street, string city) => new Address();
-            }
-
-            [Entity]
-            public partial class User
-            {
-                public static User Create(string name, Address address) => new User();
-            }
-
-            [DtoFor<User>]
-            [DtoIgnore("Address.City")]
-            public partial record UserDto;
-            """;
-
-        var compilation = CreateCompilation(source);
-        var generator = new DtoForGenerator();
-        var driver = CSharpGeneratorDriver.Create(generator);
-        var result = driver.RunGenerators(compilation, TestContext.Current.CancellationToken);
-
-        var runResult = result.GetRunResult();
-        var dto = runResult.GeneratedTrees
-            .FirstOrDefault(t => t.FilePath.Contains("UserDto.g.cs", StringComparison.OrdinalIgnoreCase))?
-            .ToString();
-
-        Assert.NotNull(dto);
-        Assert.Contains("public required UserDtoAddressDto Address { get; init; }", dto);
-        Assert.Contains("public partial record UserDtoAddressDto", dto);
-        Assert.Contains("public required global::System.String Street { get; init; }", dto);
-        Assert.DoesNotContain("City { get; init; }", dto);
-    }
-
-    [Fact]
-    public void ExcludesPropertiesByNameFromGeneratedDto()
-    {
-        const string source =
+        var run = DtoHarness.Run(
             """
             using Majal;
 
             [Entity]
             public partial class User
             {
-                public static User Create(string name, string password) => new User();
+                public string Name { get; private set; } = "";
+                public string Secret { get; private set; } = "";
+                public int Age { get; private set; }
+                public static User Create(string name, string secret, int age) => new() { Name = name, Secret = secret, Age = age };
             }
 
             [DtoFor<User>]
-            [DtoIgnore("Password")]
+            [DtoIgnore("Secret", "Age")]
             public partial record UserDto;
-            """;
+            """);
 
-        var compilation = CreateCompilation(source);
-        var generator = new DtoForGenerator();
-        var driver = CSharpGeneratorDriver.Create(generator);
-        var result = driver.RunGenerators(compilation, TestContext.Current.CancellationToken);
-
-        var runResult = result.GetRunResult();
-        var dto = runResult.GeneratedTrees
-            .FirstOrDefault(t => t.FilePath.Contains("UserDto.g.cs", StringComparison.OrdinalIgnoreCase))?
-            .ToString();
-
-        Assert.NotNull(dto);
-        Assert.Contains("public required global::System.String Name { get; init; }", dto);
-        Assert.DoesNotContain("Password", dto);
+        var dto = run.Dto("UserDto");
+        Assert.DoesNotContain("Secret {", dto);
+        Assert.DoesNotContain("Age {", dto);
+        Assert.Contains("public global::User ToEntity(string secret, int age) =>", dto);
+        Assert.Empty(run.Errors);
     }
 
     [Fact]
-    public void FlattensNonGenericValueObjectWithMultipleProperties()
+    public void IgnoreOnSourceMember_AppliesEverywhere()
     {
-        const string source =
-            """
-            using Majal;
-
-            [ValueObject]
-            public partial class Money
-            {
-                public static Money Create(decimal amount, string currency) => new Money();
-            }
-
-            [Entity]
-            public partial class User
-            {
-                public static User Create(string name, Money money) => new User();
-            }
-
-            [DtoFor<User>]
-            [DtoFlatten<Money>]
-            public partial record UserDto;
-            """;
-
-        var compilation = CreateCompilation(source);
-        var generator = new DtoForGenerator();
-        var driver =
-            CSharpGeneratorDriver.Create(generator);
-        var result = driver.RunGenerators(compilation, TestContext.Current.CancellationToken);
-
-        var runResult = result.GetRunResult();
-        var userDto = runResult.GeneratedTrees
-            .FirstOrDefault(t => t.FilePath.Contains("UserDto.g.cs", StringComparison.OrdinalIgnoreCase))?
-            .ToString();
-
-        Assert.NotNull(userDto);
-        Assert.Contains("public required global::System.Decimal MoneyAmount { get; init; }", userDto);
-        Assert.Contains("public required global::System.String MoneyCurrency { get; init; }", userDto);
-        Assert.DoesNotContain("MoneyDto", userDto);
-    }
-
-    [Fact]
-    public void GeneratesToAggregateConversionMethodForSimpleEntity()
-    {
-        const string source =
+        var dto = DtoHarness.Run(
             """
             using Majal;
 
             [Entity]
             public partial class User
             {
-                public static User Create(string name, int age) => new User();
+                public string Name { get; private set; } = "";
+                [DtoIgnore] public string Hash { get; private set; } = "";
+                public static User Create(string name) => new() { Name = name };
             }
 
             [DtoFor<User>]
             public partial record UserDto;
-            """;
+            """).Clean().Dto("UserDto");
 
-        var compilation = CreateCompilation(source);
-        var generator = new DtoForGenerator();
-
-        var driver = CSharpGeneratorDriver.Create(generator);
-        var result = driver.RunGenerators(compilation, TestContext.Current.CancellationToken);
-
-        var runResult = result.GetRunResult();
-        var dto = runResult.GeneratedTrees
-            .FirstOrDefault(t => t.FilePath.Contains("UserDto.g.cs", StringComparison.OrdinalIgnoreCase))?
-            .ToString();
-
-        Assert.NotNull(dto);
-        Assert.Contains("public global::User ToEntity() =>", dto);
-        Assert.Contains("global::User.Create(", dto);
-        Assert.Contains("name: this.Name,", dto);
-        Assert.Contains("age: this.Age", dto);
-
-        AssertNoCompilationErrors(compilation, runResult);
+        Assert.DoesNotContain("Hash", dto);
     }
 
     [Fact]
-    public void GeneratesFromConversionMethodForReadableProperties()
+    public void IgnoreType_SkipsMembersOfThatType()
     {
-        const string source =
+        var dto = DtoHarness.Run(Money,
             """
             using Majal;
-
-            [Entity]
-            public partial class User
-            {
-                public static User Create(string name, int age) => new User();
-                public string Name { get; init; } = string.Empty;
-                public int Age { get; init; }
-            }
-
-            [DtoFor<User>]
-            public partial record UserDto;
-            """;
-
-        var compilation = CreateCompilation(source);
-        var generator = new DtoForGenerator();
-
-        var driver = CSharpGeneratorDriver.Create(generator);
-        var result = driver.RunGenerators(compilation, TestContext.Current.CancellationToken);
-
-        var runResult = result.GetRunResult();
-        var dto = runResult.GeneratedTrees
-            .FirstOrDefault(t => t.FilePath.Contains("UserDto.g.cs", StringComparison.OrdinalIgnoreCase))?
-            .ToString();
-
-        Assert.NotNull(dto);
-        Assert.Contains("public static UserDto FromEntity(global::User source) =>", dto);
-        Assert.Contains("Name = source.Name,", dto);
-        Assert.Contains("Age = source.Age,", dto);
-        AssertNoCompilationErrors(compilation, runResult);
-    }
-
-    [Fact]
-    public void GeneratesFromConversionMethodForDerivedEntityWithSuppliedValues()
-    {
-        const string source =
-            """
-            using Majal;
-
-            [Entity]
-            public abstract partial class TodoList
-            {
-                public string Name { get; init; } = string.Empty;
-            }
-
-            public class PersonalTodoList : TodoList
-            {
-                public static PersonalTodoList Create(string name, bool isImportant) => new PersonalTodoList();
-            }
-
-            [DtoFor<PersonalTodoList>]
-            public partial record PersonalTodoListDto;
-            """;
-
-        var compilation = CreateCompilation(source);
-        var generator = new DtoForGenerator();
-
-        var driver = CSharpGeneratorDriver.Create(generator);
-        var result = driver.RunGenerators(compilation, TestContext.Current.CancellationToken);
-
-        var runResult = result.GetRunResult();
-        var dto = runResult.GeneratedTrees
-            .FirstOrDefault(t => t.FilePath.Contains("PersonalTodoListDto.g.cs", StringComparison.OrdinalIgnoreCase))?
-            .ToString();
-
-        Assert.NotNull(dto);
-        Assert.Contains("public static PersonalTodoListDto FromEntity(global::PersonalTodoList source) =>", dto);
-        Assert.Contains("Name = source.Name,", dto);
-        AssertNoCompilationErrors(compilation, runResult);
-    }
-
-    [Fact]
-    public void GeneratesFromConversionMethodForNestedEntity()
-    {
-        const string source =
-            """
-            using Majal;
-
-            [Entity]
-            public partial class Address
-            {
-                public string Street { get; init; } = string.Empty;
-
-                public static Address Create(string street) => new Address();
-            }
-
-            [Entity]
-            public partial class User
-            {
-                public string Name { get; init; } = string.Empty;
-                public Address Address { get; init; } = null!;
-
-                public static User Create(string name, Address address) => new User();
-            }
-
-            [DtoFor<User>]
-            public partial record UserDto;
-            """;
-
-        var compilation = CreateCompilation(source);
-        var generator = new DtoForGenerator();
-
-        var driver = CSharpGeneratorDriver.Create(generator);
-        var result = driver.RunGenerators(compilation, TestContext.Current.CancellationToken);
-
-        var runResult = result.GetRunResult();
-        var dto = runResult.GeneratedTrees
-            .FirstOrDefault(t => t.FilePath.Contains("UserDto.g.cs", StringComparison.OrdinalIgnoreCase))?
-            .ToString();
-
-        Assert.NotNull(dto);
-        Assert.Contains("public static UserDto FromEntity(global::User source) =>", dto);
-        Assert.Contains("Address = UserDtoAddressDto.FromEntity(source.Address),", dto);
-        AssertNoCompilationErrors(compilation, runResult);
-    }
-
-    [Fact]
-    public void GeneratesFromSuppliedParameterForTranslatableLocale()
-    {
-        const string source =
-            """
-            using Majal;
-            using System.Globalization;
-
-            [Entity, Translatable<CultureInfo>]
-            public partial class Note
-            {
-                public string Content { get; init; } = string.Empty;
-
-                public static Note Create(string content, string locale) => new Note();
-            }
-
-            [DtoFor<Note>]
-            public partial record NoteDto;
-            """;
-
-        var compilation = CreateCompilation(source);
-        var generator = new DtoForGenerator();
-
-        var driver = CSharpGeneratorDriver.Create(generator);
-        var result = driver.RunGenerators(compilation, TestContext.Current.CancellationToken);
-
-        var runResult = result.GetRunResult();
-        var dto = runResult.GeneratedTrees
-            .FirstOrDefault(t => t.FilePath.Contains("NoteDto.g.cs", StringComparison.OrdinalIgnoreCase))?
-            .ToString();
-
-        Assert.NotNull(dto);
-        Assert.Contains("public partial record NoteDto : global::Majal.ITranslatable<global::System.Globalization.CultureInfo>", dto);
-        Assert.Contains("public required global::System.Globalization.CultureInfo Locale { get; init; }", dto);
-        Assert.Contains("public static NoteDto FromEntity(global::Note source) =>", dto);
-        AssertNoCompilationErrors(compilation, runResult);
-    }
-
-    [Fact]
-    public void GeneratesToForNestedTranslatableCollection()
-    {
-        const string source =
-            """
-            using Majal;
-            using System.Collections.Generic;
-
-            [ValueObject<string>]
-            public readonly partial struct CategoryDescription
-            {
-                public string Value { get; init; }
-            }
-
-            [Entity, Translatable]
-            public partial class CategoryTranslation
-            {
-                public CategoryDescription Description { get; init; }
-
-                public static CategoryTranslation Create(string description, string locale) => new();
-            }
-
-            [Entity, Aggregate]
-            public partial class Category
-            {
-                public List<CategoryTranslation> Translations { get; private set; } = [];
-
-                public static Category Create(string name, IEnumerable<CategoryTranslation> translations) => new();
-            }
-
-            [DtoFor<Category>]
-            public partial record CategoryDto;
-            """;
-
-        var compilation = CreateCompilation(source);
-        var generator = new DtoForGenerator();
-
-        var driver = CSharpGeneratorDriver.Create(generator);
-        var result = driver.RunGenerators(compilation, TestContext.Current.CancellationToken);
-
-        var runResult = result.GetRunResult();
-        var dto = runResult.GeneratedTrees
-            .FirstOrDefault(t => t.FilePath.Contains("CategoryDto.g.cs", StringComparison.OrdinalIgnoreCase))?
-            .ToString();
-
-        Assert.NotNull(dto);
-        Assert.Contains("public global::Category ToEntity() =>", dto);
-        Assert.Contains("public global::CategoryTranslation ToEntity() =>", dto);
-        AssertNoCompilationErrors(compilation, runResult);
-    }
-
-    [Fact]
-    public void DoesNotGenerateITranslatableForEntityWithoutTranslatableAttribute()
-    {
-        const string source =
-            """
-            using Majal;
-
-            [Entity]
-            public partial class Article : ITranslatable<string>
-            {
-                public string Locale { get; init; } = string.Empty;
-
-                public static Article Create(string locale) => new Article();
-            }
-
-            [DtoFor<Article>]
-            public partial record ArticleDto;
-            """;
-
-        var compilation = CreateCompilation(source);
-        var generator = new DtoForGenerator();
-
-        var driver = CSharpGeneratorDriver.Create(generator);
-        var result = driver.RunGenerators(compilation, TestContext.Current.CancellationToken);
-
-        var runResult = result.GetRunResult();
-        var dto = runResult.GeneratedTrees
-            .FirstOrDefault(t => t.FilePath.Contains("ArticleDto.g.cs", StringComparison.OrdinalIgnoreCase))?
-            .ToString();
-
-        Assert.NotNull(dto);
-        Assert.DoesNotContain("ITranslatable", dto);
-        AssertNoCompilationErrors(compilation, runResult);
-    }
-
-    [Fact]
-    public void GeneratesFromSuppliedParameterForAggregateWithoutReadableProperty()
-    {
-        const string source =
-            """
-            using Majal;
-
-            [Entity<int>, Aggregate]
-            public partial class Warehouse
-            {
-                public static Warehouse Create(int id, string name) => new Warehouse();
-            }
-
-            [Entity, Aggregate]
-            public partial class Shipment
-            {
-                public static Shipment Create(Warehouse origin) => new Shipment();
-            }
-
-            [DtoFor<Shipment>]
-            public partial record ShipmentDto;
-            """;
-
-        var compilation = CreateCompilation(source);
-        var generator = new DtoForGenerator();
-
-        var driver = CSharpGeneratorDriver.Create(generator);
-        var result = driver.RunGenerators(compilation, TestContext.Current.CancellationToken);
-
-        var runResult = result.GetRunResult();
-        var dto = runResult.GeneratedTrees
-            .FirstOrDefault(t => t.FilePath.Contains("ShipmentDto.g.cs", StringComparison.OrdinalIgnoreCase))?
-            .ToString();
-
-        Assert.NotNull(dto);
-        Assert.Contains("public static ShipmentDto FromEntity(global::Shipment source) =>", dto);
-        AssertNoCompilationErrors(compilation, runResult);
-    }
-
-    [Fact]
-    public void GeneratesFromSuppliedParameterForScalarValueObjectWithoutValue()
-    {
-        const string source =
-            """
-            using Majal;
-
-            [ValueObject]
-            public partial class Barcode
-            {
-                public static Barcode Create(string code, string checksum) => new Barcode();
-            }
 
             [Entity]
             public partial class Product
             {
-                public Barcode Identifier { get; init; } = null!;
-
-                public static Product Create(Barcode identifier) => new Product();
+                public string Name { get; private set; } = "";
+                public Money Price { get; private set; } = null!;
+                public static Product Create(string name, Money price) => new() { Name = name, Price = price };
             }
 
-            [DtoFor<Product>]
+            [DtoFor<Product>(Directions = MapDirection.ToDto)]
+            [DtoIgnoreType<Money>]
             public partial record ProductDto;
-            """;
+            """).Clean().Dto("ProductDto");
 
-        var compilation = CreateCompilation(source);
-        var generator = new DtoForGenerator();
-
-        var driver = CSharpGeneratorDriver.Create(generator);
-        var result = driver.RunGenerators(compilation, TestContext.Current.CancellationToken);
-
-        var runResult = result.GetRunResult();
-        var dto = runResult.GeneratedTrees
-            .FirstOrDefault(t => t.FilePath.Contains("ProductDto.g.cs", StringComparison.OrdinalIgnoreCase))?
-            .ToString();
-
-        Assert.NotNull(dto);
-        Assert.Contains("public static ProductDto FromEntity(global::Product source) =>", dto);
-        AssertNoCompilationErrors(compilation, runResult);
+        Assert.DoesNotContain("Price", dto);
     }
 
     [Fact]
-    public void GeneratesFromSuppliedParametersForFlattenedValueObjectWithPartialReadability()
+    public void Nullable_Override_ChangesPropertyAndReverse()
     {
-        const string source =
+        var dto = DtoHarness.Run(
             """
             using Majal;
-
-            [ValueObject]
-            public partial class Money
-            {
-                public decimal Amount { get; init; }
-
-                public static Money Create(decimal amount, string currency) => new Money();
-            }
 
             [Entity]
             public partial class User
             {
-                public string Name { get; init; } = string.Empty;
-                public Money Money { get; init; } = null!;
-
-                public static User Create(string name, Money money) => new User();
+                public string Name { get; private set; } = "";
+                public int Age { get; private set; }
+                public static User Create(string name, int age) => new() { Name = name, Age = age };
             }
 
             [DtoFor<User>]
-            [DtoFlatten<Money>]
+            [DtoMember("Name", Nullable = true)]
+            [DtoMember("Age", Nullable = true)]
             public partial record UserDto;
-            """;
+            """).Clean().Dto("UserDto");
 
-        var compilation = CreateCompilation(source);
-        var generator = new DtoForGenerator();
-
-        var driver = CSharpGeneratorDriver.Create(generator);
-        var result = driver.RunGenerators(compilation, TestContext.Current.CancellationToken);
-
-        var runResult = result.GetRunResult();
-        var dto = runResult.GeneratedTrees
-            .FirstOrDefault(t => t.FilePath.Contains("UserDto.g.cs", StringComparison.OrdinalIgnoreCase))?
-            .ToString();
-
-        Assert.NotNull(dto);
-        Assert.Contains("public static UserDto FromEntity(global::User source) =>", dto);
-        AssertNoCompilationErrors(compilation, runResult);
+        Assert.Contains("public string? Name { get; init; }", dto);
+        Assert.Contains("public int? Age { get; init; }", dto);
+        Assert.Contains("this.Name!", dto);
+        Assert.Contains("this.Age.GetValueOrDefault()", dto);
     }
 
     [Fact]
-    public void GeneratesFromWithNullableOverride()
+    public void MapFrom_ReadsDottedPath()
     {
-        const string source =
-            """
-            using Majal;
-            using System.Globalization;
-
-            [Entity]
-            public abstract partial class Widget
-            {
-                public string Name { get; init; } = string.Empty;
-            }
-
-            public class SpecialWidget : Widget
-            {
-                public static SpecialWidget Create(string name, bool isFeatured, CultureInfo notes) =>
-                    new SpecialWidget();
-            }
-
-            [DtoFor<SpecialWidget>]
-            [DtoMember("IsFeatured", Nullable = true)]
-            public partial record SpecialWidgetDto;
-            """;
-
-        var compilation = CreateCompilation(source);
-        var generator = new DtoForGenerator();
-
-        var driver = CSharpGeneratorDriver.Create(generator);
-        var result = driver.RunGenerators(compilation, TestContext.Current.CancellationToken);
-
-        var runResult = result.GetRunResult();
-        var dto = runResult.GeneratedTrees
-            .FirstOrDefault(t => t.FilePath.Contains("SpecialWidgetDto.g.cs", StringComparison.OrdinalIgnoreCase))?
-            .ToString();
-
-        Assert.NotNull(dto);
-        Assert.Contains("public global::System.Boolean? IsFeatured { get; init; }", dto);
-        Assert.Contains("public static SpecialWidgetDto FromEntity(global::SpecialWidget source) =>", dto);
-        AssertNoCompilationErrors(compilation, runResult);
-    }
-
-    [Fact]
-    public void GeneratesFromWithSourceNameCollision()
-    {
-        const string source =
+        var dto = DtoHarness.Run(Orders,
             """
             using Majal;
 
-            [Entity]
-            public abstract partial class Widget
+            [DtoFor<Order>(Directions = MapDirection.ToDto)]
+            [DtoMember("CustomerName", MapFrom = "Customer.Name")]
+            public partial record OrderDto
             {
-                public string Name { get; init; } = string.Empty;
+                public string CustomerName { get; init; } = "";
             }
+            """).Clean().Dto("OrderDto");
 
-            public class ImportedWidget : Widget
-            {
-                public static ImportedWidget Create(string name, string source) => new ImportedWidget();
-            }
-
-            [DtoFor<ImportedWidget>]
-            public partial record ImportedWidgetDto;
-            """;
-
-        var compilation = CreateCompilation(source);
-        var generator = new DtoForGenerator();
-
-        var driver = CSharpGeneratorDriver.Create(generator);
-        var result = driver.RunGenerators(compilation, TestContext.Current.CancellationToken);
-
-        var runResult = result.GetRunResult();
-        var dto = runResult.GeneratedTrees
-            .FirstOrDefault(t => t.FilePath.Contains("ImportedWidgetDto.g.cs", StringComparison.OrdinalIgnoreCase))?
-            .ToString();
-
-        Assert.NotNull(dto);
-        Assert.Contains("public static ImportedWidgetDto FromEntity(global::ImportedWidget source) =>", dto);
-        AssertNoCompilationErrors(compilation, runResult);
+        Assert.Contains("CustomerName = source.Customer.Name,", dto);
     }
 
     [Fact]
-    public void DoesNotGenerateFromWhenDirectionIsToEntity()
+    public void Using_CallsConverter()
     {
-        const string source =
+        var dto = DtoHarness.Run(
             """
             using Majal;
 
             [Entity]
             public partial class User
             {
-                public static User Create(string name) => new User();
-                public string Name { get; init; } = string.Empty;
+                public string Name { get; private set; } = "";
+                public static User Create(string name) => new() { Name = name };
+            }
+
+            [DtoFor<User>(Directions = MapDirection.ToDto)]
+            [DtoMember("Name", Using = typeof(Upper))]
+            public partial record UserDto;
+
+            public static class Upper
+            {
+                public static string Convert(string value) => value.ToUpperInvariant();
+            }
+            """).Clean().Dto("UserDto");
+
+        Assert.Contains("Name = global::Upper.Convert(source.Name),", dto);
+    }
+
+    [Fact]
+    public void NameMatching_IgnoreCase_MatchesMember()
+    {
+        var dto = DtoHarness.Run(
+            """
+            using Majal;
+
+            [Entity]
+            public partial class User
+            {
+                public string FULLNAME { get; private set; } = "";
+                public static User Create(string fullName) => new() { FULLNAME = fullName };
+            }
+
+            [DtoFor<User>(NameMatching = NameMatchingStrategy.IgnoreCase)]
+            public partial record UserDto;
+            """).Clean().Dto("UserDto");
+
+        Assert.Contains("FullName = source.FULLNAME,", dto);
+    }
+
+    [Fact]
+    public void Include_AddsGeneratedMembers()
+    {
+        var dto = DtoHarness.Run(
+            """
+            using Majal;
+
+            [Entity, Auditable]
+            public partial class User
+            {
+                public string Name { get; private set; } = "";
+                public static User Create(string name) => new() { Name = name };
+            }
+
+            [DtoFor<User>]
+            [DtoInclude("CreatedAt")]
+            public partial record UserDto;
+            """).Clean().Dto("UserDto");
+
+        Assert.Contains("CreatedAt { get; init; }", dto);
+        Assert.Contains("CreatedAt = source.CreatedAt,", dto);
+    }
+
+    [Fact]
+    public void UserDeclaredProperty_IsMapped()
+    {
+        var dto = DtoHarness.Run(
+            """
+            using Majal;
+
+            [Entity]
+            public partial class User
+            {
+                public string Name { get; private set; } = "";
+                public string Nickname { get; private set; } = "";
+                public static User Create(string name) => new() { Name = name };
+            }
+
+            [DtoFor<User>]
+            public partial record UserDto
+            {
+                public string Nickname { get; init; } = "";
+            }
+            """).Clean().Dto("UserDto");
+
+        Assert.Contains("Nickname = source.Nickname,", dto);
+        Assert.DoesNotContain("string Nickname { get; init; }", dto);
+    }
+
+    [Fact]
+    public void Directions_ToDtoOnly_OmitsToEntity()
+    {
+        var dto = DtoHarness.Run(
+            """
+            using Majal;
+
+            [Entity]
+            public partial class User
+            {
+                public string Name { get; private set; } = "";
+                public static User Create(string name) => new() { Name = name };
+            }
+
+            [DtoFor<User>(Directions = MapDirection.ToDto)]
+            public partial record UserDto;
+            """).Clean().Dto("UserDto");
+
+        Assert.Contains("FromEntity", dto);
+        Assert.DoesNotContain("ToEntity", dto);
+    }
+
+    [Fact]
+    public void Directions_ToEntityOnly_OmitsFromEntity()
+    {
+        var dto = DtoHarness.Run(
+            """
+            using Majal;
+
+            [Entity]
+            public partial class User
+            {
+                public string Name { get; private set; } = "";
+                public static User Create(string name) => new() { Name = name };
             }
 
             [DtoFor<User>(Directions = MapDirection.ToEntity)]
             public partial record UserDto;
-            """;
+            """).Clean().Dto("UserDto");
 
-        var compilation = CreateCompilation(source);
-        var generator = new DtoForGenerator();
-
-        var driver = CSharpGeneratorDriver.Create(generator);
-        var result = driver.RunGenerators(compilation, TestContext.Current.CancellationToken);
-
-        var runResult = result.GetRunResult();
-        var dto = runResult.GeneratedTrees
-            .FirstOrDefault(t => t.FilePath.Contains("UserDto.g.cs", StringComparison.OrdinalIgnoreCase))?
-            .ToString();
-
-        Assert.NotNull(dto);
-        Assert.DoesNotContain("FromEntity(", dto);
-        Assert.DoesNotContain("Projection", dto);
-        Assert.Contains("public global::User ToEntity()", dto);
-        AssertNoCompilationErrors(compilation, runResult);
+        Assert.DoesNotContain("FromEntity", dto);
+        Assert.Contains("ToEntity()", dto);
     }
 
     [Fact]
-    public void DoesNotGenerateConversionMethodWhenAggregateReferencedById()
+    public void AssemblyConfig_SetsFactoryMethodName()
     {
-        const string source =
+        var dto = DtoHarness.Run(
             """
             using Majal;
 
-            [Entity<int>, Aggregate]
-            public partial class User
-            {
-                public static User Create(int id, string name) => new User();
-            }
-
-            [Entity, Aggregate]
-            public partial class Order
-            {
-                public static Order Create(User user) => new Order();
-            }
-
-            [DtoFor<Order>]
-            public partial record OrderDto;
-            """;
-
-        var compilation = CreateCompilation(source);
-        var generator = new DtoForGenerator();
-
-        var driver = CSharpGeneratorDriver.Create(generator);
-        var result = driver.RunGenerators(compilation, TestContext.Current.CancellationToken);
-
-        var runResult = result.GetRunResult();
-        var dto = runResult.GeneratedTrees
-            .FirstOrDefault(t => t.FilePath.Contains("OrderDto.g.cs", StringComparison.OrdinalIgnoreCase))?
-            .ToString();
-
-        Assert.NotNull(dto);
-        Assert.DoesNotContain("ToEntity()", dto);
-    }
-
-    [Fact]
-    public void GeneratesToAggregateConversionMethodForScalarValueObject()
-    {
-        const string source =
-            """
-            using Majal;
-
-            [ValueObject]
-            public partial class Email
-            {
-                public static Email Create(string value) => new Email();
-            }
+            [assembly: DtoConfig(FactoryMethod = "New")]
 
             [Entity]
             public partial class User
             {
-                public static User Create(string name, Email email) => new User();
+                public string Name { get; private set; } = "";
+                public static User New(string name) => new() { Name = name };
             }
 
             [DtoFor<User>]
             public partial record UserDto;
-            """;
+            """).Clean().Dto("UserDto");
 
-        var compilation = CreateCompilation(source);
-        var generator = new DtoForGenerator();
-
-        var driver = CSharpGeneratorDriver.Create(generator);
-        var result = driver.RunGenerators(compilation, TestContext.Current.CancellationToken);
-
-        var runResult = result.GetRunResult();
-        var dto = runResult.GeneratedTrees
-            .FirstOrDefault(t => t.FilePath.Contains("UserDto.g.cs", StringComparison.OrdinalIgnoreCase))?
-            .ToString();
-
-        Assert.NotNull(dto);
-        Assert.Contains("public global::User ToEntity() =>", dto);
-        Assert.Contains("global::User.Create(", dto);
-        Assert.Contains("name: this.Name,", dto);
-        Assert.Contains("email: global::Email.Create(this.Email)", dto);
+        Assert.Contains("global::User.New(", dto);
     }
 
     [Fact]
-    public void GeneratesToAggregateConversionMethodForFlattenedValueObject()
+    public void Translatable_LocaleIsToEntityParameter()
     {
-        const string source =
+        var run = DtoHarness.Run(
             """
             using Majal;
 
-            [ValueObject]
-            public partial class Money
+            [Entity, Translatable]
+            public partial class Title
             {
-                public static Money Create(decimal amount, string currency) => new Money();
+                public string Text { get; private set; } = "";
+                public static Title Create(string text) => new() { Text = text, Locale = "en" };
             }
+
+            [DtoFor<Title>]
+            public partial record TitleDto;
+            """);
+
+        Assert.Empty(run.Errors);
+        Assert.Contains("Locale", run.Dto("TitleDto"));
+    }
+
+    // ---------------------------------------------------------------- diagnostics
+
+    [Fact]
+    public void MissingFactory_ReportsMJ101()
+    {
+        var run = DtoHarness.Run(
+            """
+            using Majal;
 
             [Entity]
             public partial class User
             {
-                public static User Create(string name, Money money) => new User();
+                public string Name { get; private set; } = "";
             }
 
             [DtoFor<User>]
-            [DtoFlatten<Money>]
             public partial record UserDto;
-            """;
+            """);
 
-        var compilation = CreateCompilation(source);
-        var generator = new DtoForGenerator();
-
-        var driver = CSharpGeneratorDriver.Create(generator);
-        var result = driver.RunGenerators(compilation, TestContext.Current.CancellationToken);
-
-        var runResult = result.GetRunResult();
-        var dto = runResult.GeneratedTrees
-            .FirstOrDefault(t => t.FilePath.Contains("UserDto.g.cs", StringComparison.OrdinalIgnoreCase))?
-            .ToString();
-
-        Assert.NotNull(dto);
-        Assert.Contains("public global::User ToEntity() =>", dto);
-        Assert.Contains("global::User.Create(", dto);
-        Assert.Contains("name: this.Name,", dto);
-        Assert.Contains("money: global::Money.Create(", dto);
-        Assert.Contains("amount: this.MoneyAmount,", dto);
-        Assert.Contains("currency: this.MoneyCurrency", dto);
-
-        AssertNoCompilationErrors(compilation, runResult);
+        Assert.Single(run.Reported("MJ101"));
     }
 
     [Fact]
-    public void GeneratesToAggregateConversionMethodForNestedEntityCollection()
+    public void UnsupportedParameter_ReportsMJ102_AndBecomesParameter()
     {
-        const string source =
-            """
-            using Majal;
-            using System.Collections.Generic;
-
-            [Entity]
-            public partial class OrderLine
-            {
-                public static OrderLine Create(string product) => new OrderLine();
-            }
-
-            [Entity]
-            public partial class Order
-            {
-                public static Order Create(List<OrderLine> lines) => new Order();
-            }
-
-            [DtoFor<Order>]
-            public partial record OrderDto;
-            """;
-
-        var compilation = CreateCompilation(source);
-        var generator = new DtoForGenerator();
-
-        var driver = CSharpGeneratorDriver.Create(generator);
-        var result = driver.RunGenerators(compilation, TestContext.Current.CancellationToken);
-
-        var runResult = result.GetRunResult();
-        var dto = runResult.GeneratedTrees
-            .FirstOrDefault(t => t.FilePath.Contains("OrderDto.g.cs", StringComparison.OrdinalIgnoreCase))?
-            .ToString();
-
-        Assert.NotNull(dto);
-        Assert.Contains("public global::OrderLine ToEntity() =>", dto);
-        Assert.Contains("global::OrderLine.Create(", dto);
-        Assert.Contains("product: this.Product", dto);
-        Assert.Contains("public global::Order ToEntity() =>", dto);
-        Assert.Contains(
-            "lines: global::System.Linq.Enumerable.ToList(global::System.Linq.Enumerable.Select(this.Lines, x => x.ToEntity()))",
-            dto);
-
-        AssertNoCompilationErrors(compilation, runResult);
-    }
-
-    [Fact]
-    public void GeneratesGenericDto()
-    {
-        const string source =
+        var run = DtoHarness.Run(
             """
             using Majal;
 
-            [Entity]
-            public partial class User<TId>
-            {
-                public static User<TId> Create(TId id, string name) => new User<TId>();
-            }
-
-            [DtoFor<User<TId>>]
-            public partial record UserDto<TId>;
-            """;
-
-        var compilation = CreateCompilation(source);
-        var generator = new DtoForGenerator();
-        var driver = CSharpGeneratorDriver.Create(generator);
-        var result = driver.RunGenerators(compilation, TestContext.Current.CancellationToken);
-
-        var runResult = result.GetRunResult();
-        var dto = runResult.GeneratedTrees
-            .FirstOrDefault(t => t.FilePath.Contains("UserDto.g.cs", StringComparison.OrdinalIgnoreCase))?
-            .ToString();
-
-        Assert.NotNull(dto);
-        Assert.Contains("public partial record UserDto<TId>", dto);
-        Assert.True(dto.Contains("public required TId Id { get; init; }"),
-            $"Expected 'public required TId Id {{ get; init; }}' but got:\n{dto}");
-    }
-
-    [Fact]
-    public void HandlesGenericParametersInFactoryMethod()
-    {
-        const string source =
-            """
-            using Majal;
-            using System.Collections.Generic;
-
-            [Entity]
-            public partial class GenericEntity
-            {
-                public static GenericEntity Create(List<string> tags, Dictionary<string, int> scores) => new GenericEntity();
-            }
-
-            [DtoFor<GenericEntity>]
-            public partial record GenericEntityDto;
-            """;
-
-        var compilation = CreateCompilation(source);
-        var generator = new DtoForGenerator();
-        var driver = CSharpGeneratorDriver.Create(generator);
-        var result = driver.RunGenerators(compilation, TestContext.Current.CancellationToken);
-
-        var runResult = result.GetRunResult();
-        var dto = runResult.GeneratedTrees
-            .FirstOrDefault(t => t.FilePath.Contains("GenericEntityDto.g.cs", StringComparison.OrdinalIgnoreCase))?
-            .ToString();
-
-        Assert.NotNull(dto);
-        Assert.Contains($"public required {GenericsNamespace}.IEnumerable<global::System.String> Tags {{ get; init; }}",
-            dto);
-        Assert.Contains("global::System.Collections.Generic.Dictionary<global::System.String, global::System.Int32>",
-            dto);
-    }
-
-    [Fact]
-    public void PreservesXmlDocumentationComments()
-    {
-        const string source =
-            """
-
-            using Majal;
-
-            [ValueObject]
-            public partial class Email
-            {
-                /// <summary>
-                /// Create an email.
-                /// </summary>
-                /// <param name="value">the email address</param>
-                /// <returns>the created product</returns>
-                public static Email Create(string value) => new Email();
-            }
+            public sealed class Clock { }
 
             [Entity]
             public partial class User
             {
-               /// <summary>
-               /// Create a user
-               /// </summary>
-               /// <param name="email">the user email</param>
-               /// <returns>the created product</returns>
-               public static User Create(Email email) => new User();
+                public string Name { get; private set; } = "";
+                public static User Create(string name, Clock clock) => new() { Name = name };
             }
 
             [DtoFor<User>]
             public partial record UserDto;
+            """);
 
-            """;
-
-        var compilation = CreateCompilation(source);
-        var generator = new DtoForGenerator();
-        var driver = CSharpGeneratorDriver.Create(generator);
-        var result = driver.RunGenerators(compilation, TestContext.Current.CancellationToken);
-
-        var runResult = result.GetRunResult();
-        var dto = runResult.GeneratedTrees
-            .FirstOrDefault(t => t.FilePath.Contains("UserDto.g.cs", StringComparison.OrdinalIgnoreCase))?
-            .ToString();
-
-        Assert.NotNull(dto);
-
-        dto = dto.Replace("\r\n", "\n");
-
-        Assert.Contains(
-            """
-                /// <summary>
-                /// Create a user
-                /// </summary>
-                public partial record UserDto
-                """.Replace("\r\n", "\n"), dto);
-
-        Assert.Contains(
-            """
-                    /// <summary>
-                    /// the user email
-                    /// </summary>
-                    public required global::System.String Email { get; init; }
-                """.Replace("\r\n", "\n"), dto);
+        Assert.Single(run.Reported("MJ102"));
+        Assert.Contains("public global::User ToEntity(global::Clock clock) =>", run.Dto("UserDto"));
+        Assert.Empty(run.Errors);
     }
 
-
     [Fact]
-    public void GeneratesNestedDtoWithXmlDocumentation()
+    public void UnmappedProperty_ReportsMJ105()
     {
-        const string source =
+        var run = DtoHarness.Run(
             """
             using Majal;
-            using System.Collections.Generic;
 
             [Entity]
-            public partial class Order
+            public partial class User
             {
-                /// <summary>
-                /// Create an order
-                /// </summary>
-                /// <param name="items">the items</param>
-                public static Order Create(IEnumerable<LineItem> items) => new Order();
+                public static User Create(string name) => new();
             }
 
+            [DtoFor<User>]
+            public partial record UserDto;
+            """);
+
+        Assert.Single(run.Reported("MJ105"));
+        Assert.Contains("Name = default!,", run.Dto("UserDto"));
+    }
+
+    [Fact]
+    public void UnknownConfigMember_ReportsMJ107()
+    {
+        var run = DtoHarness.Run(
+            """
+            using Majal;
+
             [Entity]
-            public partial class LineItem
+            public partial class User
             {
-                /// <summary>
-                /// Create a line item
-                /// </summary>
-                /// <param name="productName">the product</param>
-                public static LineItem Create(string productName) => new LineItem();
+                public string Name { get; private set; } = "";
+                public static User Create(string name) => new() { Name = name };
             }
+
+            [DtoFor<User>]
+            [DtoIgnore("Nope")]
+            [DtoMember("Missing", Nullable = true)]
+            public partial record UserDto;
+            """);
+
+        Assert.Equal(2, run.Reported("MJ107").Count);
+    }
+
+    [Fact]
+    public void NonPartialDto_ReportsMJ008()
+    {
+        var run = DtoHarness.Run(
+            """
+            using Majal;
+
+            [Entity]
+            public partial class User
+            {
+                public string Name { get; private set; } = "";
+                public static User Create(string name) => new() { Name = name };
+            }
+
+            [DtoFor<User>]
+            public record UserDto;
+            """);
+
+        Assert.Single(run.Reported("MJ008"));
+    }
+
+    // ---------------------------------------------------------------- incrementality
+
+    [Fact]
+    public void UnrelatedEdit_KeepsDtoOutputCached()
+    {
+        var compilation = DtoHarness.Compile(Orders,
+            """
+            using Majal;
 
             [DtoFor<Order>]
             public partial record OrderDto;
-            """;
+            """,
+            "public class Unrelated { }");
 
-        var compilation = CreateCompilation(source);
-        var generator = new DtoForGenerator();
-        var driver = CSharpGeneratorDriver.Create(generator);
-        var result = driver.RunGenerators(compilation, TestContext.Current.CancellationToken);
+        var driver = DtoHarness.Driver().RunGenerators(compilation, TestContext.Current.CancellationToken);
+        var edited = compilation.ReplaceSyntaxTree(compilation.SyntaxTrees.Last(),
+            Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree.ParseText("public class Unrelated { public int X; }",
+                (Microsoft.CodeAnalysis.CSharp.CSharpParseOptions)compilation.SyntaxTrees.First().Options,
+                cancellationToken: TestContext.Current.CancellationToken));
 
-        var runResult = result.GetRunResult();
-        var dto = runResult.GeneratedTrees
-            .FirstOrDefault(t => t.FilePath.Contains("OrderDto.g.cs", StringComparison.OrdinalIgnoreCase))?
-            .ToString();
+        var result = driver.RunGenerators(edited, TestContext.Current.CancellationToken).GetRunResult();
+        var dto = result.Results.Single(r => GeneratorExtensions.GetGeneratorType(r.Generator) == typeof(Majal.Generators.Dtos.DtoForGenerator));
 
-        Assert.NotNull(dto);
-        dto = dto.Replace("\r\n", "\n");
-
-        // Check OrderDto docs
-        const string orderComment =
-            """
-            /// <summary>
-            /// Create an order
-            /// </summary>
-            public partial record OrderDto
-            """;
-
-        Assert.Contains(orderComment.Replace("\r\n", "\n"), dto);
-
-        // Check OrderDto.Items docs
-        const string itemsComment =
-            $$"""
-                  /// <summary>
-                  /// the items
-                  /// </summary>
-                  public required {{GenericsNamespace}}.IEnumerable<OrderDtoLineItemDto> Items { get; init; }
-              """;
-
-        Assert.Contains(itemsComment.Replace("\r\n", "\n"), dto);
-
-        // Check LineItemDto docs (nested)
-        const string orderLineComment =
-            """
-                /// <summary>
-                /// Create a line item
-                /// </summary>
-                public partial record OrderDtoLineItemDto
-            """;
-
-        Assert.Contains(orderLineComment.Replace("\r\n", "\n"), dto);
-
-        // Check LineItemDto.ProductName docs (nested)
-        const string productNameComment =
-            """
-                    /// <summary>
-                    /// the product
-                    /// </summary>
-                    public required global::System.String ProductName { get; init; }
-            """;
-        Assert.Contains(productNameComment.Replace("\r\n", "\n"), dto);
-    }
-
-    [Fact]
-    public void PolymorphicBase_GeneratesProjectionExpression()
-    {
-        var source = """
-            using System.Collections.Generic;
-            using Majal;
-
-            namespace Test;
-
-            public abstract class Vehicle
-            {
-                public string Make { get; init; } = "";
-            }
-
-            public class Car : Vehicle
-            {
-                public int Doors { get; init; }
-                public static Car Create(string make, int doors) => new() { Make = make, Doors = doors };
-            }
-
-            public class Motorcycle : Vehicle
-            {
-                public bool HasSidecar { get; init; }
-                public static Motorcycle Create(string make, bool hasSidecar) => new() { Make = make, HasSidecar = hasSidecar };
-            }
-
-            [DtoFor<Vehicle>]
-            public abstract partial class VehicleDto;
-            """;
-
-        var compilation = CreateCompilation(source);
-        var generator = new DtoForGenerator();
-        GeneratorDriver driver = CSharpGeneratorDriver.Create(generator);
-        driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out var outputCompilation, out var diagnostics, TestContext.Current.CancellationToken);
-
-        var runResult = driver.GetRunResult();
-        AssertNoCompilationErrors(compilation, runResult);
-
-        var baseDto = runResult.GeneratedTrees
-            .First(t => t.FilePath.EndsWith("VehicleDto.g.cs"))
-            .GetText(TestContext.Current.CancellationToken)
-            .ToString();
-
-        Assert.Contains("public static global::System.Linq.Expressions.Expression<global::System.Func<global::Test.Vehicle, VehicleDto>> Projection", baseDto);
-        Assert.Contains("source is global::Test.Car", baseDto);
-        Assert.Contains("source is global::Test.Motorcycle", baseDto);
-    }
-
-    [Fact]
-    public void DtoInclude_GeneratesPropertiesAndForwardMappings()
-    {
-        var source = """
-            using Majal;
-
-            namespace Test;
-
-            public class Item
-            {
-                public int Id { get; init; }
-                public string Name { get; init; } = "";
-
-                public static Item Create(string name) => new() { Name = name };
-            }
-
-            [DtoFor<Item>]
-            [DtoInclude(nameof(Item.Id))]
-            public partial class ItemDto;
-            """;
-
-        var compilation = CreateCompilation(source);
-        var generator = new DtoForGenerator();
-        GeneratorDriver driver = CSharpGeneratorDriver.Create(generator);
-        driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out var outputCompilation, out var diagnostics, TestContext.Current.CancellationToken);
-
-        var runResult = driver.GetRunResult();
-        AssertNoCompilationErrors(compilation, runResult);
-
-        var dto = runResult.GeneratedTrees
-            .First(t => t.FilePath.EndsWith("ItemDto.g.cs"))
-            .GetText(TestContext.Current.CancellationToken)
-            .ToString();
-
-        Assert.Contains("public required global::System.Int32 Id { get; init; }", dto);
-        Assert.Contains("Id = source.Id,", dto);
-    }
-
-    [Fact]
-    public void PartialDto_UserDeclaredProperty_AutoMappedInFromAndProjection()
-    {
-        var source = """
-            using Majal;
-
-            namespace Test;
-
-            public class Person
-            {
-                public int Id { get; init; }
-                public string Name { get; init; } = "";
-
-                public static Person Create(string name) => new() { Name = name };
-            }
-
-            [DtoFor<Person>]
-            public partial class PersonDto
-            {
-                public int Id { get; set; }
-            }
-            """;
-
-        var compilation = CreateCompilation(source);
-        var generator = new DtoForGenerator();
-        GeneratorDriver driver = CSharpGeneratorDriver.Create(generator);
-        driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out var outputCompilation, out var diagnostics, TestContext.Current.CancellationToken);
-
-        var runResult = driver.GetRunResult();
-        AssertNoCompilationErrors(compilation, runResult);
-
-        var dto = runResult.GeneratedTrees
-            .First(t => t.FilePath.EndsWith("PersonDto.g.cs"))
-            .GetText(TestContext.Current.CancellationToken)
-            .ToString();
-
-        Assert.DoesNotContain("public required global::System.Int32 Id { get; init; }", dto);
-        Assert.Contains("Id = source.Id,", dto);
-    }
-
-    private static CSharpCompilation CreateCompilation(string source)
-    {
-        var syntaxTree = CSharpSyntaxTree.ParseText(source);
-        var references = new[]
-        {
-            MetadataReference.CreateFromFile(typeof(object).Assembly.Location),
-            MetadataReference.CreateFromFile(typeof(List<>).Assembly.Location),
-            MetadataReference.CreateFromFile(typeof(System.Linq.Enumerable).Assembly.Location),
-            MetadataReference.CreateFromFile(typeof(System.Linq.Expressions.Expression).Assembly.Location),
-            MetadataReference.CreateFromFile(typeof(DtoForGenerator).Assembly.Location),
-            MetadataReference.CreateFromFile(typeof(EntityGenerator).Assembly.Location),
-            MetadataReference.CreateFromFile(typeof(EntityAttribute).Assembly.Location),
-            MetadataReference.CreateFromFile(typeof(DtoForAttribute<>).Assembly.Location),
-            MetadataReference.CreateFromFile(typeof(DtoConfigAttribute).Assembly.Location),
-            MetadataReference.CreateFromFile(typeof(System.Text.Json.Serialization.JsonPolymorphicAttribute).Assembly.Location),
-            MetadataReference.CreateFromFile(System.Reflection.Assembly.Load("netstandard").Location),
-            MetadataReference.CreateFromFile(System.Reflection.Assembly.Load("System.Runtime").Location),
-        };
-
-        return CSharpCompilation.Create("Test", [syntaxTree], references);
-    }
-
-    private static void AssertNoCompilationErrors(CSharpCompilation compilation, GeneratorDriverRunResult runResult)
-    {
-        var updatedCompilation = compilation
-            .AddReferences(MetadataReference.CreateFromFile(
-                System.Reflection.Assembly.Load("System.Collections").Location))
-            .WithOptions(new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary))
-            .AddSyntaxTrees(runResult.GeneratedTrees);
-
-        var errors = updatedCompilation.GetDiagnostics(TestContext.Current.CancellationToken)
-            .Where(d => d.Severity == DiagnosticSeverity.Error)
-            .ToArray();
-
-        Assert.True(errors.Length == 0, string.Join("\n", errors.Select(e => e.ToString())));
+        var outputs = dto.TrackedOutputSteps.SelectMany(s => s.Value).SelectMany(s => s.Outputs);
+        Assert.All(outputs, o => Assert.True(
+            o.Reason is Microsoft.CodeAnalysis.IncrementalStepRunReason.Cached or Microsoft.CodeAnalysis.IncrementalStepRunReason.Unchanged,
+            o.Reason.ToString()));
     }
 }
