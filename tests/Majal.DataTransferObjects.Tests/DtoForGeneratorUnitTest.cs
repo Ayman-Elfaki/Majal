@@ -124,9 +124,9 @@ public class DtoForGeneratorUnitTest
             public partial record BranchDto;
             """).Clean().Dto("BranchDto");
 
-        Assert.Contains("[System.ComponentModel.DataAnnotations.StringLength(120)]\n    public required string Name", dto);
-        Assert.Contains("[System.ComponentModel.DataAnnotations.StringLength(80)]\n    public required string Slug", dto);
-        Assert.Contains("[System.ComponentModel.DataAnnotations.StringLength(256)]", dto);
+        Assert.Contains("[global::System.ComponentModel.DataAnnotations.StringLength(120)]\n    public required string Name", dto);
+        Assert.Contains("[global::System.ComponentModel.DataAnnotations.StringLength(80)]\n    public required string Slug", dto);
+        Assert.Contains("[global::System.ComponentModel.DataAnnotations.StringLength(256)]", dto);
         Assert.Equal(3, dto.Split("StringLength(").Length - 1);
     }
 

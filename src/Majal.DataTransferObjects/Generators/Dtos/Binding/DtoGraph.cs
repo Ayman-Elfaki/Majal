@@ -126,6 +126,9 @@ internal sealed class PropertyMap(string name, string type, bool isNullable, str
     public bool IsNullable { get; } = isNullable;
     public string? Doc { get; } = doc;
 
+    /// <summary>Emitted as <c>[StringLength]</c>: the length the source type declares for a string member.</summary>
+    public int? MaxLength { get; init; }
+
     /// <summary>False when the user declared the property, or a polymorphic base declares it.</summary>
     public bool Emit { get; set; } = true;
 

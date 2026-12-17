@@ -83,6 +83,8 @@ internal sealed class DtoWriter : BaseTemplate
             foreach (var property in node.Properties.Where(p => p.Emit))
             {
                 if (property.Doc is { } doc) WriteLines(doc);
+                if (property.MaxLength is { } maxLength)
+                    WriteLine($"[{Constants.AnnotationsNamespace}.StringLength({maxLength})]");
                 var required = property.IsNullable ? "" : "required ";
                 WriteLine($"public {required}{property.Type} {property.Name} {{ get; init; }}");
                 first = false;

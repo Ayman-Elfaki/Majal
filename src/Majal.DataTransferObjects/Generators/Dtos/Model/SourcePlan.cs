@@ -59,7 +59,8 @@ internal sealed record ValueShape(
 /// <summary>One parameter of a source type's factory method.</summary>
 /// <param name="Name">The parameter name as written, without <c>@</c>.</param>
 /// <param name="ParameterType">The parameter's full type, for a <c>ToEntity</c> parameter that takes it as is.</param>
-internal sealed record ParamPlan(string Name, string ParameterType, ValueShape Shape, string? Doc);
+/// <param name="MaxLength">For a string parameter, the length the source type declares for the member of the same name.</param>
+internal sealed record ParamPlan(string Name, string ParameterType, ValueShape Shape, string? Doc, int? MaxLength = null);
 
 /// <summary>A readable member of a source type, including members other Majal generators add (<c>Id</c>, <c>CreatedAt</c>).</summary>
 internal sealed record SourceMember(string Name, ValueShape Shape);

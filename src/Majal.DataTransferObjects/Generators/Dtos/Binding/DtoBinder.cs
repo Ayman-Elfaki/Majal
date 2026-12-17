@@ -302,7 +302,10 @@ internal sealed class DtoBinder
         var shape = parameter.Shape;
         var element = shape.Kind == ShapeKind.Wrapped ? shape.Underlying! : shape.TypeName;
         var nullable = shape.IsNullable || memberOverride is { Nullable: true };
-        var property = new PropertyMap(name, TypeOf(element, shape.IsCollection, nullable), nullable, parameter.Doc);
+        var property = new PropertyMap(name, TypeOf(element, shape.IsCollection, nullable), nullable, parameter.Doc)
+        {
+            MaxLength = shape.IsCollection ? null : parameter.MaxLength
+        };
         property.Forward = Forward(node, name, (access, member) => Read(access, member, null, element));
         node.Properties.Add(property);
 
