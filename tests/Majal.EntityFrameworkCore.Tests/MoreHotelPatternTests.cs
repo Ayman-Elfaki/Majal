@@ -332,6 +332,51 @@ public sealed class ReadOnlyContextTests : IDisposable
         Assert.Equal(QueryTrackingBehavior.TrackAll, db.ChangeTracker.QueryTrackingBehavior);
     }
 
+    private sealed class ConfiguredContext : MajalDbContext
+    {
+        private readonly string _prefix;
+
+        public ConfiguredContext(DbContextOptions<ConfiguredContext> options) : base(options)
+        {
+            _prefix = "parcel_";
+        }
+
+        public string? PrefixSeenByTheModel { get; private set; }
+
+        public DbSet<Courier> Couriers => Set<Courier>();
+
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+        {
+            base.OnModelCreating(modelBuilder);
+            PrefixSeenByTheModel = _prefix;
+            modelBuilder.Entity<Courier>().ToTable(_prefix + "couriers");
+        }
+    }
+
+    [Fact]
+    public void AReadOnlyContext_IsConfiguredAfterItsOwnConstructorRuns()
+    {
+        var services = new Microsoft.Extensions.DependencyInjection.ServiceCollection();
+        Microsoft.Extensions.DependencyInjection.EntityFrameworkServiceCollectionExtensions.AddDbContext<ConfiguredContext>(
+            services, o => o.UseSqlite(_connection).ReplaceService<Microsoft.EntityFrameworkCore.Infrastructure.IModelCacheKeyFactory, FreshModels>());
+        services.AddMajalReadOnlyRequests();
+        using var provider = Microsoft.Extensions.DependencyInjection.ServiceCollectionContainerBuilderExtensions.BuildServiceProvider(services);
+        var accessor = (Microsoft.AspNetCore.Http.IHttpContextAccessor)provider.GetService(typeof(Microsoft.AspNetCore.Http.IHttpContextAccessor))!;
+        accessor.HttpContext = new Microsoft.AspNetCore.Http.DefaultHttpContext { Request = { Method = "GET" } };
+
+        var db = (ConfiguredContext)Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions
+            .CreateScope(provider).ServiceProvider.GetService(typeof(ConfiguredContext))!;
+
+        Assert.True(db.IsReadOnly);
+        Assert.Equal("parcel_couriers", db.Model.FindEntityType(typeof(Courier))!.GetTableName());
+        Assert.Equal(QueryTrackingBehavior.NoTracking, db.ChangeTracker.QueryTrackingBehavior);
+    }
+
+    private sealed class FreshModels : Microsoft.EntityFrameworkCore.Infrastructure.IModelCacheKeyFactory
+    {
+        public object Create(DbContext context, bool designTime) => new object();
+    }
+
     [Fact]
     public void AContextWithoutAHint_IsWritable()
     {

@@ -13,10 +13,10 @@ public abstract partial class MajalDbContext<TLocale> : Microsoft.EntityFramewor
     /// <summary>Initializes a new instance of the <see cref="MajalDbContext{TLocale}"/> class.</summary>
     /// <param name="options">The EF Core options for the context.</param>
     protected MajalDbContext(Microsoft.EntityFrameworkCore.DbContextOptions options)
-        : base(options)
+        : base(ReadOnlyAware(options))
     {
         _applicationServices = ApplicationServicesOf(options);
-        ApplyReadOnlyHint(_applicationServices);
+        StartReadOnlyIfHinted(options);
         MajalContextGuard.Track(this, _applicationServices);
     }
 
@@ -24,11 +24,11 @@ public abstract partial class MajalDbContext<TLocale> : Microsoft.EntityFramewor
     /// <param name="options">The EF Core options for the context.</param>
     /// <param name="locale">The current locale used for translatable entity filtering.</param>
     protected MajalDbContext(Microsoft.EntityFrameworkCore.DbContextOptions options, TLocale locale)
-        : base(options)
+        : base(ReadOnlyAware(options))
     {
         Locale = locale;
         _applicationServices = ApplicationServicesOf(options);
-        ApplyReadOnlyHint(_applicationServices);
+        StartReadOnlyIfHinted(options);
         MajalContextGuard.Track(this, _applicationServices);
     }
 
@@ -93,6 +93,28 @@ public abstract partial class MajalDbContext<TLocale> : Microsoft.EntityFramewor
     }
 
     private Microsoft.EntityFrameworkCore.QueryTrackingBehavior _trackingBeforeReadOnly = Microsoft.EntityFrameworkCore.QueryTrackingBehavior.TrackAll;
+
+    // The constructor can't touch ChangeTracker: that builds the model before the derived constructor's body has run.
+    // A read-only scope gets options that don't track by default instead.
+    private static Microsoft.EntityFrameworkCore.DbContextOptions ReadOnlyAware(Microsoft.EntityFrameworkCore.DbContextOptions options)
+    {
+        if (options is null || MajalReadOnly.HintFrom(ApplicationServicesOf(options)) != true) return options;
+
+        var core = options.FindExtension<Microsoft.EntityFrameworkCore.Infrastructure.CoreOptionsExtension>();
+        if (core is null || core.QueryTrackingBehavior == Microsoft.EntityFrameworkCore.QueryTrackingBehavior.NoTracking) return options;
+        return options.WithExtension(core.WithQueryTrackingBehavior(Microsoft.EntityFrameworkCore.QueryTrackingBehavior.NoTracking));
+    }
+
+    private void StartReadOnlyIfHinted(Microsoft.EntityFrameworkCore.DbContextOptions options)
+    {
+        if (MajalReadOnly.HintFrom(_applicationServices) != true) return;
+
+        _isReadOnly = true;
+        var tracking = options.FindExtension<Microsoft.EntityFrameworkCore.Infrastructure.CoreOptionsExtension>()?.QueryTrackingBehavior;
+        _trackingBeforeReadOnly = tracking is null or Microsoft.EntityFrameworkCore.QueryTrackingBehavior.NoTracking
+            ? Microsoft.EntityFrameworkCore.QueryTrackingBehavior.TrackAll
+            : tracking.Value;
+    }
 
     private void ApplyReadOnlyHint(global::System.IServiceProvider? services)
     {
