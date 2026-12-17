@@ -1951,13 +1951,14 @@ builder.Services.AddMajalReadOnlyRequests();
 ```
 
 Outside a request (a background job), the hint says nothing and the context tracks and saves as usual. One context can
-still opt out (`db.IsReadOnly = false`), or opt in without a hint (`db.IsReadOnly = true`). Register your own
-`IMajalReadOnlyHint` for other hosts, such as a message handler that only reads.
+still opt out (`db.IsReadOnly = false`), or opt in without a hint (`db.IsReadOnly = true`). For other hosts, such as a
+message handler that only reads, register your own hint with `services.AddMajalReadOnlyHint<THint>()`.
 
 `AddMajalReadOnlyRequests` and `MajalReadOnlyRequestHint` are emitted only into projects that reference ASP.NET Core
 (`Microsoft.AspNetCore.App`), so `Majal.EntityFrameworkCore` itself does not depend on it. The hint is read when the
-context is created by `AddDbContext`, or when `Services` is set (pooled contexts and `new`); a pooled context ends its
-read-only state when it goes back to the pool.
+context is created by `AddDbContext` (or a scoped factory), and again whenever `Services` is set. A pooled context,
+or one from a singleton factory, is created from the root provider, which is in no request: it starts writable and
+takes the read-only state only from `Services`, set per lease, and ends it when it goes back to the pool.
 
 ## One context per scope
 
