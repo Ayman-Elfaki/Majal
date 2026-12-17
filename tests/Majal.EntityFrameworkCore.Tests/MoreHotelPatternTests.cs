@@ -52,6 +52,8 @@ public sealed partial class Parcel
 [Entity, SoftDeletable]
 public sealed partial class Locker
 {
+    public const int MaxCodeLength = 12;
+
     public string Code { get; private set; } = string.Empty;
 
     public string Serial { get; private set; } = string.Empty;
@@ -174,5 +176,17 @@ public sealed class MoreHotelPatternTests : IDisposable
         using var again = Parcels();
         again.Lockers.Add(Locker.Create("B2", serial: "S1"));
         Assert.Throws<DbUpdateException>(() => again.SaveChanges());
+    }
+
+    // Declared string lengths
+
+    [Fact]
+    public void StringProperties_TakeTheLengthTheirTypeDeclares()
+    {
+        using var db = Parcels();
+        var locker = db.Model.FindEntityType(typeof(Locker))!;
+
+        Assert.Equal(Locker.MaxCodeLength, locker.FindProperty(nameof(Locker.Code))!.GetMaxLength());
+        Assert.Null(locker.FindProperty(nameof(Locker.Serial))!.GetMaxLength());
     }
 }

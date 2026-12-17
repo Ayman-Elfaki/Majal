@@ -101,6 +101,11 @@ public class DtoForTemplate : BaseTemplate
                 WriteLine(param.XmlDocs!);
             }
 
+            if (param.MaxLength is { } maxLength)
+            {
+                WriteLine($"[{AnnotationsNamespace}.StringLength({maxLength})]");
+            }
+
             WriteLine($"public {requiredKeyword}{param.Declaration.Type} {propertyName} {{ get; init; }}");
         }
 

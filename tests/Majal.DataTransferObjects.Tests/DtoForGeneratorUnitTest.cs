@@ -51,6 +51,42 @@ public class DtoForGeneratorUnitTest
     }
 
     [Fact]
+    public void StringMembers_CarryTheSourceDeclaredLength()
+    {
+        var generated = RunDto("BranchDto",
+            """
+            using Majal;
+            using System.ComponentModel.DataAnnotations;
+
+            public abstract class Named
+            {
+                protected const int MaxNameLength = 120;
+            }
+
+            [Entity]
+            public partial class Branch : Named
+            {
+                public const int MaxSlugLength = 80;
+                public string Name { get; private set; } = string.Empty;
+                public string Slug { get; private set; } = string.Empty;
+                [StringLength(256)] public string? Email { get; private set; }
+                public string Notes { get; private set; } = string.Empty;
+                public int MaxGuests { get; private set; }
+
+                public static Branch Create(string name, string slug, string? email, string notes, int maxGuests) => new Branch();
+            }
+
+            [DtoFor<Branch>]
+            public partial record BranchDto;
+            """);
+
+        Assert.Contains("[global::System.ComponentModel.DataAnnotations.StringLength(120)]\n    public required global::System.String Name", generated.Replace("\r\n", "\n"));
+        Assert.Contains("[global::System.ComponentModel.DataAnnotations.StringLength(80)]\n    public required global::System.String Slug", generated.Replace("\r\n", "\n"));
+        Assert.Contains("[global::System.ComponentModel.DataAnnotations.StringLength(256)]", generated);
+        Assert.Equal(3, generated.Split("StringLength(").Length - 1);
+    }
+
+    [Fact]
     public void DtoIgnore_AcceptsMultiplePropertyNames()
     {
         var generated = RunDto("UserDto",
@@ -2169,6 +2205,7 @@ public class DtoForGeneratorUnitTest
             MetadataReference.CreateFromFile(typeof(List<>).Assembly.Location),
             MetadataReference.CreateFromFile(typeof(System.Linq.Enumerable).Assembly.Location),
             MetadataReference.CreateFromFile(typeof(System.Linq.Expressions.Expression).Assembly.Location),
+            MetadataReference.CreateFromFile(typeof(System.ComponentModel.DataAnnotations.StringLengthAttribute).Assembly.Location),
             MetadataReference.CreateFromFile(typeof(DtoForGenerator).Assembly.Location),
             MetadataReference.CreateFromFile(typeof(EntityGenerator).Assembly.Location),
             MetadataReference.CreateFromFile(typeof(EntityAttribute).Assembly.Location),

@@ -70,6 +70,13 @@ builder.HasIndex(r => r.Code).IsUnique().HasFilter("...");    // your own filter
 
 Only relational providers have index filters; with others the convention does nothing.
 
+### Declared string lengths
+
+`DeclaredMaxLengthConvention` limits a string property to the `const int Max{Property}Length` its type (or a base type,
+or the complex type that holds it) declares: `public const int MaxSlugLength = 80;` makes `Slug` an 80-character
+column. The same constant feeds `Guard.MaxLength` in the domain and `[StringLength]` on `[DtoFor]` DTOs (see
+[DTOs](dtos.md#string-lengths-stringlength)). `HasMaxLength`, `[MaxLength]` and `[StringLength]` win over it.
+
 ### Enums are stored as names
 
 `EnumStorageConvention` stores every enum property (nullable ones and those inside complex types too) as its member
