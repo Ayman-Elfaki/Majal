@@ -1,5 +1,5 @@
+using System.Text.Json.Serialization;
 using EShop.Modules.Products.Entities;
-using EShop.Modules.Products.ValueObjects;
 using EShop.Persistence;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -7,22 +7,66 @@ using Wolverine.Http;
 
 namespace EShop.Modules.Products.Endpoints;
 
-/// <summary>
-/// Lists active, in-stock-ordered products. <see cref="Product"/> is abstract; while
-/// <c>[DtoFor&lt;Product&gt;]</c> can now generate a polymorphic subclass hierarchy directly (see
-/// <see cref="ListDeletedProductsQuery"/>), this endpoint still composes per-subtype DTOs manually --
-/// it reuses the already-generated <c>PhysicalProductDto</c>/<c>DigitalProductDto</c> from the create
-/// commands, and layers the Auditable/Sortable fields on top since those aren't factory-method parameters
-/// the generator would ever see, and it needs a single <c>SortOrder</c>-ordered query across both subtypes
-/// that a two-query-then-concat DTO projection can't preserve.
-/// </summary>
-public partial class GetProductsQuery
+/// <summary>Lists active, sort-ordered products.</summary>
+public static class GetProductsQuery
 {
-    [DtoFor<Product>]
-    [DtoFlatten<Money>]
-    [DtoMember("Tags", MapFrom = "TagList.Values")]
-    [DtoMember("InitialStockQuantity", MapFrom = "StockQuantity")]
-    public partial class ProductDto;
+    public sealed record ProductTranslationDto(string Name, string Description, string Locale);
+
+    [JsonPolymorphic]
+    [JsonDerivedType(typeof(PhysicalProductDto), "physicalProduct")]
+    [JsonDerivedType(typeof(DigitalProductDto), "digitalProduct")]
+    public abstract record ProductDto(
+        string Sku,
+        decimal PriceAmount,
+        string PriceCurrency,
+        Guid CategoryId,
+        IReadOnlyList<string> Tags,
+        IReadOnlyList<ProductTranslationDto> Translations,
+        uint InitialStockQuantity)
+    {
+        public static ProductDto FromEntity(Product product) => product switch
+        {
+            PhysicalProduct p => new PhysicalProductDto(
+                (string)p.Sku,
+                p.Price.Amount,
+                p.Price.Currency,
+                p.CategoryId,
+                p.TagList.Values,
+                p.Translations.Select(t => new ProductTranslationDto(t.Name, t.Description, t.Locale)).ToList(),
+                p.StockQuantity,
+                p.WeightKg),
+            DigitalProduct d => new DigitalProductDto(
+                (string)d.Sku,
+                d.Price.Amount,
+                d.Price.Currency,
+                d.CategoryId,
+                d.TagList.Values,
+                d.Translations.Select(t => new ProductTranslationDto(t.Name, t.Description, t.Locale)).ToList(),
+                d.StockQuantity,
+                d.DownloadUrl),
+            _ => throw new InvalidOperationException($"Unknown product type: {product.GetType().Name}")
+        };
+    }
+
+    public sealed record PhysicalProductDto(
+        string Sku,
+        decimal PriceAmount,
+        string PriceCurrency,
+        Guid CategoryId,
+        IReadOnlyList<string> Tags,
+        IReadOnlyList<ProductTranslationDto> Translations,
+        uint InitialStockQuantity,
+        decimal WeightKg) : ProductDto(Sku, PriceAmount, PriceCurrency, CategoryId, Tags, Translations, InitialStockQuantity);
+
+    public sealed record DigitalProductDto(
+        string Sku,
+        decimal PriceAmount,
+        string PriceCurrency,
+        Guid CategoryId,
+        IReadOnlyList<string> Tags,
+        IReadOnlyList<ProductTranslationDto> Translations,
+        uint InitialStockQuantity,
+        string DownloadUrl) : ProductDto(Sku, PriceAmount, PriceCurrency, CategoryId, Tags, Translations, InitialStockQuantity);
 
     public class ResponseDto
     {

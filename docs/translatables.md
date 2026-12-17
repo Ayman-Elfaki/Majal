@@ -55,8 +55,8 @@ You can configure application-level supported locales using the `[assembly: Tran
 using Majal;
 
 [assembly: TranslatableOptions("ar", "en")]
-// Or with named arguments:
-// [assembly: TranslatableOptions(SupportedLocales = ["ar", "en"], Namespace = "MyProject.Localization")]
+// Or with named options:
+// [assembly: TranslatableOptions("ar", "en", Namespace = "MyProject.Localization")]
 ```
 
 ### Generated Extension Methods (`TranslatableExtensions`)
@@ -85,7 +85,7 @@ if (!locale.IsLocaleSupported())
 
 // Ensure all required language translations are provided
 var descriptions = new List<ProductDescription> { /* ... */ };
-descriptions.ThrowIfMissingTranslations(); // Throws if any configured locale is missing
+descriptions.ThrowIfMissingTranslations(); // Throws DomainException (code "missing_translations") if any configured locale is missing
 ```
 
 ## Inline localized text (`LocalizedText`)
@@ -109,7 +109,7 @@ name.En;            // "Garden Suite"
 name.In("ar-SA");   // "جناح الحديقة"; matched on the language, unknown locales fall back to the first one
 ```
 
-- `LocalizedText` trims each value and throws (`DomainException` with code `required`, or your `ExceptionType`) when one is blank, so
+- `LocalizedText` trims each value and throws (`DomainException` with code `required`) when one is blank, so
   new values are never empty. Reading a stored value does not re-run the check, so one bad row cannot break a query.
 - `OptionalLocalizedText` stores blanks as `null`, and `In(...)` falls back to another locale that has text.
   `OptionalLocalizedText.Empty` has none.

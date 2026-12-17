@@ -135,8 +135,8 @@ public class HotelPatternGeneratorTests
         Assert.Contains("public global::System.Collections.Generic.IReadOnlyList<global::Majal.TimelineEntry> Timeline { get; private set; }", visit);
         Assert.Contains("private void Log(global::System.DateTimeOffset at,", visit);
         Assert.Contains("protected void Log(global::System.DateTimeOffset at,", stay);
-        Assert.Contains("private void Log<TActorId>(global::System.DateTimeOffset at, global::System.String @event, global::Majal.Actor<TActorId> actor, global::System.String? note = null)", visit);
-        Assert.Contains("protected void Log<TActorId>(", stay);
+        Assert.Contains("private void Log(global::System.DateTimeOffset at, global::System.String @event, global::Majal.Actor actor, global::System.String? note = null)", visit);
+        Assert.Contains("protected void Log(global::System.DateTimeOffset at, global::System.String @event, global::Majal.Actor actor,", stay);
         Assert.Contains("timeline.Add(global::Majal.TimelineEntry.By(at, @event, actor, note));", visit);
     }
 

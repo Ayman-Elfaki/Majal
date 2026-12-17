@@ -18,7 +18,6 @@
   </ItemGroup>
   <ItemGroup Label="Majal (samples, from the local .artifacts feed)">
     <PackageVersion Include="Majal" Version="$(PackageVersion)" />
-    <PackageVersion Include="Majal.DataTransferObjects" Version="$(PackageVersion)" />
     <PackageVersion Include="Majal.EntityFrameworkCore" Version="$(PackageVersion)" />
   </ItemGroup>
   <ItemGroup Label="Data">

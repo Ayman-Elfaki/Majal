@@ -1,5 +1,5 @@
+using System.Text.Json.Serialization;
 using EShop.Modules.Orders.Entities;
-using EShop.Modules.Products.ValueObjects;
 using EShop.Persistence;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -8,19 +8,45 @@ using Wolverine.Http;
 namespace EShop.Modules.Orders.Endpoints;
 
 /// <summary>Reads back a placed order.</summary>
-public partial record GetOrderQuery
+public static class GetOrderQuery
 {
-    [DtoFor<Order>]
-    [DtoInclude(nameof(Order.Id), nameof(Order.CreatedAt))]
-    [DtoIgnore("PlacedAt")] // a factory parameter with no property; CreatedAt is the same moment
-    [DtoFlatten<Money>]
-    [DtoMember("Lines", MapFrom = "LineItems")]
-    [DtoMember("PaymentMethod", MapFrom = "Payment")]
-    public partial record OrderDto;
+    [JsonPolymorphic]
+    [JsonDerivedType(typeof(CreditCardPaymentDto), "creditCardPayment")]
+    [JsonDerivedType(typeof(PayPalPaymentDto), "payPalPayment")]
+    public abstract record PaymentMethodDto
+    {
+        public static PaymentMethodDto FromEntity(PaymentMethod payment) => payment switch
+        {
+            CreditCardPayment cc => new CreditCardPaymentDto(cc.CardholderName, cc.Last4Digits),
+            PayPalPayment pp => new PayPalPaymentDto(pp.PayerEmail),
+            _ => throw new InvalidOperationException($"Unknown payment method type: {payment.GetType().Name}")
+        };
+    }
+
+    public sealed record CreditCardPaymentDto(string CardholderName, string Last4Digits) : PaymentMethodDto;
+
+    public sealed record PayPalPaymentDto(string PayerEmail) : PaymentMethodDto;
+
+    public sealed record OrderLineDto(Guid ProductId, uint Quantity, decimal UnitPriceAmount, string UnitPriceCurrency);
+
+    public sealed record OrderDto(
+        Guid Id,
+        DateTimeOffset CreatedAt,
+        Guid CustomerId,
+        IReadOnlyList<OrderLineDto> Lines,
+        PaymentMethodDto PaymentMethod)
+    {
+        public static OrderDto FromEntity(Order order) => new(
+            order.Id,
+            order.CreatedAt,
+            order.CustomerId,
+            order.LineItems.Select(l => new OrderLineDto(l.ProductId, l.Quantity, l.UnitPrice.Amount, l.UnitPrice.Currency)).ToList(),
+            PaymentMethodDto.FromEntity(order.Payment));
+    }
 
     /// <summary>
-    /// <c>Status</c>, <c>Version</c> and <c>Timeline</c> aren't factory parameters, so the DTO generator never sees them;
-    /// they sit next to the generated DTO. <c>NextStates</c> comes from the generated <c>OrderStatusTransitions</c>.
+    /// Surfaces order status, state-machine <c>NextStates</c>, optimistic concurrency <c>Version</c>, and
+    /// <c>Timeline</c> alongside the order summary.
     /// </summary>
     public class ResponseDto
     {

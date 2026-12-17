@@ -31,7 +31,7 @@ namespace MyProject.Domain;
 
 public sealed record UserRegistered(Guid UserId) : IDomainEvent;
 
-[Entity, Aggregate, Auditable, SoftDeletable]
+[Aggregate, Auditable, SoftDeletable]
 public sealed partial class User
 {
     public string Username { get; private set; } = string.Empty;
@@ -76,7 +76,6 @@ Explore the detailed guides for each component:
 - [Auditables Guide](auditables.md)
 - [Translatables Guide](translatables.md)
 - [Sortables Guide](sortables.md)
-- [DTOs Guide](dtos.md)
 - [Scopes Guide](scopes.md)
 - [State Machines Guide](state-machines.md)
 - [Timelines Guide](timelines.md)

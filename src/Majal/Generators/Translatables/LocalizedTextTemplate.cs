@@ -11,8 +11,6 @@ public sealed class LocalizedTextTemplate : BaseTemplate
 {
     public string Namespace { get; init; } = "Majal";
     public string[] Locales { get; init; } = [];
-    public string? ExceptionType { get; init; }
-    public bool ExceptionHasStringConstructor { get; init; } = true;
 
     public override string TransformText()
     {
@@ -21,9 +19,7 @@ public sealed class LocalizedTextTemplate : BaseTemplate
             .ToArray();
         var fallback = members[0];
         var others = members.Skip(1).ToArray();
-        var requiredThrow = ExceptionType is not null && ExceptionHasStringConstructor
-            ? $"throw new {ExceptionType}($\"The text in '{{locale}}' is required.\");"
-            : "throw new global::Majal.DomainException($\"The text in '{locale}' is required.\", \"required\");";
+        const string requiredThrow = "throw new global::Majal.DomainException($\"The text in '{locale}' is required.\", \"required\");";
 
         WriteFileHeader();
         WriteLines($$"""

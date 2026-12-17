@@ -5,7 +5,6 @@ $repositoryRoot = Split-Path -Parent $PSScriptRoot
 $packageOutput = Join-Path $repositoryRoot '.artifacts'
 $packageProjects = @(
     'src/Majal/Majal.csproj',
-    'src/Majal.DataTransferObjects/Majal.DataTransferObjects.csproj',
     'src/Majal.EntityFrameworkCore/Majal.EntityFrameworkCore.csproj'
 )
 $sampleProjects = @(

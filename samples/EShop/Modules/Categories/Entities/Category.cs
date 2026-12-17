@@ -5,7 +5,7 @@ namespace EShop.Modules.Categories.Entities;
 /// <summary>
 /// An aggregate root, so products reference it by <c>CategoryId</c> rather than embedding it
 /// </summary>
-[Entity, Aggregate]
+[Aggregate]
 public partial class Category
 {
     public CategoryName Name { get; private set; } 

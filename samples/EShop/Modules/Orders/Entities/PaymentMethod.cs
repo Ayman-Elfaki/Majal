@@ -1,9 +1,7 @@
 namespace EShop.Modules.Orders.Entities;
 
 /// <summary>
-/// Base payment method. Plain <c>[Entity]</c> (not an aggregate) with no factory method of its own and
-/// two derived factory methods below, so referencing it as a nested factory parameter (see
-/// <see cref="Order.Create"/>) triggers polymorphic DTO generation.
+/// Base payment method. Plain <c>[Entity]</c> (not an aggregate) with two derived payment types below.
 /// </summary>
 [Entity]
 public abstract partial class PaymentMethod;

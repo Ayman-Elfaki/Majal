@@ -71,7 +71,7 @@ public sealed class IncrementalityTests
 
         var resolved = entity.TrackedSteps[TrackingNames.Resolve]
             .SelectMany(s => s.Outputs)
-            .Where(o => o.Value is Extracted<Majal.Generators.Entities.EntityGenerator.EntityModel>)
+            .Where(o => o.Value is Extracted<Majal.Generators.Entities.EntityGenerator.EntityModel> { Model: not null })
             .ToDictionary(
                 o => ((Extracted<Majal.Generators.Entities.EntityGenerator.EntityModel>)o.Value).Model!.Value.Shape.Name,
                 o => o.Reason);
@@ -88,7 +88,6 @@ public sealed class IncrementalityTests
 
         var modelTypes = typeof(Majal.Generators.Entities.EntityGenerator).Assembly.GetTypes()
             .Concat(typeof(TypeShape).Assembly.GetTypes())
-            .Concat(typeof(Majal.Generators.Dtos.DtoForGenerator).Assembly.GetTypes())
             .Concat(typeof(Majal.EntityFrameworkCore.Generators.StaticArtifactsGenerator).Assembly.GetTypes())
             .Where(t => t.Name.EndsWith("Facts", StringComparison.Ordinal) ||
                         t.Name.EndsWith("Model", StringComparison.Ordinal) ||

@@ -16,8 +16,11 @@ public enum DomainTraits
     ValueObject = 1 << 6,
     Cached = 1 << 7,
 
-    /// <summary>Traits that only make sense on an entity; without <c>[Entity]</c> nothing is generated (MJ001).</summary>
-    RequiresEntity = Aggregate | Auditable | SoftDeletable | Sortable | Translatable
+    /// <summary>Traits that make a type an entity (and give it an <c>Id</c> if <c>[Entity]</c> is not present).</summary>
+    EntityOrAggregate = Entity | Aggregate,
+
+    /// <summary>Traits that only make sense on an entity or aggregate; without either, nothing is generated (MJ001).</summary>
+    RequiresEntity = Auditable | SoftDeletable | Sortable | Translatable
 }
 
 /// <summary>
@@ -44,13 +47,12 @@ public static class KnownAttributes
 
     public const string EntityOptions = "Majal.EntityOptionsAttribute";
     public const string AggregateOptions = "Majal.AggregateOptionsAttribute";
-    public const string SortableOptions = "Majal.SortableOptionsAttribute";
     public const string TranslatableOptions = "Majal.TranslatableOptionsAttribute";
 
     public static readonly IReadOnlyList<string> All =
     [
         Entity, EntityOfT, Aggregate, AggregateOfT, Auditable, SoftDeletable, Sortable, Translatable, TranslatableOfT,
-        ValueObject, ValueObjectOfT, ScopeKey, Cached, EntityOptions, AggregateOptions, SortableOptions,
+        ValueObject, ValueObjectOfT, ScopeKey, Cached, EntityOptions, AggregateOptions,
         TranslatableOptions
     ];
 }

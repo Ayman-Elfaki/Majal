@@ -82,4 +82,17 @@ public class LocalizedTextFunctionalTests
         Assert.Equal(0, new Localized<int>(0, 5).In("en"));
         Assert.False(new Localized<int>(0, 0).IsEmpty);
     }
+
+    [Fact]
+    public void ThrowIfMissingTranslations_ThrowsDomainExceptionWithMissingTranslationsCode()
+    {
+        ITranslatable<string>[] items = [new TranslationItem("en")];
+        var error = Assert.Throws<DomainException>(() => items.ThrowIfMissingTranslations());
+        Assert.Equal("missing_translations", error.Code);
+    }
+
+    private sealed class TranslationItem(string locale) : ITranslatable<string>
+    {
+        public string Locale { get; } = locale;
+    }
 }

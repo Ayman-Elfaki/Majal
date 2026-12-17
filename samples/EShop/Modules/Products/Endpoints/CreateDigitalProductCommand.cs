@@ -7,14 +7,21 @@ using Wolverine.Http;
 
 namespace EShop.Modules.Products.Endpoints;
 
-/// <summary>
-/// Create a new digital (download) product. Unlike <see cref="CreatePhysicalProductCommand"/>, its price
-/// is left unflattened, so it becomes a nested <c>MoneyDto</c> object here.
-/// </summary>
-public partial record CreateDigitalProductCommand
+/// <summary>Create a new digital (download) product.</summary>
+public static class CreateDigitalProductCommand
 {
-    [DtoFor<DigitalProduct>(Directions = MapDirection.ToEntity)]
-    public partial record DigitalProductDtos;
+    public sealed record MoneyDto(decimal Amount, string Currency);
+
+    public sealed record ProductTranslationDto(string Name, string Description, string Locale);
+
+    public sealed record DigitalProductDtos(
+        string Sku,
+        MoneyDto Price,
+        Guid CategoryId,
+        IReadOnlyList<string> Tags,
+        IReadOnlyList<ProductTranslationDto> Translations,
+        string DownloadUrl,
+        uint InitialStockQuantity);
 
     public class Validator : AbstractValidator<DigitalProductDtos>
     {
@@ -33,7 +40,7 @@ public partial record CreateDigitalProductCommand
     {
         var category = await db.Categories.FindAsync([dtos.CategoryId], ct);
         if (category is null) return Results.NotFound($"Category '{dtos.CategoryId}' not found.");
-        
+
         var product = DigitalProduct.Create(
             ProductSku.Create(dtos.Sku),
             Money.Create(dtos.Price.Amount, dtos.Price.Currency),

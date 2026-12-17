@@ -26,8 +26,9 @@ public static class TranslatableExtensions
 
         if (translations.IsMissingTranslations())
         {
-            throw new global::System.InvalidOperationException(
-                $"Missing translations, please provide translations for {string.Join(',', Locales)}");
+            throw new global::Majal.DomainException(
+                $"Missing translations, please provide translations for {string.Join(',', Locales)}",
+                "missing_translations");
         }
     }
 

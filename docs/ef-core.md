@@ -74,8 +74,7 @@ Only relational providers have index filters; with others the convention does no
 
 `DeclaredMaxLengthConvention` limits a string property to the `const int Max{Property}Length` its type (or a base type,
 or the complex type that holds it) declares: `public const int MaxSlugLength = 80;` makes `Slug` an 80-character
-column. The same constant feeds `Guard.MaxLength` in the domain and `[StringLength]` on `[DtoFor]` DTOs (see
-[DTOs](dtos.md#string-lengths-stringlength)). `HasMaxLength`, `[MaxLength]` and `[StringLength]` win over it.
+column. The same constant feeds `Guard.MaxLength` in the domain. `HasMaxLength`, `[MaxLength]` and `[StringLength]` win over it.
 
 ### Enums are stored as names
 
@@ -391,8 +390,7 @@ var matches = db.Products.Where(p => EF.Functions.Like(p.Name, LikePattern.Conta
 ```
 
 `AssertVersion(aggregate, expectedVersion)` checks the version a caller read earlier (see
-[Aggregates](aggregates.md#with-ef-core)); `AssertVersion(aggregate, request)` reads it from a request that implements
-`IExpectedVersion`, such as a [DTO declared with `ExpectedVersion = true`](dtos.md#expected-version). And `VisibleOrGlobal(scope)` reads a scope's rows together with the global
+[Aggregates](aggregates.md#with-ef-core)). And `VisibleOrGlobal(scope)` reads a scope's rows together with the global
 ones (see [Scopes](scopes.md#global-rows)).
 
 `EnsureUniqueAsync` ignores the query filters by default, so a soft-deleted row or another branch's row clashes, as it
@@ -510,6 +508,11 @@ For inline `LocalizedText` and `Localized<T>` values, see the [Translatables Gui
 | Enum columns stored as numbers | Stored as member names; add a migration that converts the numbers to names (see "Enums are stored as names"), or mark the enum or property `[StoredAsNumber]` to keep numbers |
 | `[ScopeKey]` and `ISortable` columns unindexed unless configured | Indexed by `InferredIndexConvention`; add a migration (it only creates indexes) |
 | `ComplexProperty(x => x.Name, c => c.ToJson())` for `LocalizedText` | Mapped that way by convention; the call can go and the model doesn't change |
+| `Majal.DataTransferObjects` (`[DtoFor]`, `IExpectedVersion`) | Removed; define explicit DTO records/classes and pass `expectedVersion` directly to `AssertVersion(aggregate, uint?)` |
+| `[assembly: SortableOptions(...)]` | Removed; pass `batchSize` directly to `ReorderAsync(idsInOrder, batchSize, ct)` (defaults to `1000`) |
+| `[assembly: TranslatableOptions(typeof(Ex), ...)]` / `ExceptionType` | Removed; `ThrowIfMissingTranslations()` throws `DomainException` with code `missing_translations` |
+| `Actor<TId>` | Non-generic `Actor` (`Actor.Of(name, id)`) |
+| `[Entity, Aggregate]` required together | `[Aggregate]` now implies `[Entity]`; `[Entity<TId>]` remains optional for custom id types |
 
 Columns change name and type (`ArchivedOn` → `DeletedAt`, `Ordinal` → `SortOrder`, `CreatedOn` → `CreatedAt`, plus
 `Version` on aggregates), so add a migration. Keep `[assembly: EntityOptions(DefaultIdType = typeof(int))]` if your

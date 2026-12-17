@@ -9,10 +9,16 @@ using Wolverine.Http;
 namespace EShop.Modules.Categories.Endpoints;
 
 /// <summary>Create a new product category.</summary>
-public partial record CreateCategoryCommand
+public static class CreateCategoryCommand
 {
-    [DtoFor<Category>]
-    public partial record CategoryDto;
+    public sealed record CategoryTranslationDto(string Description, string Locale) : ITranslatable<string>;
+
+    public sealed record CategoryDto(string Name, IReadOnlyList<CategoryTranslationDto> Translations)
+    {
+        public Category ToEntity() => Category.Create(
+            CategoryName.Create(Name),
+            Translations.Select(t => CategoryTranslation.Create(t.Description, t.Locale)));
+    }
 
     public class Validator : AbstractValidator<CategoryDto>
     {
@@ -39,8 +45,6 @@ public partial record CreateCategoryCommand
         db.Categories.Add(category);
         await db.SaveChangesAsync(ct);
 
-        // Id isn't a factory-method parameter, so [DtoFor] never includes it -- surface it alongside the
-        // DTO so callers can reference what they just created.
         return Results.Created();
     }
 }

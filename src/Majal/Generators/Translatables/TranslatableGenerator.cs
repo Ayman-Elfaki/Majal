@@ -54,9 +54,7 @@ public sealed class TranslatableGenerator : IIncrementalGenerator
             {
                 Namespace = ns,
                 Locales = [.. locales],
-                LocaleType = options.DefaultLocaleType ?? "string",
-                ExceptionType = options.ExceptionType,
-                ExceptionHasStringConstructor = options.ExceptionHasStringConstructor
+                LocaleType = options.DefaultLocaleType ?? "string"
             };
             var code = template.TransformText();
             productionContext.AddSource("TranslatableExtensions.g.cs",
@@ -67,9 +65,7 @@ public sealed class TranslatableGenerator : IIncrementalGenerator
             var localizedText = new LocalizedTextTemplate
             {
                 Namespace = ns,
-                Locales = [.. locales],
-                ExceptionType = options.ExceptionType,
-                ExceptionHasStringConstructor = options.ExceptionHasStringConstructor
+                Locales = [.. locales]
             };
             productionContext.AddSource("LocalizedText.g.cs",
                 SourceText.From(localizedText.TransformText(), Encoding.UTF8));

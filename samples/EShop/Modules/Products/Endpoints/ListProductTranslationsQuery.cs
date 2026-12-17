@@ -7,12 +7,14 @@ using Wolverine.Http;
 namespace EShop.Modules.Products.Endpoints;
 
 /// <summary>Lists product translations across every locale, bypassing the default Translatable query filter.</summary>
-public partial record ListProductTranslationsQuery
+public static class ListProductTranslationsQuery
 {
-    [DtoFor<ProductTranslation>]
-    public partial class ProductTranslationDto
+    public sealed class ProductTranslationDto
     {
-        public Guid Id { get; set; }
+        public Guid Id { get; init; }
+        public string Name { get; init; } = string.Empty;
+        public string Description { get; init; } = string.Empty;
+        public string Locale { get; init; } = string.Empty;
     }
 
     [Tags("Products")]

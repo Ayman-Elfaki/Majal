@@ -5,7 +5,7 @@ namespace Majal;
 /// <summary>
 /// Limits a string property to the length its type declares as <c>const int Max{Property}Length</c> (for example
 /// <c>public const int MaxNameLength = 120;</c> for <c>Name</c>), the same constant the domain's
-/// <c>Guard.MaxLength</c> checks and the <c>[DtoFor]</c> DTOs copy into <c>[StringLength]</c>. Configuration wins over it
+/// <c>Guard.MaxLength</c> checks. Configuration wins over it
 /// (<c>HasMaxLength</c>, <c>[MaxLength]</c>, <c>[StringLength]</c>).
 /// </summary>
 public sealed class DeclaredMaxLengthConvention : global::Microsoft.EntityFrameworkCore.Metadata.Conventions.IModelFinalizingConvention

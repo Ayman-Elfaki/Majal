@@ -6,7 +6,7 @@ canceled, by whom, and why. `[Timeline]` gives an entity an append-only list of 
 ## Usage
 
 ```csharp
-[Entity, Aggregate, Timeline]
+[Aggregate, Timeline]
 public sealed partial class Reservation
 {
     public ReservationStatus Status { get; private set; }
@@ -29,7 +29,7 @@ Majal generates:
 
 - `IReadOnlyList<TimelineEntry> Timeline`, oldest step first, empty for a new entity;
 - `Log(at, event, note = null, actor = null)`, `protected` (`private` on a sealed class), which appends a step;
-- `Log(at, event, Actor<TId> actor, note = null)`, the same with an actor that keeps its id (below);
+- `Log(at, event, Actor actor, note = null)`, the same with an actor that keeps its id (below);
 - the `ITimelined` interface.
 
 A `TimelineEntry` holds `At`, `Event`, `Note`, `Actor`, `ActorId` and `IsSystem`. The event name is required (a blank one throws a
@@ -41,17 +41,17 @@ the same `now` the command uses.
 
 ## Actors
 
-A name alone stops matching once the user renames themselves. Pass an `Actor<TId>` and the entry keeps the id (as
+A name alone stops matching once the user renames themselves. Pass an `Actor` and the entry keeps the id (as
 text) beside the name, and marks steps the system took:
 
 ```csharp
-public void Confirm(DateTimeOffset now, Actor<Guid> by) => Log(now, "confirmed", by);
-public void Expire(DateTimeOffset now) => Log(now, "expired", Actor<Guid>.SystemAs("expiry-job"));
+public void Confirm(DateTimeOffset now, Actor by) => Log(now, "confirmed", by);
+public void Expire(DateTimeOffset now) => Log(now, "expired", Actor.SystemAs("expiry-job"));
 
-reservation.Confirm(now, Actor<Guid>.Of(user.Name, user.Id));
+reservation.Confirm(now, Actor.Of(user.Name, user.Id));
 ```
 
-`Actor<TId>.Of(name, id?)` is a person or service (a blank name throws `required`), `Actor<TId>.System` is the
+`Actor.Of(name, id?)` (with an overload for value-type ids) is a person or service (a blank name throws `required`), `Actor.System` is the
 system named `system`, and `SystemAs(name)` names the job. Actors compare by value. Entries stored before actor ids
 read with `ActorId = null` and `IsSystem = false`.
 

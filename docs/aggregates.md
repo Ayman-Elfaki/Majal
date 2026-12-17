@@ -3,12 +3,12 @@
 An **aggregate** is a cluster of domain objects that changes as one unit. Outside code holds a reference only to its
 **root**, and the root raises **domain events** that the rest of the system reacts to once the change is saved.
 
-Majal's `[Aggregate]` attribute generates that infrastructure on an `[Entity]`: a queue of domain events, a way to
+Majal's `[Aggregate]` attribute implies `[Entity]` (so `[Entity]` is optional unless you want `[Entity<TId>]` or `GenerateForeignKeys`) and generates the aggregate infrastructure: a queue of domain events, a way to
 mark the root changed when only a child changed, and an optimistic concurrency `Version`.
 
 ## Usage
 
-Mark the root with `[Entity]` and `[Aggregate]`. The class must be `partial`. Events implement `IDomainEvent`, a
+Mark the root with `[Aggregate]` (and optionally `[Entity<TId>]` to pick a custom id type). The class must be `partial`. Events implement `IDomainEvent`, a
 marker interface; keep them plain, serializable records so an outbox can store them.
 
 ```csharp
@@ -19,7 +19,7 @@ namespace MyProject.Domain;
 public sealed record CartOpened(Guid CartId) : IDomainEvent;
 public sealed record ItemAdded(Guid CartId, string Product) : IDomainEvent;
 
-[Entity, Aggregate, Auditable]
+[Aggregate, Auditable]
 public sealed partial class Cart
 {
     private readonly List<CartLine> _lines = [];

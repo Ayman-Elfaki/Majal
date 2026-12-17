@@ -14,14 +14,12 @@ public sealed class ArchitectureTests
     private static readonly Assembly[] _publicAssemblies =
     [
         typeof(EntityAttribute).Assembly,
-        typeof(DtoForAttribute<>).Assembly,
     ];
 
     private static readonly Assembly[] _generators =
     [
         typeof(Generators.Entities.EntityGenerator).Assembly,
-        typeof(Generators.Sortables.SortableEfCoreGenerator).Assembly,
-        typeof(Generators.Dtos.DtoForGenerator).Assembly,
+        typeof(Generators.Events.DomainEventReactionRegistrationGenerator).Assembly,
     ];
 
     [Fact]

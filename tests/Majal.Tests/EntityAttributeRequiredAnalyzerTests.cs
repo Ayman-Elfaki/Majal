@@ -49,6 +49,24 @@ public class EntityAttributeRequiredAnalyzerTests
     }
 
     [Fact]
+    public async Task Analyzer_ShouldNotReportError_WhenAuditableWithAggregate()
+    {
+        const string source =
+            """
+            using Majal;
+
+            [Aggregate, Auditable]
+            public partial class Document
+            {
+            }
+            """;
+
+        var diagnostics = await GetDiagnostics(source);
+
+        Assert.DoesNotContain(diagnostics, d => d.Id == EntityAttributeRequiredAnalyzer.DiagnosticId);
+    }
+
+    [Fact]
     public async Task Analyzer_ShouldNotReportError_WhenNoDependantAttribute()
     {
         const string source =

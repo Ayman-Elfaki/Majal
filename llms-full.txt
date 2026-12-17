@@ -1,6 +1,6 @@
 # Majal — Complete Documentation
 
-> Majal is a high-performance C# Roslyn source generator library for implementing Domain-Driven Design (DDD) patterns and zero-overhead DTO mapping in .NET.
+> Majal is a high-performance C# Roslyn source generator library for implementing Domain-Driven Design (DDD) patterns in .NET.
 
 This document contains the complete official documentation for the Majal source generator framework, formatted for consumption by Large Language Models (LLMs).
 
@@ -26,9 +26,6 @@ This document contains the complete official documentation for the Majal source 
 - [Timelines Guide (Lifecycle History)](#timelines-guide)
 - [Sortables Guide (Custom Sort Order)](#sortables-guide)
 
-### DTO Generation & Mapping
-- [DTOs Guide (Compile-Time DTO Generation & Projections)](#dtos-guide)
-
 ### Framework Integration & Samples
 - [Entity Framework Core Integration](#ef-core-integration)
 - [EShop Sample & Web Front-End](#eshop-sample-web-front-end)
@@ -53,7 +50,6 @@ Majal is a **C# source generator library** that helps you implement Domain-Drive
 - **Timelines** (an append-only `Timeline` of lifecycle steps with `Log`, stored as one JSON column)
 - **Domain errors** (`Guard`, `DomainException` with stable codes, `NotFoundException`, `ConflictException`, `ForbiddenException`)
 - **EF Core helpers** (keyset pagination with `ToKeysetPageAsync`, `[Cached]` tag invalidation and `AfterCommit` work after commit, `AssertVersion`, JSON columns, `LikePattern`, and generated registration of domain event reactions)
-- **DTOs** (compile-time forward mapping with `From` & queryable `Projection`, reverse conversion via `To`, custom member mapping, flattening, and polymorphic hierarchies)
 
 The library ships as a set of Roslyn analyzer/source generator packages that can be referenced from any .NET project.
 
@@ -64,16 +60,13 @@ can be lifted one at a time. Upgrading from an earlier alpha? See
 
 ## NuGet Packages
 
-The core generators live in `Majal`. EF Core integration and DTO generation are separate, opt-in packages so you only take the dependencies you need:
+The core generators live in `Majal`. EF Core integration is a separate, opt-in package so you only take the dependencies you need:
 
 ```xml
 <PackageReference Include="Majal" Version="<VERSION>" />
 
 <!-- optional: EF Core interceptors, conventions, and value converters -->
 <PackageReference Include="Majal.EntityFrameworkCore" Version="<VERSION>" />
-
-<!-- optional: [DtoFor<T>] DTO generation -->
-<PackageReference Include="Majal.DataTransferObjects" Version="<VERSION>" />
 ```
 
 Each package contains its generators and the required analyzer DLLs.
@@ -102,7 +95,7 @@ The script writes the packages to `.artifacts`, restores the sample from that lo
 
 ## Running Tests
 
-The repository contains four test projects: `Majal.Tests` (generator/analyzer unit tests), `Majal.FunctionalTests` (compiled runtime behavior), `Majal.DataTransferObjects.Tests` (DTO generator unit tests), and `Majal.EntityFrameworkCore.Tests` (EF Core interceptor/convention/value-converter integration tests against a real SQLite database). Run them all with:
+The repository contains three test projects: `Majal.Tests` (generator/analyzer unit tests), `Majal.FunctionalTests` (compiled runtime behavior), and `Majal.EntityFrameworkCore.Tests` (EF Core interceptor/convention/value-converter integration tests against a real SQLite database), plus `EShop.E2ETests`. Run them all with:
 
 ```bash
 dotnet test Majal.slnx
@@ -113,7 +106,7 @@ dotnet test Majal.slnx
 - [`samples/EShop`](samples/EShop) -- an ASP.NET Core + Wolverine.Http API exercising every Majal generator
   feature (entities, aggregates, value objects, translatables, soft-deletables, auditables, sort orders, an order
   status state machine with a timeline, a domain event reaction with generated registration, after-commit
-  publishing, version checks, escaped search, and `[DtoFor<T>]` including polymorphic and flattened DTOs) over EF
+  publishing, version checks, and escaped search) over EF
   Core/SQLite.
 - [`samples/EShop.Web`](samples/EShop.Web) -- a Nuxt UI front end for the EShop API, calling it through
   [nuxt-api-party](https://nuxt-api-party.byjohann.dev/)'s server-side proxy.
@@ -180,7 +173,7 @@ namespace MyProject.Domain;
 
 public sealed record UserRegistered(Guid UserId) : IDomainEvent;
 
-[Entity, Aggregate, Auditable, SoftDeletable]
+[Aggregate, Auditable, SoftDeletable]
 public sealed partial class User
 {
     public string Username { get; private set; } = string.Empty;
@@ -225,7 +218,6 @@ Explore the detailed guides for each component:
 - [Auditables Guide](#auditables-guide)
 - [Translatables Guide](#translatables-guide)
 - [Sortables Guide](#sortables-guide)
-- [DTOs Guide](#dtos-guide)
 - [Scopes Guide](#scopes-guide)
 - [State Machines Guide](#state-machines-guide)
 - [Timelines Guide](#timelines-guide)
@@ -243,7 +235,7 @@ This skill enables an AI agent to effectively use and maintain the Majal library
 ## Core Capabilities
 
 ### 1. Entity and Aggregate Generation
-Use `[Entity]` and `[Aggregate]` attributes to define domain models.
+Use `[Entity]` and `[Aggregate]` attributes to define domain models (`[Aggregate]` implies `[Entity]`, so omit `[Entity]` unless customizing `TId` with `[Entity<TId>]`).
 - **Rules**: Classes MUST be `partial`.
 - **Generation**: Adds a UUID v7 `Guid` `Id` (`protected init`, assigned on creation) and equality by type and id.
   `[Entity<int>]` or `EntityOptions(DefaultIdType = ...)` choose another id type.
@@ -253,7 +245,7 @@ Use `[Entity]` and `[Aggregate]` attributes to define domain models.
 ```csharp
 public sealed record ProductRenamed(Guid ProductId) : IDomainEvent;
 
-[Entity, Aggregate]
+[Aggregate]
 public sealed partial class Product
 {
     public string Name { get; private set; } = string.Empty;
@@ -330,8 +322,7 @@ Use `[Translatable<TLocale>]` (usually `TLocale` is `CultureInfo` or `string`) f
   the saving context; its changes commit with the command and a throw aborts it. Prefer it to `IDomainEventReaction<TEvent>`
   (no context parameter) whenever the reaction changes data. Register them all with the generated `services.Add<Assembly>DomainEventReactions()`.
   Publish events after the commit for anything else, with `db.AfterCommit(ct => ...)`.
-- An edit that sends back the `Version` it read calls `db.AssertVersion(aggregate, version)` before changing it. A
-  `[DtoFor<T>(ExpectedVersion = true)]` DTO carries it as `ExpectedVersion`: `db.AssertVersion(aggregate, dto)`.
+- An edit that sends back the `Version` it read calls `db.AssertVersion(aggregate, version)` before changing it.
 - Collections an entity owns: `[Encapsulated] public partial IReadOnlyList<T> Items { get; }`, changed through the
   generated `_items` list; EF Core maps it with no configuration.
 - Ids of other aggregates: `[References<Branch>] public Guid BranchId`; indexed, checked with
@@ -355,20 +346,12 @@ Use `[Translatable<TLocale>]` (usually `TLocale` is `CultureInfo` or `string`) f
     - Prefer inheriting from `MajalDbContext<TLocale>` so conventions and interceptors are registered automatically via `UseMajal(...)` and `AddMajalInterceptors()`.
     - If you need custom conversions or extra conventions, call `base.ConfigureConventions(builder)` and add your custom configuration afterward.
     - Refer to `docs/ef-core.md` for full details.
-5.  **DTO Generation**:
-    - Add `<PackageReference Include="Majal.DataTransferObjects" />` alongside `Majal`.
-    - Mark a partial class/record with `[DtoFor<TSource>]`, where `TSource` has a static `Create` factory method.
-    - Generates forward mapping (`FromEntity`, `FromEntityOrDefault`), queryable expressions (`Projection`), and reverse mapping (`ToEntity`).
-    - Customize mappings with `[DtoMember("...", MapFrom = "...", Nullable = true, Using = typeof(...))]`, `[DtoIgnore]`, `[DtoIgnoreType<T>]`, and `[DtoFlatten<TValueObject>]`.
-    - Nested entities and composite value objects map to shared nested DTOs generated beside the root (`OrderLineDto`), or to a `[DtoFor]` DTO you declare for that type; pick one with `[DtoMember("Lines", Dto = typeof(LineDto))]`. Aggregates map to their id.
-    - Factory arguments the DTO can't supply (aggregates, ignored members) become `ToEntity(...)` parameters. Break a cycle with `[DtoMember("Parent", AsId = true)]` or `[DtoIgnore("Parent")]`.
-    - Configure defaults with `[assembly: DtoConfig]` (including `NestedDtos = NestedDtoMode.PerRoot`). Refer to `docs/dtos.md` for full details.
 
 ## Common Patterns
 
 ### Creating a complete Aggregate
 ```csharp
-[Entity, Aggregate]
+[Aggregate]
 [Auditable, SoftDeletable]
 public sealed partial class Order
 {
@@ -546,12 +529,12 @@ _Source: [docs/aggregates.md](https://github.com/Ayman-Elfaki/Majal/blob/main/do
 An **aggregate** is a cluster of domain objects that changes as one unit. Outside code holds a reference only to its
 **root**, and the root raises **domain events** that the rest of the system reacts to once the change is saved.
 
-Majal's `[Aggregate]` attribute generates that infrastructure on an `[Entity]`: a queue of domain events, a way to
+Majal's `[Aggregate]` attribute implies `[Entity]` (so `[Entity]` is optional unless you want `[Entity<TId>]` or `GenerateForeignKeys`) and generates the aggregate infrastructure: a queue of domain events, a way to
 mark the root changed when only a child changed, and an optimistic concurrency `Version`.
 
 ## Usage
 
-Mark the root with `[Entity]` and `[Aggregate]`. The class must be `partial`. Events implement `IDomainEvent`, a
+Mark the root with `[Aggregate]` (and optionally `[Entity<TId>]` to pick a custom id type). The class must be `partial`. Events implement `IDomainEvent`, a
 marker interface; keep them plain, serializable records so an outbox can store them.
 
 ```csharp
@@ -562,7 +545,7 @@ namespace MyProject.Domain;
 public sealed record CartOpened(Guid CartId) : IDomainEvent;
 public sealed record ItemAdded(Guid CartId, string Product) : IDomainEvent;
 
-[Entity, Aggregate, Auditable]
+[Aggregate, Auditable]
 public sealed partial class Cart
 {
     private readonly List<CartLine> _lines = [];
@@ -964,8 +947,8 @@ You can configure application-level supported locales using the `[assembly: Tran
 using Majal;
 
 [assembly: TranslatableOptions("ar", "en")]
-// Or with named arguments:
-// [assembly: TranslatableOptions(SupportedLocales = ["ar", "en"], Namespace = "MyProject.Localization")]
+// Or with named options:
+// [assembly: TranslatableOptions("ar", "en", Namespace = "MyProject.Localization")]
 ```
 
 ### Generated Extension Methods (`TranslatableExtensions`)
@@ -994,7 +977,7 @@ if (!locale.IsLocaleSupported())
 
 // Ensure all required language translations are provided
 var descriptions = new List<ProductDescription> { /* ... */ };
-descriptions.ThrowIfMissingTranslations(); // Throws if any configured locale is missing
+descriptions.ThrowIfMissingTranslations(); // Throws DomainException (code "missing_translations") if any configured locale is missing
 ```
 
 ## Inline localized text (`LocalizedText`)
@@ -1018,7 +1001,7 @@ name.En;            // "Garden Suite"
 name.In("ar-SA");   // "جناح الحديقة"; matched on the language, unknown locales fall back to the first one
 ```
 
-- `LocalizedText` trims each value and throws (`DomainException` with code `required`, or your `ExceptionType`) when one is blank, so
+- `LocalizedText` trims each value and throws (`DomainException` with code `required`) when one is blank, so
   new values are never empty. Reading a stored value does not re-run the check, so one bad row cannot break a query.
 - `OptionalLocalizedText` stores blanks as `null`, and `In(...)` falls back to another locale that has text.
   `OptionalLocalizedText.Empty` has none.
@@ -1411,7 +1394,7 @@ canceled, by whom, and why. `[Timeline]` gives an entity an append-only list of 
 ## Usage
 
 ```csharp
-[Entity, Aggregate, Timeline]
+[Aggregate, Timeline]
 public sealed partial class Reservation
 {
     public ReservationStatus Status { get; private set; }
@@ -1434,7 +1417,7 @@ Majal generates:
 
 - `IReadOnlyList<TimelineEntry> Timeline`, oldest step first, empty for a new entity;
 - `Log(at, event, note = null, actor = null)`, `protected` (`private` on a sealed class), which appends a step;
-- `Log(at, event, Actor<TId> actor, note = null)`, the same with an actor that keeps its id (below);
+- `Log(at, event, Actor actor, note = null)`, the same with an actor that keeps its id (below);
 - the `ITimelined` interface.
 
 A `TimelineEntry` holds `At`, `Event`, `Note`, `Actor`, `ActorId` and `IsSystem`. The event name is required (a blank one throws a
@@ -1446,17 +1429,17 @@ the same `now` the command uses.
 
 ## Actors
 
-A name alone stops matching once the user renames themselves. Pass an `Actor<TId>` and the entry keeps the id (as
+A name alone stops matching once the user renames themselves. Pass an `Actor` and the entry keeps the id (as
 text) beside the name, and marks steps the system took:
 
 ```csharp
-public void Confirm(DateTimeOffset now, Actor<Guid> by) => Log(now, "confirmed", by);
-public void Expire(DateTimeOffset now) => Log(now, "expired", Actor<Guid>.SystemAs("expiry-job"));
+public void Confirm(DateTimeOffset now, Actor by) => Log(now, "confirmed", by);
+public void Expire(DateTimeOffset now) => Log(now, "expired", Actor.SystemAs("expiry-job"));
 
-reservation.Confirm(now, Actor<Guid>.Of(user.Name, user.Id));
+reservation.Confirm(now, Actor.Of(user.Name, user.Id));
 ```
 
-`Actor<TId>.Of(name, id?)` is a person or service (a blank name throws `required`), `Actor<TId>.System` is the
+`Actor.Of(name, id?)` (with an overload for value-type ids) is a person or service (a blank name throws `required`), `Actor.System` is the
 system named `system`, and `SystemAs(name)` names the job. Actors compare by value. Entries stored before actor ids
 read with `ActorId = null` and `IsSystem = false`.
 
@@ -1520,518 +1503,7 @@ await db.MenuItems.Where(i => i.MenuId == menuId).ReorderAsync(idsInOrder, ct);
 
 It issues `UPDATE ... SET SortOrder = CASE ...` statements through `ExecuteUpdateAsync`, split into batches for long
 lists. Rows of the query that the list leaves out then move after the listed ones, keeping their relative order, so
-no two rows share a position. The statements bypass interceptors, so invalidate any cached data yourself. Tune the batching with `[assembly: SortableOptions(BatchThreshold = 1000, BatchSize = 100)]`.
-
----
-
-<!-- anchor: dtos-guide -->
-## [DTO Generation & Mapping] DTOs Guide (Compile-Time DTO Generation & Projections)
-_Source: [docs/dtos.md](https://github.com/Ayman-Elfaki/Majal/blob/main/docs/dtos.md)_
-
-A **DTO** (Data Transfer Object) is a flat, serialization-friendly shape of a domain type, generated from that type's static factory method. Majal's `[DtoFor<T>]` attribute inspects the factory method's parameters and generates matching DTO properties, so the DTO always stays in sync with how the domain type is actually constructed.
-
-Majal brings compile-time, zero-overhead mapping inspired by Mapster, including forward mapping (`FromEntity`, `FromEntityOrDefault`), queryable expressions (`Projection`), and reverse reconstruction (`ToEntity`).
-
----
-
-## Quick Start
-
-Mark a partial class or record with `[DtoFor<TSource>]`. `TSource` must expose a static factory method (`Create` by default):
-
-```csharp
-using Majal;
-
-namespace MyProject.Domain;
-
-[Entity]
-public partial class User
-{
-    public static User Create(string name, int age) => new() { Name = name, Age = age };
-
-    public string Name { get; init; } = string.Empty;
-    public int Age { get; init; }
-}
-
-[DtoFor<User>]
-public partial record UserDto;
-```
-
----
-
-## Generated Code
-
-The generator produces:
-1. One DTO property per factory-method parameter (see [What a Parameter Becomes](#what-a-parameter-becomes)).
-2. Compile-time forward mapping:
-   - `FromEntity(User source)`: maps a source entity instance to `UserDto`.
-   - `FromEntityOrDefault(User? source)`: null-safe mapping returning `UserDto?`.
-   - `Projection`: `Expression<Func<User, UserDto>>` for EF Core / LINQ `IQueryable.Select(...)` projections.
-3. Reverse mapping:
-   - `ToEntity()`: calls `User.Create(...)` using DTO properties.
-
-```csharp
-partial record UserDto
-{
-    public required string Name { get; init; }
-    public required int Age { get; init; }
-
-    public static UserDto FromEntity(global::MyProject.Domain.User source) =>
-        new()
-        {
-            Name = source.Name,
-            Age = source.Age,
-        };
-
-    public static UserDto? FromEntityOrDefault(global::MyProject.Domain.User? source) =>
-        source is null ? null : FromEntity(source);
-
-    public static global::System.Linq.Expressions.Expression<global::System.Func<global::MyProject.Domain.User, UserDto>> Projection =>
-        source => new UserDto
-        {
-            Name = source.Name,
-            Age = source.Age,
-        };
-
-    public global::MyProject.Domain.User ToEntity() =>
-        global::MyProject.Domain.User.Create(
-            name: this.Name,
-            age: this.Age
-        );
-}
-```
-
-Collections become `IReadOnlyList<T>` on the DTO (filled with `ToList()`), whatever the source collection type;
-`ToEntity()` converts back to the array, list or set the factory takes.
-
----
-
-## What a Parameter Becomes
-
-| Factory parameter | DTO property | `ToEntity()` |
-|---|---|---|
-| Scalar (`string`, `int`, enum, `Guid`, …) | Same type | Passed through |
-| Single-value value object (`ValueObject<string>`, one-member `[ValueObject]`) | The wrapped value (`string Email`) | `Email.Create(this.Email)` |
-| Composite value object (`Money`) | A nested DTO (`MoneyDto Price`), or inlined with `[DtoFlatten<Money>]` | `this.Price.ToValueObject()` |
-| Entity (`OrderLine`) | A nested DTO (`OrderLineDto`) | `this.Line.ToEntity()` |
-| Aggregate (`Customer`) | Its id (`Guid CustomerId`, `IReadOnlyList<Guid> TagIds` for collections) | A `ToEntity` parameter |
-| Abstract type with derived factories (`Payment`) | A polymorphic nested DTO | Dispatches to the derived DTO |
-| Anything else | Left out (MJ102) | A `ToEntity` parameter |
-
-Members other generators add (`Id`, `CreatedAt`, `UpdatedAt`, `DeletedAt`, `IsDeleted`, `SortOrder`, `Locale`, `Value`)
-are readable like any other member, so `[DtoInclude]`, `MapFrom` and declared properties can use them.
-
-### `ToEntity` Parameters
-
-When the DTO can't supply a factory argument, `ToEntity` asks for it instead of guessing. That covers aggregates
-(loaded from your repository), parameters you `[DtoIgnore]`, parameters the DTO can't carry, and nested DTOs whose own
-`ToEntity` needs arguments. The build reports each as info MJ108 so you see the signature change.
-
-```csharp
-[Entity, Aggregate]
-public partial class Order
-{
-    public static Order Create(Customer customer, List<OrderLine> lines, DateTimeOffset placedAt) => ...;
-}
-
-[DtoFor<Order>]
-[DtoIgnore("PlacedAt")]
-public partial record PlaceOrderDto;
-
-// Generated: public Order ToEntity(Customer customer, DateTimeOffset placedAt)
-var order = dto.ToEntity(await customers.GetAsync(dto.CustomerId, ct), clock.GetUtcNow());
-```
-
----
-
-## Nested DTOs
-
-A member whose type is an entity or a composite value object maps to a nested DTO. The generator picks one in this order:
-
-1. The DTO named with `[DtoMember("Lines", Dto = typeof(LineDto))]`.
-2. The single `[DtoFor]` DTO declared for that type that supports the directions the parent needs. If you declare
-   several, it reports MJ106 and generates one instead; name the one you want with `Dto`.
-3. A DTO it generates, named `{Prefix}{Type}{Suffix}` (`OrderLineDto`).
-
-### Shared nested DTOs (default)
-
-Generated nested DTOs are written **beside** the root DTO (same namespace and containing types) and shared: every root
-DTO in that place that needs `OrderLineDto` uses the same type, so `OrderDto.Lines` and `OrderSummaryDto.Lines` are
-both `IReadOnlyList<OrderLineDto>`. The shared DTO gets the union of the directions its users need and the widest of
-their accessibilities.
-
-Two different types that would get the same name in the same place (`A.Item` and `B.Item` both become `ItemDto`) are
-an error (MJ104); the member is left out until you declare one DTO yourself or give one root a `Prefix`.
-
-### Per-root nested DTOs
-
-Set `NestedDtos = NestedDtoMode.PerRoot` (on `[DtoFor]` or `[DtoConfig]`) to generate each root's nested DTOs
-**inside** it, prefixed with the root's name, and never reuse declared DTOs:
-
-```csharp
-[DtoFor<Order>(NestedDtos = NestedDtoMode.PerRoot)]
-public partial record OrderDto;   // OrderDto.Lines is IReadOnlyList<OrderDto.OrderDtoOrderLineDto>
-```
-
-### Which configuration reaches nested DTOs
-
-| Configuration | Applies to |
-|---|---|
-| `[DtoIgnore("Name")]`, `[DtoMember]`, `[DtoInclude]`, declared properties | The DTO it's on (and, for an abstract source, its derived DTOs) |
-| `[DtoIgnore("Address.City")]` | The nested DTO generated for `Address` |
-| `[DtoFlatten<T>]`, `[DtoIgnoreType<T>]`, `NameMatching`, `Prefix`, `Suffix`, `FactoryMethod` | The DTO and every DTO generated under it |
-| `[DtoIgnore]` on a source member | Every DTO of that source |
-
-Configure a nested DTO separately by declaring it with its own `[DtoFor]`.
-
-### Cycles
-
-`FromEntity` and `Projection` inline nested DTOs, so a cycle (`Node.Parent` is a `Node`) can't be mapped. The member
-that closes it is reported as error MJ103 and set to `default!`. Break the cycle by leaving the member out with
-`[DtoIgnore("Parent")]` (it becomes a `ToEntity` parameter) or carrying its id:
-
-```csharp
-[DtoFor<Node>(Directions = MapDirection.ToDto)]
-[DtoMember("Parent", AsId = true)]   // Guid? ParentId
-public partial record NodeDto;
-```
-
----
-
-## Forward Mapping (`FromEntity` & `Projection`)
-
-### In-Memory Mapping
-Use `FromEntity` to map an entity directly to its DTO:
-
-```csharp
-User user = await db.Users.FindAsync(id);
-UserDto dto = UserDto.FromEntity(user);
-```
-
-For potentially null sources, use `FromEntityOrDefault`:
-```csharp
-UserDto? dto = UserDto.FromEntityOrDefault(user);
-```
-
-### Database Projections (EF Core / IQueryable)
-Use `Projection` to project SQL queries directly into DTOs without loading entity graphs into memory:
-
-```csharp
-List<UserDto> users = await db.Users
-    .AsNoTracking()
-    .Select(UserDto.Projection)
-    .ToListAsync();
-```
-
----
-
-## Reverse Mapping
-
-### Creating Entities (`ToEntity`)
-```csharp
-User newUser = userDto.ToEntity();
-db.Users.Add(newUser);
-await db.SaveChangesAsync();
-```
-
----
-
-## Member Configuration (`[DtoMember]`)
-
-Use `[DtoMember]` to customize mapping for specific properties:
-
-```csharp
-[DtoFor<Order>]
-[DtoMember("Lines", MapFrom = "LineItems")]
-[DtoMember("Note", Nullable = true)]
-[DtoMember("Status", Using = typeof(StatusDisplayConverter))]
-[DtoMember("Lines", Dto = typeof(LineDto))]
-[DtoMember("Parent", AsId = true)]
-public partial record OrderDto;
-```
-
-- **`MapFrom`**: Points to a different source property or nested path (e.g. `"LineItems"`, `"Customer.Address.City"`).
-- **`Nullable`**: Forces the generated DTO property to be nullable even if the domain parameter is non-nullable.
-- **`Using`**: Specifies a converter type exposing a **static** `Convert` method (`static TDest Convert(TSource value)`). The generated forward mapping calls `Converter.Convert(source.Member)`. Interface-based converters are not supported.
-- **`Dto`**: The `[DtoFor]` DTO to use for a nested entity or value object (see [Nested DTOs](#nested-dtos)).
-- **`AsId`**: Carries a nested entity as its id (`ParentId`) instead of a nested DTO; use it to break a cycle.
-
-`MapFrom` and `Using` also work on properties you declare yourself on the partial DTO. A `[DtoMember]`, `[DtoIgnore]`
-or `[DtoInclude]` name that matches nothing is reported as warning MJ107.
-
-> `MapFrom` and `Using` apply to forward mapping (`FromEntity` / `Projection`) only. `ToEntity()` always reconstructs the entity from the factory-method parameters by name.
-
----
-
-## String Lengths (`[StringLength]`)
-
-A string member gets `[StringLength(n)]` when the source type declares its length, so model validation and the OpenAPI
-schema enforce the same limit as the domain and the database:
-
-- a `const int Max{Member}Length` on the source type or a base type (any accessibility), or
-- `[MaxLength(n)]` or `[StringLength(n)]` on the source property of the same name.
-
-```csharp
-[Entity]
-public partial class Branch
-{
-    public const int MaxNameLength = 120;
-    public string Name { get; private set; } = "";
-
-    public static Branch Create(string name) =>
-        new() { Name = Guard.MaxLength(name, MaxNameLength, nameof(Name)) };
-}
-
-// BranchDto.Name is generated as:
-// [StringLength(120)] public required string Name { get; init; }
-```
-
-With EF Core, `DeclaredMaxLengthConvention` maps the same constant to the column length (see
-[EF Core](ef-core.md#declared-string-lengths)), so one constant drives all three.
-
-## Expected Version
-
-An edit form reads an aggregate and sends it back later; by then someone else may have saved it. Set
-`ExpectedVersion = true` and the DTO of an aggregate carries the version it was read at:
-
-```csharp
-[DtoFor<Pricing>(ExpectedVersion = true)]
-public partial record PricingForm;
-
-// Generated: partial record PricingForm : global::Majal.IExpectedVersion
-//   public uint? ExpectedVersion { get; init; }           // FromEntity/Projection: ExpectedVersion = source.Version
-
-var pricing = await db.Pricings.GetAsync(id, ct);
-db.AssertVersion(pricing, form);   // DbUpdateConcurrencyException (409) when it moved on; null skips the check
-```
-
-`ToEntity` ignores it. Set it for every DTO with `[assembly: DtoConfig(ExpectedVersion = true)]`; DTOs of types that
-are not aggregates never get it. Your own request types can implement `IExpectedVersion` too.
-
-## Required Strings
-
-With `RequiredStrings = true` (on `[DtoFor]`, or for every DTO on `[DtoConfig]`), each non-nullable `string` member
-gets `[Required]`, so model validation rejects a blank value before it reaches the domain and the OpenAPI schema marks
-the member required. It applies to the DTO and the nested DTOs generated under it. It is off by default because a
-factory may accept an empty string.
-
-```csharp
-[assembly: DtoConfig(RequiredStrings = true)]
-
-// CustomerDto.Name: [Required] [StringLength(80)] public required string Name { get; init; }
-```
-
-## Excluding Properties & Types
-
-### Ignoring Individual Properties (`[DtoIgnore]`)
-To drop specific properties from generation. An ignored factory parameter becomes a `ToEntity` parameter, and a
-dotted name (`"Address.City"`) drops the member from the nested DTO:
-
-```csharp
-[DtoFor<User>]
-[DtoIgnore("PasswordHash", "InternalNotes")]
-public partial record UserDto;
-```
-
-You can also place `[DtoIgnore]` directly on domain entity properties to omit them from every DTO of that type:
-```csharp
-public class User
-{
-    [DtoIgnore]
-    public string InternalSecret { get; set; }
-}
-```
-
-### Ignoring Referenced Types (`[DtoIgnoreType<T>]`)
-To drop an entire referenced entity or complex type from nested DTO generation:
-
-```csharp
-[DtoFor<Product>]
-[DtoIgnoreType<ProductTranslation>]
-public partial record CatalogProductDto;
-```
-
----
-
-## Including Non-Factory Entity Properties (`[DtoInclude]`)
-
-Domain entities often have properties managed outside of factory parameters—such as primary keys (`Id`), audit timestamps (`CreatedAt`, `UpdatedAt`), and sort order positions (`SortOrder`).
-
-Use `[DtoInclude]` to generate DTO properties and forward mappings for these members without requiring them in reverse `ToEntity()` instantiation:
-
-```csharp
-[DtoFor<Order>]
-[DtoInclude(nameof(Order.Id), nameof(Order.CreatedAt))]
-public partial record OrderSummaryDto;
-```
-
-The generator produces:
-- DTO properties with matching types (`Guid Id`, `DateTimeOffset CreatedAt`).
-- Direct bindings in `FromEntity(...)` (`Id = source.Id`, `CreatedAt = source.CreatedAt`).
-- Inline expressions in `Projection` for LINQ / EF Core queries.
-- Clean DDD encapsulation: reverse `ToEntity()` continues invoking `Order.Create(...)` without requiring synthetic IDs or timestamps.
-
----
-
-## Extending Partial DTOs (Property Auto-Binding)
-
-If you define additional properties manually in your partial DTO declaration whose names match entity properties, Majal automatically binds them in `FromEntity(...)` and `Projection`:
-
-```csharp
-[DtoFor<User>]
-public partial record UserDto
-{
-    // Automatically mapped from source.CreatedAt in FromEntity(...) and Projection
-    public DateTimeOffset CreatedAt { get; init; }
-}
-```
-
----
-
-## Flattening Value Objects (`[DtoFlatten<T>]`)
-
-`[DtoFlatten<TValueObject>]` inlines a value object's factory parameters directly onto the parent DTO:
-
-```csharp
-[DtoFor<Product>]
-[DtoFlatten<Money>]
-public partial record ProductDto;
-```
-
-Given `Money.Create(decimal amount, string currency)`, the DTO exposes:
-- `PriceAmount` (`decimal`)
-- `PriceCurrency` (`string`)
-
-Both `FromEntity(...)` and `ToEntity()` handle the flattening and unflattening automatically. Set `IsReversed = true` to prefix the value object's parameter name instead (e.g. `AmountPrice`).
-
----
-
-## Name Matching Strategies
-
-By default, Majal matches DTO and Entity properties using exact case-sensitive matching (`NameMatchingStrategy.Exact`). You can configure alternative strategies:
-
-```csharp
-[DtoFor<Customer>(NameMatching = NameMatchingStrategy.Flexible)]
-public partial record CustomerDto;
-```
-
-| Strategy | Description |
-|---|---|
-| `Exact` | Case-sensitive exact property name matching (default). |
-| `IgnoreCase` | Case-insensitive matching (`Firstname` matches `FirstName`). |
-| `Flexible` | Case-insensitive and ignores underscores (`first_name` matches `FirstName`). Prefixes and suffixes are not stripped. |
-
----
-
-## Mapping Directions
-
-Control which mapping methods are emitted with `Directions`:
-
-```csharp
-// Read-only query DTO: emits only From and Projection
-[DtoFor<Order>(Directions = MapDirection.ToDto)]
-public partial record OrderQueryDto;
-
-// Command/Input DTO: emits only To
-[DtoFor<Order>(Directions = MapDirection.To)]
-public partial record CreateOrderCommand;
-```
-
-Available directions:
-- `MapDirection.TwoWay` (default: emits both `FromEntity`/`Projection` and `ToEntity`)
-- `MapDirection.ToDto` (forward only)
-- `MapDirection.ToEntity` / `MapDirection.To` (reverse only)
-- `MapDirection.None` (only generates DTO contract properties)
-
----
-
-## Polymorphic DTOs & Projections
-
-If `TSource` is an abstract base class, Majal generates:
-1. An abstract base DTO annotated with `System.Text.Json` polymorphism attributes (`[JsonPolymorphic]`, `[JsonDerivedType]`).
-2. Derived DTOs for each concrete subclass.
-3. A polymorphic `FromEntity(BaseEntity source)` switch method that delegates to the appropriate concrete DTO's `FromEntity`.
-4. A polymorphic `Projection` expression (`Expression<Func<TBaseEntity, TBaseDto>>`) that translates directly in EF Core `IQueryable.Select(...)`:
-
-```csharp
-[DtoFor<Product>]
-public abstract partial record ProductDto;
-
-// In your query handler / endpoint:
-var products = await db.Products
-    .AsNoTracking()
-    .Select(ProductDto.Projection) // EF Core translates type checks into SQL CASE WHEN
-    .ToListAsync(ct);
-```
-
-Majal emits clean expression trees using inline ternary type tests (`source is ConcreteType ? (BaseDto)new ConcreteDto { ... } : ...`), ensuring EF Core translates them without client-side evaluation.
-
-Derived DTOs are nested inside the base DTO (`ProductDto.BookProductDto`), and properties every derived DTO has move to
-the base. The base DTO's `ToEntity()` dispatches to the derived DTO when none of them needs `ToEntity` parameters;
-otherwise call the derived DTO's `ToEntity(...)`.
-
-Nested polymorphic navigation properties (such as an `Order` referencing an abstract `PaymentMethod`) map to the same
-polymorphic DTO and are projected into matching nested polymorphic initializers. Derived types are found in the
-source type's assembly.
-
----
-
-## Assembly-Level Configuration (`[DtoConfig]`)
-
-Configure project-wide defaults in `AssemblyInfo.cs` or any source file:
-
-```csharp
-[assembly: DtoConfig(
-    Prefix = "",
-    Suffix = "Dto",
-    NameMatching = NameMatchingStrategy.Flexible,
-    Directions = MapDirection.TwoWay,
-    NestedDtos = NestedDtoMode.Shared
-)]
-```
-
-Per-attribute properties on `[DtoFor<T>]` override assembly defaults.
-
----
-
-## Diagnostics
-
-| Id | Severity | Meaning |
-|---|---|---|
-| MJ008 | Error | The `[DtoFor]` type isn't `partial`. |
-| MJ101 | Error | The source type has no static factory method (`Create` or `FactoryMethod`). |
-| MJ102 | Warning | A factory parameter has a type a DTO can't carry; it's left out and becomes a `ToEntity` parameter. |
-| MJ103 | Error | Nested DTOs form a cycle; the closing member is set to `default!`. |
-| MJ104 | Error | Two types would generate a nested DTO with the same name in the same place. |
-| MJ105 | Error | A DTO property has no source member to read; it's set to `default!`. Use `MapFrom` or `[DtoIgnore]`. |
-| MJ106 | Warning | Several declared DTOs fit a nested member; name one with `[DtoMember(Dto = ...)]`. |
-| MJ107 | Warning | A `[DtoIgnore]`, `[DtoMember]`, `[DtoInclude]` or `MapFrom` name matches nothing. |
-| MJ108 | Info | `ToEntity` takes parameters the DTO can't supply. |
-
----
-
-## Migration Guide (from the previous DTO generator)
-
-| Before | Now |
-|---|---|
-| Nested DTOs generated inside each root (`OrderDto.OrderLineDto`) | Shared beside the root (`OrderLineDto`); set `NestedDtos = NestedDtoMode.PerRoot` for the old placement (`OrderDto.OrderDtoOrderLineDto`) |
-| Derived DTOs of a nested polymorphic member generated per root | One polymorphic DTO (`PaymentDto` with `PaymentDto.CardPaymentDto`), reused |
-| Collection properties typed like the factory parameter (`IEnumerable<T>`, `List<T>`) | `IReadOnlyList<T>` |
-| `global::System.String` in generated code | `string` |
-| Unknown config names silently ignored | Warning MJ107 |
-| `[DtoIgnore]` on the root applied to nested DTOs with the same member name | Only the root; use `"Address.City"` for a nested member |
-
-### From v1.0.0-alpha
-
-| Old API | Redesigned API |
-|---|---|
-
-| `[FlattenDtoFor<T>]` | `[DtoFlatten<T>]` |
-| `[ExcludeDtoFor<T>]` | `[DtoIgnoreType<T>]` |
-| `[ExcludeDtoFor<T>(Properties = ["..."])]` | `[DtoIgnore("...")]` |
-| `[DtoForOptions]` | `[DtoConfig]` |
-| `[DtoFor<T>(Nullable = ["Prop"])]` | `[DtoMember("Prop", Nullable = true)]` |
-| `[DtoFor<T>(Exclude = ["Prop"])]` | `[DtoIgnore("Prop")]` |
-| Manual projection expressions | `MyDto.Projection` / `MyDto.FromEntity(entity)` |
+no two rows share a position. The statements bypass interceptors, so invalidate any cached data yourself. Pass `batchSize` to `ReorderAsync(idsInOrder, batchSize: 100, ct)` if you need smaller batches (the default is `1000`).
 
 ---
 
@@ -2113,8 +1585,7 @@ Only relational providers have index filters; with others the convention does no
 
 `DeclaredMaxLengthConvention` limits a string property to the `const int Max{Property}Length` its type (or a base type,
 or the complex type that holds it) declares: `public const int MaxSlugLength = 80;` makes `Slug` an 80-character
-column. The same constant feeds `Guard.MaxLength` in the domain and `[StringLength]` on `[DtoFor]` DTOs (see
-[DTOs](dtos.md#string-lengths-stringlength)). `HasMaxLength`, `[MaxLength]` and `[StringLength]` win over it.
+column. The same constant feeds `Guard.MaxLength` in the domain. `HasMaxLength`, `[MaxLength]` and `[StringLength]` win over it.
 
 ### Enums are stored as names
 
@@ -2430,8 +1901,7 @@ var matches = db.Products.Where(p => EF.Functions.Like(p.Name, LikePattern.Conta
 ```
 
 `AssertVersion(aggregate, expectedVersion)` checks the version a caller read earlier (see
-[Aggregates](aggregates.md#with-ef-core)); `AssertVersion(aggregate, request)` reads it from a request that implements
-`IExpectedVersion`, such as a [DTO declared with `ExpectedVersion = true`](dtos.md#expected-version). And `VisibleOrGlobal(scope)` reads a scope's rows together with the global
+[Aggregates](aggregates.md#with-ef-core)). And `VisibleOrGlobal(scope)` reads a scope's rows together with the global
 ones (see [Scopes](scopes.md#global-rows)).
 
 `EnsureUniqueAsync` ignores the query filters by default, so a soft-deleted row or another branch's row clashes, as it
@@ -2549,6 +2019,11 @@ For inline `LocalizedText` and `Localized<T>` values, see the [Translatables Gui
 | Enum columns stored as numbers | Stored as member names; add a migration that converts the numbers to names (see "Enums are stored as names"), or mark the enum or property `[StoredAsNumber]` to keep numbers |
 | `[ScopeKey]` and `ISortable` columns unindexed unless configured | Indexed by `InferredIndexConvention`; add a migration (it only creates indexes) |
 | `ComplexProperty(x => x.Name, c => c.ToJson())` for `LocalizedText` | Mapped that way by convention; the call can go and the model doesn't change |
+| `Majal.DataTransferObjects` (`[DtoFor]`, `IExpectedVersion`) | Removed; define explicit DTO records/classes and pass `expectedVersion` directly to `AssertVersion(aggregate, uint?)` |
+| `[assembly: SortableOptions(...)]` | Removed; pass `batchSize` directly to `ReorderAsync(idsInOrder, batchSize, ct)` (defaults to `1000`) |
+| `[assembly: TranslatableOptions(typeof(Ex), ...)]` / `ExceptionType` | Removed; `ThrowIfMissingTranslations()` throws `DomainException` with code `missing_translations` |
+| `Actor<TId>` | Non-generic `Actor` (`Actor.Of(name, id)`) |
+| `[Entity, Aggregate]` required together | `[Aggregate]` now implies `[Entity]`; `[Entity<TId>]` remains optional for custom id types |
 
 Columns change name and type (`ArchivedOn` → `DeletedAt`, `Ordinal` → `SortOrder`, `CreatedOn` → `CreatedAt`, plus
 `Version` on aggregates), so add a migration. Keep `[assembly: EntityOptions(DefaultIdType = typeof(int))]` if your
@@ -2572,12 +2047,12 @@ hand-mirrors EShop's actual JSON shapes.
 
 | Page | Demonstrates |
 |---|---|
-| `/categories` | `[DtoFor<Category>]` on an aggregate root |
-| `/products` | Physical (flattened price) vs. digital (nested price) product creation, `[Sortable]` reordering, soft-delete |
-| `/products/deleted` | `IgnoreSoftDeleteFilter()`, whole-type `[DtoIgnoreType<T>]` |
+| `/categories` | `[Aggregate]` root with `[Translatable]` translations and keyset paging |
+| `/products` | Physical vs. digital product creation, `[Sortable]` reordering, soft-delete |
+| `/products/deleted` | `IgnoreSoftDeleteFilter()` |
 | `/translations` | `IgnoreTranslatableFilter()` |
-| `/customers` | `GET /customers` reusing the create command's own `CustomerDto` (no supplied arguments needed), `?search=` escaped with `LikePattern`, and an order count kept by an `IDomainEventReaction` |
-| `/orders` | Polymorphic `PaymentMethod` DTO, reversed `[DtoFlatten<Money>]`, domain events published with `AfterCommit`, `GET /orders` reusing `GetOrderQuery.OrderDto`, status badges |
+| `/customers` | `GET /customers` with `?search=` escaped with `LikePattern`, and an order count kept by an `IDomainEventReaction` |
+| `/orders` | Polymorphic `PaymentMethod` DTOs, domain events published with `AfterCommit`, status badges |
 | `/orders/{id}` | The `[StateMachine]` order status (buttons from `NextStates`), `AssertVersion` (a stale page gets a 409), and the `[Timeline]` history |
 
 ## Setup

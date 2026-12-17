@@ -39,6 +39,19 @@ public class AggregateFunctionalTests
         Assert.IsAssignableFrom<IAggregate<IDomainEvent>>(cart);
         Assert.Equal(0u, cart.Version);
     }
+
+    [Fact]
+    public void AggregateWithoutEntity_GetsEntityIdAndEquality_AndSupportsTraits()
+    {
+        var first = StandaloneAggregate.Create();
+        var second = StandaloneAggregate.Create();
+
+        Assert.IsAssignableFrom<IEntity<Guid>>(first);
+        Assert.IsAssignableFrom<IAuditable>(first);
+        Assert.NotEqual(Guid.Empty, first.Id);
+        Assert.NotEqual(first, second);
+        Assert.Equal(first, first);
+    }
 }
 
 public sealed record CartOpened(Guid CartId) : IDomainEvent;
@@ -65,4 +78,10 @@ public sealed partial class Cart
         Touch();
         Raise(new ItemAdded(Id, item));
     }
+}
+
+[Aggregate, Auditable]
+public sealed partial class StandaloneAggregate
+{
+    public static StandaloneAggregate Create() => new();
 }

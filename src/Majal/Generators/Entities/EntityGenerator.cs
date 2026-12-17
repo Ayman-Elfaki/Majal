@@ -53,7 +53,11 @@ public sealed class EntityGenerator : IIncrementalGenerator
 
     public static readonly Feature<EntityFacts, EntityOptions, EntityModel> Feature = new()
     {
-        Attributes = [KnownAttributes.Entity, KnownAttributes.EntityOfT],
+        Attributes =
+        [
+            KnownAttributes.Entity, KnownAttributes.EntityOfT,
+            KnownAttributes.Aggregate, KnownAttributes.AggregateOfT
+        ],
         Suffix = Suffix,
         Predicate = FeaturePipeline.IsClass,
         Extract = Extract,
@@ -86,19 +90,25 @@ public sealed class EntityGenerator : IIncrementalGenerator
 
     private static Extracted<EntityFacts> Extract(GeneratorAttributeSyntaxContext context, CancellationToken ct)
     {
-        var (symbol, problem) = Targets.Check(context, "Entity", allowRecords: false, ct);
+        if (context.TargetSymbol is not INamedTypeSymbol targetSymbol) return Extracted<EntityFacts>.Skip;
+
+        var attribute = context.Attributes.FirstOrDefault();
+        var isAggregate = DomainTraitReader.TraitOf(attribute?.AttributeClass) == DomainTraits.Aggregate;
+        if (isAggregate && (DomainTraitReader.Read(targetSymbol) & DomainTraits.Entity) != 0)
+            return Extracted<EntityFacts>.Skip;
+
+        var (symbol, problem) = Targets.Check(context, isAggregate ? "Aggregate" : "Entity", allowRecords: false, ct);
         if (problem is { } p) return Extracted<EntityFacts>.Report(p);
         if (symbol is null) return Extracted<EntityFacts>.Skip;
 
-        var attribute = context.Attributes.FirstOrDefault();
         var memberNames = new HashSet<string>(symbol.GetMembers().Select(m => m.Name), StringComparer.Ordinal);
 
         return new EntityFacts(
             TypeShape.From(symbol),
-            DomainTraitReader.TypeArgument(attribute)?.ToFullyQualifiedName(),
+            isAggregate ? null : DomainTraitReader.TypeArgument(attribute)?.ToFullyQualifiedName(),
             HasConstructor: symbol.Constructors.Any(c => !c.IsImplicitlyDeclared),
             DeclaresId: memberNames.Contains("Id"),
-            ExplicitGenerateForeignKeys(attribute),
+            isAggregate ? null : ExplicitGenerateForeignKeys(attribute),
             new EquatableList<ForeignKeyData>(CollectForeignKeys(symbol, memberNames)));
     }
 
@@ -162,11 +172,11 @@ public sealed class EntityGenerator : IIncrementalGenerator
         if (firstWithBase is null || firstWithBase != declaration)
             return null;
 
-        // Types with their own entity attribute are handled by the main pipeline.
-        if ((DomainTraitReader.Read(symbol) & DomainTraits.Entity) != 0) return null;
+        // Types with their own entity or aggregate attribute are handled by the main pipeline.
+        if ((DomainTraitReader.Read(symbol) & DomainTraits.EntityOrAggregate) != 0) return null;
 
         if (symbol.BaseType is not { } baseType ||
-            DomainTraitReader.FindInHierarchy(baseType, DomainTraits.Entity) is not { } root)
+            DomainTraitReader.FindInHierarchy(baseType, DomainTraits.EntityOrAggregate) is not { } root)
             return null;
 
         // MJ007 covers non-partial declarations; there is nothing to generate into.
@@ -218,8 +228,8 @@ public sealed class EntityGenerator : IIncrementalGenerator
             var (unwrappedType, isNullable) = property.Type.UnwrapNullable();
             if (unwrappedType is not INamedTypeSymbol target) continue;
 
-            // The target itself or the ancestor marked as an entity, so derived types are valid navigation targets.
-            var targetRoot = DomainTraitReader.FindInHierarchy(target, DomainTraits.Entity);
+            // The target itself or the ancestor marked as an entity or aggregate, so derived types are valid navigation targets.
+            var targetRoot = DomainTraitReader.FindInHierarchy(target, DomainTraits.EntityOrAggregate);
             var entityInterface = target.AllInterfaces.FirstOrDefault(i =>
                 i.MetadataName == "IEntity`1" && i.ContainingNamespace.Name == KnownAttributes.Namespace);
 

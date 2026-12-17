@@ -7,15 +7,15 @@ using Wolverine.Http;
 namespace EShop.Modules.Customers.Endpoints;
 
 /// <summary>
-/// Lists registered customers, reusing <see cref="RegisterCustomerCommand.CustomerDto"/> -- <c>Name</c>
-/// and <c>Email</c> are both plain readable value-object properties, so no supplied arguments are needed. An optional
-/// <c>search</c> matches the name or email through <see cref="LikePattern"/>, so <c>%</c> and <c>_</c> in it match
-/// literally.
+/// Lists registered customers. An optional <c>search</c> matches the name or email through <see cref="LikePattern"/>,
+/// so <c>%</c> and <c>_</c> in it match literally.
 /// </summary>
-public partial class ListCustomersQuery
+public static class ListCustomersQuery
 {
-    [DtoFor<Customer>]
-    public partial class CustomerDto;
+    public sealed record CustomerDto(string Name, string Email)
+    {
+        public static CustomerDto FromEntity(Customer customer) => new((string)customer.Name, (string)customer.Email);
+    }
 
     [Tags("Customers")]
     [WolverineGet("/customers")]

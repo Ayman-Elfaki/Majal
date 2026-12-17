@@ -27,7 +27,6 @@ Majal is a **C# source generator library** that helps you implement Domain-Drive
 - **Timelines** (an append-only `Timeline` of lifecycle steps with `Log`, stored as one JSON column)
 - **Domain errors** (`Guard`, `DomainException` with stable codes, `NotFoundException`, `ConflictException`, `ForbiddenException`)
 - **EF Core helpers** (keyset pagination with `ToKeysetPageAsync`, `[Cached]` tag invalidation and `AfterCommit` work after commit, `AssertVersion`, JSON columns, `LikePattern`, and generated registration of domain event reactions)
-- **DTOs** (compile-time forward mapping with `From` & queryable `Projection`, reverse conversion via `To`, custom member mapping, flattening, and polymorphic hierarchies)
 
 The library ships as a set of Roslyn analyzer/source generator packages that can be referenced from any .NET project.
 
@@ -38,16 +37,13 @@ can be lifted one at a time. Upgrading from an earlier alpha? See
 
 ## NuGet Packages
 
-The core generators live in `Majal`. EF Core integration and DTO generation are separate, opt-in packages so you only take the dependencies you need:
+The core generators live in `Majal`. EF Core integration is a separate, opt-in package so you only take the dependencies you need:
 
 ```xml
 <PackageReference Include="Majal" Version="<VERSION>" />
 
 <!-- optional: EF Core interceptors, conventions, and value converters -->
 <PackageReference Include="Majal.EntityFrameworkCore" Version="<VERSION>" />
-
-<!-- optional: [DtoFor<T>] DTO generation -->
-<PackageReference Include="Majal.DataTransferObjects" Version="<VERSION>" />
 ```
 
 Each package contains its generators and the required analyzer DLLs.
@@ -76,7 +72,7 @@ The script writes the packages to `.artifacts`, restores the sample from that lo
 
 ## Running Tests
 
-The repository contains four test projects: `Majal.Tests` (generator/analyzer unit tests), `Majal.FunctionalTests` (compiled runtime behavior), `Majal.DataTransferObjects.Tests` (DTO generator unit tests), and `Majal.EntityFrameworkCore.Tests` (EF Core interceptor/convention/value-converter integration tests against a real SQLite database). Run them all with:
+The repository contains three test projects: `Majal.Tests` (generator/analyzer unit tests), `Majal.FunctionalTests` (compiled runtime behavior), and `Majal.EntityFrameworkCore.Tests` (EF Core interceptor/convention/value-converter integration tests against a real SQLite database), plus `EShop.E2ETests`. Run them all with:
 
 ```bash
 dotnet test Majal.slnx
@@ -87,7 +83,7 @@ dotnet test Majal.slnx
 - [`samples/EShop`](samples/EShop) -- an ASP.NET Core + Wolverine.Http API exercising every Majal generator
   feature (entities, aggregates, value objects, translatables, soft-deletables, auditables, sort orders, an order
   status state machine with a timeline, a domain event reaction with generated registration, after-commit
-  publishing, version checks, escaped search, and `[DtoFor<T>]` including polymorphic and flattened DTOs) over EF
+  publishing, version checks, and escaped search) over EF
   Core/SQLite.
 - [`samples/EShop.Web`](samples/EShop.Web) -- a Nuxt UI front end for the EShop API, calling it through
   [nuxt-api-party](https://nuxt-api-party.byjohann.dev/)'s server-side proxy.
@@ -127,7 +123,6 @@ This keeps the context setup consistent and removes the need to manually registe
 - [Auditables Guide](docs/auditables.md)
 - [Translatables Guide](docs/translatables.md)
 - [Sortables Guide](docs/sortables.md)
-- [DTOs Guide](docs/dtos.md)
 - [Scopes Guide](docs/scopes.md)
 - [State Machines Guide](docs/state-machines.md)
 - [Timelines Guide](docs/timelines.md)

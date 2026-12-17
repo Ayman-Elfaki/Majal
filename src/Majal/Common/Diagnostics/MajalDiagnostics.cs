@@ -78,8 +78,8 @@ public static class Targets
         var (symbol, _) = Check(context, attributeName, allowRecords: false, ct);
         if (symbol is null) return Extracted<TypeShape>.Skip;
 
-        // Without [Entity] the analyzer reports MJ001; there is nothing to generate into.
-        if ((DomainTraitReader.Read(symbol) & DomainTraits.Entity) == 0) return Extracted<TypeShape>.Skip;
+        // Without [Entity] or [Aggregate] the analyzer reports MJ001; there is nothing to generate into.
+        if ((DomainTraitReader.Read(symbol) & DomainTraits.EntityOrAggregate) == 0) return Extracted<TypeShape>.Skip;
 
         return TypeShape.From(symbol);
     }

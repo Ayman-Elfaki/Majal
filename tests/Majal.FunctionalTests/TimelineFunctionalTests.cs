@@ -14,9 +14,9 @@ public partial class Booking
 
     public void Cancel(DateTimeOffset at, string reason) => Log(at, "canceled", reason);
 
-    public void Confirm(DateTimeOffset at, Actor<Guid> by) => Log(at, "confirmed", by);
+    public void Confirm(DateTimeOffset at, Actor by) => Log(at, "confirmed", by);
 
-    public void Expire(DateTimeOffset at) => Log(at, "expired", Actor<Guid>.SystemAs("expiry-job"), "unpaid");
+    public void Expire(DateTimeOffset at) => Log(at, "expired", Actor.SystemAs("expiry-job"), "unpaid");
 }
 
 public class TimelineFunctionalTests
@@ -44,7 +44,7 @@ public class TimelineFunctionalTests
         var sara = Guid.Parse("0196b0d0-0000-7000-8000-000000000001");
         var booking = Booking.Blank();
 
-        booking.Confirm(Start, Actor<Guid>.Of("Sara", sara));
+        booking.Confirm(Start, Actor.Of("Sara", sara));
         booking.Expire(Start.AddDays(1));
 
         Assert.Equal(
@@ -58,11 +58,12 @@ public class TimelineFunctionalTests
     {
         var id = Guid.NewGuid();
 
-        Assert.Equal(Actor<Guid>.Of("Sara", id), Actor<Guid>.Of(" Sara ", id));
-        Assert.NotEqual(Actor<Guid>.Of("Sara", id), Actor<Guid>.Of("Sara"));
-        Assert.True(Actor<Guid>.System.IsSystem);
-        Assert.Null(Actor<Guid>.System.Id);
-        Assert.Equal("required", Assert.Throws<DomainException>(() => Actor<Guid>.Of(" ")).Code);
+        Assert.Equal(Actor.Of("Sara", id), Actor.Of(" Sara ", id));
+        Assert.Equal(Actor.Of("Sara", "42"), Actor.Of("Sara", 42));
+        Assert.NotEqual(Actor.Of("Sara", id), Actor.Of("Sara"));
+        Assert.True(Actor.System.IsSystem);
+        Assert.Null(Actor.System.Id);
+        Assert.Equal("required", Assert.Throws<DomainException>(() => Actor.Of(" ")).Code);
     }
 
     [Fact]

@@ -35,9 +35,9 @@ public sealed class EntityAttributeRequiredAnalyzer : DiagnosticAnalyzer
         // only classes
         if (namedType.TypeKind != TypeKind.Class) return;
 
-        // The same rule the generators apply: entity-only traits generate nothing without [Entity].
+        // The same rule the generators apply: entity-only traits generate nothing without [Entity] or [Aggregate].
         var traits = DomainTraitReader.Read(namedType);
-        if ((traits & DomainTraits.RequiresEntity) == 0 || (traits & DomainTraits.Entity) != 0) return;
+        if ((traits & DomainTraits.RequiresEntity) == 0 || (traits & DomainTraits.EntityOrAggregate) != 0) return;
 
         // report diagnostic on the type identifier
         if (namedType.Locations.FirstOrDefault() is not { IsInSource: true } location) return;

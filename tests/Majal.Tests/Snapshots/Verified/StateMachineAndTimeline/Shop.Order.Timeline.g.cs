@@ -31,8 +31,7 @@ partial class Order : global::Majal.ITimelined
     /// <param name="event">What happened, as a stable name such as <c>confirmed</c>.</param>
     /// <param name="actor">Who did it.</param>
     /// <param name="note">An optional free-text note, such as a cancellation reason.</param>
-    protected void Log<TActorId>(global::System.DateTimeOffset at, global::System.String @event, global::Majal.Actor<TActorId> actor, global::System.String? note = null)
-        where TActorId : struct, global::System.IEquatable<TActorId>
+    protected void Log(global::System.DateTimeOffset at, global::System.String @event, global::Majal.Actor actor, global::System.String? note = null)
     {
         var timeline = new global::System.Collections.Generic.List<global::Majal.TimelineEntry>(Timeline.Count + 1);
         timeline.AddRange(Timeline);

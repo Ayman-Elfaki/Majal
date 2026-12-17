@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using EShop.Modules.Orders.Entities;
 using EShop.Persistence;
 using FluentValidation;
@@ -9,22 +10,42 @@ using Money = EShop.Modules.Products.ValueObjects.Money;
 using Order = EShop.Modules.Orders.Entities.Order;
 using OrderLine = EShop.Modules.Orders.Entities.OrderLine;
 using PaymentMethod = EShop.Modules.Orders.Entities.PaymentMethod;
+using Product = EShop.Modules.Products.Entities.Product;
 
 namespace EShop.Modules.Orders.Endpoints;
 
-/// <summary>
-/// Place a new order. <c>PaymentMethod</c> is abstract with two derived factory methods (see
-/// <see cref="CreditCardPayment"/>/<see cref="PayPalPayment"/>),
-/// so it becomes a polymorphic nested <c>PaymentMethodDto</c> here, and the unit price uses a reversed flatten, which
-/// applies to the nested <c>OrderLineDto</c> too (<c>AmountUnitPrice</c>/<c>CurrencyUnitPrice</c>). Both nested DTOs
-/// are generated next to <c>OrderDto</c>, inside <see cref="PlaceOrderCommand"/>.
-/// </summary>
-public partial record PlaceOrderCommand
+/// <summary>Place a new order.</summary>
+public static class PlaceOrderCommand
 {
-    [DtoFor<Order>(Directions = MapDirection.ToEntity)]
-    [DtoFlatten<Money>(IsReversed = true)]
-    [DtoIgnore("PlacedAt")] // the server's clock sets it, not the client
-    public partial record OrderDto;
+    [JsonPolymorphic]
+    [JsonDerivedType(typeof(CreditCardPaymentDto), "creditCardPayment")]
+    [JsonDerivedType(typeof(PayPalPaymentDto), "payPalPayment")]
+    public abstract record PaymentMethodDto
+    {
+        public abstract PaymentMethod ToEntity();
+    }
+
+    public sealed record CreditCardPaymentDto(string CardholderName, string Last4Digits) : PaymentMethodDto
+    {
+        public override PaymentMethod ToEntity() => CreditCardPayment.Create(CardholderName, Last4Digits);
+    }
+
+    public sealed record PayPalPaymentDto(string PayerEmail) : PaymentMethodDto
+    {
+        public override PaymentMethod ToEntity() => PayPalPayment.Create(PayerEmail);
+    }
+
+    public sealed record OrderLineDto(Guid ProductId, uint Quantity, decimal AmountUnitPrice, string CurrencyUnitPrice)
+    {
+        public OrderLine ToEntity(Product product) =>
+            OrderLine.Create(product, Quantity, Money.Create(AmountUnitPrice, CurrencyUnitPrice));
+    }
+
+    public sealed record OrderDto(Guid CustomerId, IReadOnlyList<OrderLineDto> Lines, PaymentMethodDto PaymentMethod)
+    {
+        public Order ToEntity(Customers.Entities.Customer customer, IReadOnlyList<OrderLine> lines, DateTimeOffset placedAt) =>
+            Order.Create(customer, lines, PaymentMethod.ToEntity(), placedAt);
+    }
 
     public class ResponseDto
     {
@@ -60,9 +81,6 @@ public partial record PlaceOrderCommand
 
         if (products.Count != productIds.Length) return Results.NotFound("One or more products were not found.");
 
-        // An OrderLine needs its Product, which the DTO only carries as ProductId, so the generated
-        // OrderLineDto.ToEntity(Product) and OrderDto.ToEntity(Customer, lines, placedAt) take what the DTOs can't
-        // supply as parameters. The polymorphic PaymentMethod is rebuilt by the DTO itself.
         var lines = dto.Lines.Select(line => line.ToEntity(products[line.ProductId])).ToList();
         var order = dto.ToEntity(customer, lines, clock.GetUtcNow());
 

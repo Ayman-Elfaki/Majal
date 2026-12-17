@@ -164,18 +164,8 @@ public sealed class GeneratedCodeSnapshotTests
         """);
 
     [Fact]
-    public void TranslatableOptionsWithCustomException() => Verify("""
-        using Majal;
-        [assembly: TranslatableOptions(typeof(Shop.LocaleException), "en", "ar", Namespace = "Shop.Localization")]
-        namespace Shop;
-
-        public sealed class LocaleException(string message) : System.Exception(message);
-        """);
-
-    [Fact]
     public void EfCore() => Verify("""
         using Majal;
-        [assembly: SortableOptions(BatchThreshold = 50, BatchSize = 10)]
         namespace Shop;
 
         [Entity, Sortable]
@@ -187,32 +177,6 @@ public sealed class GeneratedCodeSnapshotTests
         [ValueObject<int>]
         public partial struct Count;
         """, efCore: true);
-
-    [Fact]
-    public void Dtos() => Verify("""
-        using Majal;
-        namespace Shop;
-
-        [ValueObject<string>]
-        public partial struct Email;
-
-        [Entity]
-        public partial class Customer
-        {
-            public string Name { get; private set; } = "";
-            public Email Email { get; private set; }
-            public static Customer Create(string name, Email email) => new() { Name = name, Email = email };
-        }
-
-        [DtoFor<Customer>]
-        public partial record CustomerDto;
-
-        public static partial class Api
-        {
-            [DtoFor<Customer>(Directions = MapDirection.ToDto)]
-            public partial record CustomerSummary;
-        }
-        """, dtos: true);
 
     [Fact]
     public void StateMachineAndTimeline() => Verify("""
@@ -234,17 +198,14 @@ public sealed class GeneratedCodeSnapshotTests
         }
         """);
 
-    private static void Verify(string source, bool efCore = false, bool dtos = false,
+    private static void Verify(string source, bool efCore = false,
         [System.Runtime.CompilerServices.CallerMemberName] string test = "")
     {
         var generators = GeneratorHarness.CoreGenerators().ToList();
         if (efCore)
         {
-            generators.Add(new Majal.Generators.Sortables.SortableEfCoreGenerator());
             generators.Add(new Majal.Generators.ValueObjects.ValueObjectEfCoreGenerator());
         }
-
-        if (dtos) generators.Add(new Majal.Generators.Dtos.DtoForGenerator());
 
         var result = GeneratorHarness.Run([source], [.. generators]);
 

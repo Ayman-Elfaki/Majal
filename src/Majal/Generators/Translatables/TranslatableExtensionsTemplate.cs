@@ -7,8 +7,6 @@ public sealed class TranslatableExtensionsTemplate : BaseTemplate
     public string Namespace { get; init; } = "Majal";
     public string[] Locales { get; init; } = [];
     public string LocaleType { get; init; } = "string";
-    public string? ExceptionType { get; init; }
-    public bool ExceptionHasStringConstructor { get; init; } = true;
 
     public override string TransformText()
     {
@@ -19,14 +17,6 @@ public sealed class TranslatableExtensionsTemplate : BaseTemplate
         var localeText = isStringLocale ? "t.Locale" : "t.Locale?.ToString()";
         var localeKey = isStringLocale ? "locale" : "locale.ToString()";
         var translations = $"global::System.Collections.Generic.IEnumerable<global::Majal.ITranslatable<{LocaleType}>>";
-        const string missingMessage =
-            "$\"Missing translations, please provide translations for {string.Join(',', Locales)}\"";
-        var throwMissing = ExceptionType switch
-        {
-            null or "" => $"throw new global::System.InvalidOperationException(\n    {missingMessage});",
-            _ when ExceptionHasStringConstructor => $"throw new {ExceptionType}(\n    {missingMessage});",
-            _ => $"throw new {ExceptionType}();"
-        };
 
         WriteFileHeader();
         WriteLines($$"""
@@ -54,7 +44,9 @@ public sealed class TranslatableExtensionsTemplate : BaseTemplate
 
                     if (translations.IsMissingTranslations())
                     {
-            {{Indented(throwMissing, 3)}}
+                        throw new global::Majal.DomainException(
+                            $"Missing translations, please provide translations for {string.Join(',', Locales)}",
+                            "missing_translations");
                     }
                 }
 
@@ -78,7 +70,4 @@ public sealed class TranslatableExtensionsTemplate : BaseTemplate
 
         return ToString();
     }
-
-    private static string Indented(string text, int levels) =>
-        string.Join("\n", text.Split('\n').Select(l => new string(' ', levels * 4) + l));
 }

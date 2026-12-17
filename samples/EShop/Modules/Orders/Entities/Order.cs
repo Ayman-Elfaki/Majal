@@ -23,21 +23,8 @@ public partial class Order
 
     public OrderStatus Status { get; private set; }
 
-    /// <summary>
-    /// Named differently from the "lines" factory parameter for the same reason as <see cref="Payment"/>:
-    /// <see cref="OrderLine"/>'s product ID is supplied by the order line entity (it
-    /// references <see cref="Products.Entities.Product"/> by aggregate reference, which isn't
-    /// a readable property here), so a matching name would make the generator try a nested-collection
-    /// forwarding call that can't supply it.
-    /// </summary>
     public List<OrderLine> LineItems { get; private init; } = [];
 
-    /// <summary>
-    /// Named differently from the "paymentMethod" factory parameter on purpose: <see cref="PaymentMethod"/>
-    /// is an abstract polymorphic type, so a property matching the
-    /// parameter name would make the DTO generator try (and fail) to auto-convert it. This naming makes
-    /// the parameter fall back to the generator's explicit "supplied argument" path instead.
-    /// </summary>
     public PaymentMethod Payment { get; private init; } = null!;
 
     public static Order Create(Customer customer, IReadOnlyList<OrderLine> lines, PaymentMethod paymentMethod,
@@ -53,7 +40,7 @@ public partial class Order
         };
 
         // An Actor keeps the customer's id beside their name, so the step still matches them after a rename.
-        order.Log(placedAt, "placed", Actor<Guid>.Of((string)customer.Name, customer.Id));
+        order.Log(placedAt, "placed", Actor.Of((string)customer.Name, customer.Id));
         order.Raise(new OrderPlaced(order.Id, customer.Id, total));
         return order;
     }

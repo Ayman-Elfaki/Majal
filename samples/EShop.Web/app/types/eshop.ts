@@ -43,7 +43,7 @@ export interface ProductTranslation {
   locale: string
 }
 
-/** Body for `POST /products/physical`. Price is flattened via `[DtoFlatten<Money>]`. */
+/** Body for `POST /products/physical`. */
 export interface CreatePhysicalProductRequest {
   categoryId: string
   sku: string
@@ -187,7 +187,7 @@ export interface TimelineEntry {
   event: string
   note: string | null
   actor: string | null
-  /** The id of who did it, when the step was logged with an `Actor<TId>`. */
+  /** The id of who did it, when the step was logged with an `Actor`. */
   actorId: string | null
   /** Whether the system did it rather than a person. */
   isSystem: boolean

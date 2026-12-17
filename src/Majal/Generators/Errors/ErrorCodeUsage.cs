@@ -15,8 +15,8 @@ internal static class ErrorCodeUsage
     /// <summary>The codes Majal itself throws, so a front end can translate them too.</summary>
     public static readonly string[] BuiltIn =
     [
-        "conflict", "domain_rule", "forbidden", "invalid", "invalid_email", "invalid_slug", "invalid_url", "negative",
-        "not_positive", "not_unique", "out_of_scope", "required", "too_long"
+        "conflict", "domain_rule", "forbidden", "invalid", "invalid_email", "invalid_slug", "invalid_url",
+        "missing_translations", "negative", "not_positive", "not_unique", "out_of_scope", "required", "too_long"
     ];
 
     public static bool IsSnakeCase(string code) => SnakeCasePattern.IsMatch(code);

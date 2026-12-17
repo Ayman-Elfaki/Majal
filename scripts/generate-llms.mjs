@@ -108,17 +108,6 @@ const docSections = [
     ]
   },
   {
-    category: 'DTO Generation & Mapping',
-    items: [
-      {
-        title: 'DTOs Guide (Compile-Time DTO Generation & Projections)',
-        file: 'docs/dtos.md',
-        anchor: 'dtos-guide',
-        description: 'Zero-overhead compile-time forward mapping (FromEntity/Projection), reverse reconstruction (ToEntity), [DtoMember], [DtoIgnore], [DtoFlatten], polymorphism, and query expressions.'
-      }
-    ]
-  },
-  {
     category: 'Framework Integration & Samples',
     items: [
       {
@@ -172,7 +161,7 @@ function generateLlmsFull() {
 
   lines.push('# Majal — Complete Documentation');
   lines.push('');
-  lines.push('> Majal is a high-performance C# Roslyn source generator library for implementing Domain-Driven Design (DDD) patterns and zero-overhead DTO mapping in .NET.');
+  lines.push('> Majal is a high-performance C# Roslyn source generator library for implementing Domain-Driven Design (DDD) patterns in .NET.');
   lines.push('');
   lines.push('This document contains the complete official documentation for the Majal source generator framework, formatted for consumption by Large Language Models (LLMs).');
   lines.push('');
@@ -223,9 +212,9 @@ function generateLlms() {
 
   lines.push('# Majal');
   lines.push('');
-  lines.push('> C# Roslyn source generator library for Domain-Driven Design (DDD) patterns and zero-overhead compile-time DTO mapping in .NET.');
+  lines.push('> C# Roslyn source generator library for Domain-Driven Design (DDD) patterns in .NET.');
   lines.push('');
-  lines.push('Majal simplifies DDD in .NET applications by automatically generating boilerplate code at compile time using Roslyn source generators. It provides clean entity identity, aggregate root domain events, generic and enum-based value objects with structural equality, time-ordered UUID v7 ids, soft deletion, auditing timestamps, localized multi-language content (translatables), user-defined ordering (sortables), zero-overhead compile-time DTO projections, and first-class EF Core interceptor and convention integrations.');
+  lines.push('Majal simplifies DDD in .NET applications by automatically generating boilerplate code at compile time using Roslyn source generators. It provides clean entity identity, aggregate root domain events, generic and enum-based value objects with structural equality, time-ordered UUID v7 ids, soft deletion, auditing timestamps, localized multi-language content (translatables), user-defined ordering (sortables), and first-class EF Core interceptor and convention integrations.');
   lines.push('');
   lines.push('## Documentation');
   lines.push('');

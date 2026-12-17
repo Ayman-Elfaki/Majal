@@ -1,4 +1,3 @@
-using EShop.Modules.Categories.Entities;
 using EShop.Persistence;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -7,17 +6,21 @@ using Wolverine.Http;
 namespace EShop.Modules.Categories.Endpoints;
 
 /// <summary>
-/// Lists all categories (callers need this to discover a valid <c>categoryId</c> before creating a
-/// product). Uses a <c>Prefix</c> override, visible in the generated <c>AdminCategoryTranslationDto</c> name
-/// -- contrast with the default, unprefixed <c>CategoryTranslationDto</c> nested inside
-/// <see cref="CreateCategoryCommand"/>.
+/// Lists all categories (callers need this to discover a valid <c>categoryId</c> before creating a product).
 /// </summary>
-public partial record ListCategoriesQuery
+public static class ListCategoriesQuery
 {
-    [DtoFor<Category>(Prefix = "Admin")]
-    public partial class AdminCategoryDto
+    public sealed class AdminCategoryTranslationDto
     {
-        public Guid Id { get; set; }
+        public string Locale { get; init; } = string.Empty;
+        public string Description { get; init; } = string.Empty;
+    }
+
+    public sealed class AdminCategoryDto
+    {
+        public Guid Id { get; init; }
+        public string Name { get; init; } = string.Empty;
+        public IReadOnlyList<AdminCategoryTranslationDto> Translations { get; init; } = [];
     }
 
     [Tags("Categories")]

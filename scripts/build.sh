@@ -54,7 +54,6 @@ mkdir -p "$PACKAGE_OUTPUT"
 
 package_projects=(
     "src/Majal/Majal.csproj"
-    "src/Majal.DataTransferObjects/Majal.DataTransferObjects.csproj"
     "src/Majal.EntityFrameworkCore/Majal.EntityFrameworkCore.csproj"
 )
 

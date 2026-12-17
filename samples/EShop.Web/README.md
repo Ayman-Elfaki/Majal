@@ -12,12 +12,12 @@ hand-mirrors EShop's actual JSON shapes.
 
 | Page | Demonstrates |
 |---|---|
-| `/categories` | `[DtoFor<Category>]` on an aggregate root |
-| `/products` | Physical (flattened price) vs. digital (nested price) product creation, `[Sortable]` reordering, soft-delete |
-| `/products/deleted` | `IgnoreSoftDeleteFilter()`, whole-type `[DtoIgnoreType<T>]` |
+| `/categories` | `[Aggregate]` root with `[Translatable]` translations and keyset paging |
+| `/products` | Physical vs. digital product creation, `[Sortable]` reordering, soft-delete |
+| `/products/deleted` | `IgnoreSoftDeleteFilter()` |
 | `/translations` | `IgnoreTranslatableFilter()` |
-| `/customers` | `GET /customers` reusing the create command's own `CustomerDto` (no supplied arguments needed), `?search=` escaped with `LikePattern`, and an order count kept by an `IDomainEventReaction` |
-| `/orders` | Polymorphic `PaymentMethod` DTO, reversed `[DtoFlatten<Money>]`, domain events published with `AfterCommit`, `GET /orders` reusing `GetOrderQuery.OrderDto`, status badges |
+| `/customers` | `GET /customers` with `?search=` escaped with `LikePattern`, and an order count kept by an `IDomainEventReaction` |
+| `/orders` | Polymorphic `PaymentMethod` DTOs, domain events published with `AfterCommit`, status badges |
 | `/orders/{id}` | The `[StateMachine]` order status (buttons from `NextStates`), `AssertVersion` (a stale page gets a 409), and the `[Timeline]` history |
 
 ## Setup

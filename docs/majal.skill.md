@@ -5,7 +5,7 @@ This skill enables an AI agent to effectively use and maintain the Majal library
 ## Core Capabilities
 
 ### 1. Entity and Aggregate Generation
-Use `[Entity]` and `[Aggregate]` attributes to define domain models.
+Use `[Entity]` and `[Aggregate]` attributes to define domain models (`[Aggregate]` implies `[Entity]`, so omit `[Entity]` unless customizing `TId` with `[Entity<TId>]`).
 - **Rules**: Classes MUST be `partial`.
 - **Generation**: Adds a UUID v7 `Guid` `Id` (`protected init`, assigned on creation) and equality by type and id.
   `[Entity<int>]` or `EntityOptions(DefaultIdType = ...)` choose another id type.
@@ -15,7 +15,7 @@ Use `[Entity]` and `[Aggregate]` attributes to define domain models.
 ```csharp
 public sealed record ProductRenamed(Guid ProductId) : IDomainEvent;
 
-[Entity, Aggregate]
+[Aggregate]
 public sealed partial class Product
 {
     public string Name { get; private set; } = string.Empty;
@@ -92,8 +92,7 @@ Use `[Translatable<TLocale>]` (usually `TLocale` is `CultureInfo` or `string`) f
   the saving context; its changes commit with the command and a throw aborts it. Prefer it to `IDomainEventReaction<TEvent>`
   (no context parameter) whenever the reaction changes data. Register them all with the generated `services.Add<Assembly>DomainEventReactions()`.
   Publish events after the commit for anything else, with `db.AfterCommit(ct => ...)`.
-- An edit that sends back the `Version` it read calls `db.AssertVersion(aggregate, version)` before changing it. A
-  `[DtoFor<T>(ExpectedVersion = true)]` DTO carries it as `ExpectedVersion`: `db.AssertVersion(aggregate, dto)`.
+- An edit that sends back the `Version` it read calls `db.AssertVersion(aggregate, version)` before changing it.
 - Collections an entity owns: `[Encapsulated] public partial IReadOnlyList<T> Items { get; }`, changed through the
   generated `_items` list; EF Core maps it with no configuration.
 - Ids of other aggregates: `[References<Branch>] public Guid BranchId`; indexed, checked with
@@ -117,20 +116,12 @@ Use `[Translatable<TLocale>]` (usually `TLocale` is `CultureInfo` or `string`) f
     - Prefer inheriting from `MajalDbContext<TLocale>` so conventions and interceptors are registered automatically via `UseMajal(...)` and `AddMajalInterceptors()`.
     - If you need custom conversions or extra conventions, call `base.ConfigureConventions(builder)` and add your custom configuration afterward.
     - Refer to `docs/ef-core.md` for full details.
-5.  **DTO Generation**:
-    - Add `<PackageReference Include="Majal.DataTransferObjects" />` alongside `Majal`.
-    - Mark a partial class/record with `[DtoFor<TSource>]`, where `TSource` has a static `Create` factory method.
-    - Generates forward mapping (`FromEntity`, `FromEntityOrDefault`), queryable expressions (`Projection`), and reverse mapping (`ToEntity`).
-    - Customize mappings with `[DtoMember("...", MapFrom = "...", Nullable = true, Using = typeof(...))]`, `[DtoIgnore]`, `[DtoIgnoreType<T>]`, and `[DtoFlatten<TValueObject>]`.
-    - Nested entities and composite value objects map to shared nested DTOs generated beside the root (`OrderLineDto`), or to a `[DtoFor]` DTO you declare for that type; pick one with `[DtoMember("Lines", Dto = typeof(LineDto))]`. Aggregates map to their id.
-    - Factory arguments the DTO can't supply (aggregates, ignored members) become `ToEntity(...)` parameters. Break a cycle with `[DtoMember("Parent", AsId = true)]` or `[DtoIgnore("Parent")]`.
-    - Configure defaults with `[assembly: DtoConfig]` (including `NestedDtos = NestedDtoMode.PerRoot`). Refer to `docs/dtos.md` for full details.
 
 ## Common Patterns
 
 ### Creating a complete Aggregate
 ```csharp
-[Entity, Aggregate]
+[Aggregate]
 [Auditable, SoftDeletable]
 public sealed partial class Order
 {

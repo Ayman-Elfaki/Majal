@@ -361,4 +361,41 @@ public class SortableEfCoreExtensionTests
         var orders = read.Todos.Select(t => t.SortOrder).ToList();
         Assert.Equal(orders.Count, orders.Distinct().Count());
     }
+
+    [Fact]
+    public async Task ReorderAsync_RespectsCustomBatchSize_AndRejectsNonPositiveBatchSize()
+    {
+        using var connection = new SqliteConnection("Data Source=:memory:");
+        connection.Open();
+
+        int[] ids;
+        using (var setup = new TestDbContext(new DbContextOptionsBuilder<TestDbContext>().UseSqlite(connection).Options))
+        {
+            setup.Database.EnsureCreated();
+            var todos = Enumerable.Range(0, 5).Select(i => Todo.Create($"Todo {i}", i)).ToArray();
+            setup.Todos.AddRange(todos);
+            setup.SaveChanges();
+            ids = [.. todos.Select(t => t.Id)];
+        }
+
+        var counter = new NonQueryCommandCounter();
+        var options = new DbContextOptionsBuilder<TestDbContext>()
+            .UseSqlite(connection)
+            .AddInterceptors(counter)
+            .Options;
+
+        using var db = new TestDbContext(options);
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(
+            () => db.Todos.ReorderAsync(ids, batchSize: 0, TestContext.Current.CancellationToken));
+
+        var reversed = ids.Reverse().ToArray();
+        await db.Todos.ReorderAsync(reversed, batchSize: 2, TestContext.Current.CancellationToken);
+
+        // 5 items with batchSize 2: 1 shift update + 3 batch updates (2, 2, 1) = 4 updates.
+        Assert.Equal(4, counter.Count);
+
+        using var read = new TestDbContext(options);
+        var sortOrders = read.Todos.ToDictionary(t => t.Id, t => t.SortOrder);
+        for (var i = 0; i < reversed.Length; i++) Assert.Equal(i, sortOrders[reversed[i]]);
+    }
 }

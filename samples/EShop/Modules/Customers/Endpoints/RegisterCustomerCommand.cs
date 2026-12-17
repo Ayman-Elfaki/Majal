@@ -9,10 +9,12 @@ using CustomerName = EShop.Modules.Customers.ValueObjects.CustomerName;
 namespace EShop.Modules.Customers.Endpoints;
 
 /// <summary>Register a new customer.</summary>
-public partial record RegisterCustomerCommand
+public static class RegisterCustomerCommand
 {
-    [DtoFor<Customer>]
-    public partial record CustomerDto;
+    public sealed record CustomerDto(string Name, string Email)
+    {
+        public Customer ToEntity() => Customer.Create(CustomerName.Create(Name), CustomerEmail.Create(Email));
+    }
 
     public class Validator : AbstractValidator<CustomerDto>
     {

@@ -79,7 +79,7 @@ public class TranslatableGeneratorUnitTest
             $"""
              using {MajalNamespace};
 
-             [assembly: TranslatableOptions(SupportedLocales = ["ar", "en", "fr"], Namespace = "Custom.Localization")]
+             [assembly: TranslatableOptions("ar", "en", "fr", Namespace = "Custom.Localization")]
              """;
 
         var compilation = CreateCompilation(source);
@@ -223,13 +223,13 @@ public class TranslatableGeneratorUnitTest
     }
 
     [Fact]
-    public void GeneratesTranslatableEntity_WithDefaultLocaleType_ConstructorArgument()
+    public void GeneratesTranslatableEntity_WithDefaultLocaleType_WithLocales()
     {
         const string source =
             $"""
              using {MajalNamespace};
 
-             [assembly: TranslatableOptions(typeof(int), "ar", "en")]
+             [assembly: TranslatableOptions("ar", "en", DefaultLocaleType = typeof(int))]
 
              [Entity]
              [Translatable]
@@ -260,7 +260,7 @@ public class TranslatableGeneratorUnitTest
     }
 
     [Fact]
-    public void GeneratedTranslatableExtensions_UsesCaseInsensitiveCheck_AndInvalidOperationException()
+    public void GeneratedTranslatableExtensions_UsesCaseInsensitiveCheck_AndDomainException()
     {
         const string source =
             $"""
@@ -281,130 +281,9 @@ public class TranslatableGeneratorUnitTest
 
         Assert.NotNull(generated);
         Assert.Contains("StringComparer.OrdinalIgnoreCase", generated);
-        Assert.Contains("throw new global::System.InvalidOperationException(", generated);
+        Assert.Contains("throw new global::Majal.DomainException(", generated);
+        Assert.Contains("\"missing_translations\"", generated);
         Assert.Contains("throw new global::System.ArgumentNullException(", generated);
-    }
-
-    [Fact]
-    public void GeneratesTranslatableExtensions_WithCustomExceptionType_StringConstructor()
-    {
-        const string source =
-            $$"""
-              using System;
-              using {{MajalNamespace}};
-
-              [assembly: TranslatableOptions("ar", "en", ExceptionType = typeof(CustomLocalizationException))]
-
-              public class CustomLocalizationException : Exception
-              {
-                  public CustomLocalizationException(string message) : base(message) { }
-              }
-              """;
-
-        var compilation = CreateCompilation(source);
-
-        var driver = CSharpGeneratorDriver.Create(new TranslatableGenerator());
-        var result = driver.RunGenerators(compilation, TestContext.Current.CancellationToken);
-
-        var runResult = result.GetRunResult();
-        var generated = runResult.GeneratedTrees
-            .FirstOrDefault(t => t.FilePath.Contains("TranslatableExtensions.g.cs", StringComparison.OrdinalIgnoreCase))
-            ?.ToString();
-
-        Assert.NotNull(generated);
-        Assert.Contains("throw new global::CustomLocalizationException(", generated);
-        Assert.Contains("Missing translations, please provide translations for", generated);
-    }
-
-    [Fact]
-    public void GeneratesTranslatableExtensions_WithCustomExceptionType_ParameterlessConstructor()
-    {
-        const string source =
-            $$"""
-              using System;
-              using {{MajalNamespace}};
-
-              [assembly: TranslatableOptions("ar", "en", ExceptionType = typeof(ParameterlessException))]
-
-              public class ParameterlessException : Exception
-              {
-                  public ParameterlessException() { }
-              }
-              """;
-
-        var compilation = CreateCompilation(source);
-
-        var driver = CSharpGeneratorDriver.Create(new TranslatableGenerator());
-        var result = driver.RunGenerators(compilation, TestContext.Current.CancellationToken);
-
-        var runResult = result.GetRunResult();
-        var generated = runResult.GeneratedTrees
-            .FirstOrDefault(t => t.FilePath.Contains("TranslatableExtensions.g.cs", StringComparison.OrdinalIgnoreCase))
-            ?.ToString();
-
-        Assert.NotNull(generated);
-        Assert.Contains("throw new global::ParameterlessException();", generated);
-    }
-
-    [Fact]
-    public void GeneratesTranslatableExtensions_WithCustomExceptionType_ConstructorArgument()
-    {
-        const string source =
-            $$"""
-              using System;
-              using {{MajalNamespace}};
-
-              [assembly: TranslatableOptions(typeof(CustomException), "ar", "en")]
-
-              public class CustomException : Exception
-              {
-                  public CustomException(string message) : base(message) { }
-              }
-              """;
-
-        var compilation = CreateCompilation(source);
-
-        var driver = CSharpGeneratorDriver.Create(new TranslatableGenerator());
-        var result = driver.RunGenerators(compilation, TestContext.Current.CancellationToken);
-
-        var runResult = result.GetRunResult();
-        var generated = runResult.GeneratedTrees
-            .FirstOrDefault(t => t.FilePath.Contains("TranslatableExtensions.g.cs", StringComparison.OrdinalIgnoreCase))
-            ?.ToString();
-
-        Assert.NotNull(generated);
-        Assert.Contains("throw new global::CustomException(", generated);
-    }
-
-    [Fact]
-    public void GeneratedTranslatableExtensions_WithCustomExceptionType_CompilesWithoutDiagnostics()
-    {
-        const string source =
-            $$"""
-              using System;
-              using System.Collections.Generic;
-              using {{MajalNamespace}};
-
-              [assembly: TranslatableOptions("ar", "en", ExceptionType = typeof(CustomLocalizationException))]
-
-              public class CustomLocalizationException : Exception
-              {
-                  public CustomLocalizationException(string message) : base(message) { }
-              }
-
-              [Entity]
-              [Translatable]
-              partial class TranslatableEntity;
-              """;
-
-        var compilation = CreateCompilation(source);
-
-        var driver = CSharpGeneratorDriver.Create(new EntityGenerator(), new TranslatableGenerator());
-        driver.RunGeneratorsAndUpdateCompilation(compilation, out var outputCompilation, out var diagnostics, TestContext.Current.CancellationToken);
-
-        Assert.Empty(diagnostics);
-        var errors = outputCompilation.GetDiagnostics(TestContext.Current.CancellationToken).Where(d => d.Severity == DiagnosticSeverity.Error);
-        Assert.Empty(errors);
     }
 
     private static CSharpCompilation CreateCompilation(string source)

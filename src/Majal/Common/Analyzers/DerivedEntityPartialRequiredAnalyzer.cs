@@ -40,8 +40,8 @@ public sealed class DerivedEntityPartialRequiredAnalyzer : DiagnosticAnalyzer
 
         if (namedType.TypeKind != TypeKind.Class) return;
 
-        // types with their own entity attribute are covered by the entity generator
-        if (namedType.HasAnyMajaAttribute(EntityGenerator.EntityAttributeName)) return;
+        // types with their own entity or aggregate attribute are covered by the entity generator
+        if ((DomainTraitReader.Read(namedType) & DomainTraits.EntityOrAggregate) != 0) return;
 
         // must derive from an entity
         if (!IsEntityType(namedType.BaseType)) return;
@@ -74,7 +74,7 @@ public sealed class DerivedEntityPartialRequiredAnalyzer : DiagnosticAnalyzer
 
     private static bool IsEntityType(INamedTypeSymbol? type) =>
         type is not null &&
-        (type.FindAttributedTypeInHierarchy(EntityGenerator.EntityAttributeName) is not null ||
+        (DomainTraitReader.FindInHierarchy(type, DomainTraits.EntityOrAggregate) is not null ||
          ImplementsMajalContract(type, "IEntity", "IEntity`1"));
 
     private static bool ImplementsMajalContract(INamedTypeSymbol type, string name, string genericName) =>

@@ -29,7 +29,6 @@
         <PackageReference Include="SQLitePCLRaw.lib.e_sqlite3" />
         <PackageReference Include="Majal"  />
         <PackageReference Include="Majal.EntityFrameworkCore" />
-        <PackageReference Include="Majal.DataTransferObjects" />
     </ItemGroup>
 
 </Project>

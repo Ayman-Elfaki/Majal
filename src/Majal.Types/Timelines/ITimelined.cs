@@ -34,11 +34,10 @@ public sealed class TimelineEntry : IEquatable<TimelineEntry>
     }
 
     /// <summary>Creates the entry for a step done by <paramref name="actor"/>.</summary>
-    public static TimelineEntry By<TId>(DateTimeOffset at, string @event, Actor<TId> actor, string? note = null)
-        where TId : struct, IEquatable<TId>
+    public static TimelineEntry By(DateTimeOffset at, string @event, Actor actor, string? note = null)
     {
         if (actor is null) throw new ArgumentNullException(nameof(actor));
-        return new TimelineEntry(at, @event, note, actor.Name, actor.IdText, actor.IsSystem);
+        return new TimelineEntry(at, @event, note, actor.Name, actor.Id, actor.IsSystem);
     }
 
     /// <summary>Gets when the step happened.</summary>

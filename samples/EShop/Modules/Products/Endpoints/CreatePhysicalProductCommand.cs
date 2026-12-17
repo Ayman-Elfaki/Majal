@@ -8,12 +8,19 @@ using Wolverine.Http;
 namespace EShop.Modules.Products.Endpoints;
 
 /// <summary>Create a new physical (shippable) product in an existing category.</summary>
-public partial record CreatePhysicalProductCommand
+public static class CreatePhysicalProductCommand
 {
-    [DtoFlatten<Money>]
-    [DtoMember("InitialStockQuantity", Nullable = true)]
-    [DtoFor<PhysicalProduct>(Directions = MapDirection.ToEntity)]
-    public partial record PhysicalProductDto;
+    public sealed record ProductTranslationDto(string Name, string Description, string Locale);
+
+    public sealed record PhysicalProductDto(
+        string Sku,
+        decimal PriceAmount,
+        string PriceCurrency,
+        Guid CategoryId,
+        IReadOnlyList<string> Tags,
+        IReadOnlyList<ProductTranslationDto> Translations,
+        decimal WeightKg,
+        uint? InitialStockQuantity);
 
     public class Validator : AbstractValidator<PhysicalProductDto>
     {
@@ -32,8 +39,6 @@ public partial record CreatePhysicalProductCommand
     public static async Task<IResult> Create(PhysicalProductDto dto, [FromServices] EShopDbContext db,
         CancellationToken ct)
     {
-        // CategoryId is aggregate-by-id, so ToEntity() isn't generated for this DTO -- look the category up
-        // and call the domain factory directly, the same pattern the old Todo sample used.
         var category = await db.Categories.FindAsync([dto.CategoryId], ct);
         if (category is null) return Results.NotFound($"Category '{dto.CategoryId}' not found.");
 

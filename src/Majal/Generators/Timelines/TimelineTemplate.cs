@@ -37,8 +37,7 @@ public sealed class TimelineTemplate(TypeShape shape) : BaseTemplate
         WriteLine("/// <param name=\"event\">What happened, as a stable name such as <c>confirmed</c>.</param>");
         WriteLine("/// <param name=\"actor\">Who did it.</param>");
         WriteLine("/// <param name=\"note\">An optional free-text note, such as a cancellation reason.</param>");
-        WriteLine($"{(shape.IsSealed ? "private" : "protected")} void Log<TActorId>({SystemNamespace}.DateTimeOffset at, {StringType} @event, {MajalNamespace}.Actor<TActorId> actor, {StringType}? note = null)");
-        WriteLine($"    where TActorId : struct, {SystemNamespace}.IEquatable<TActorId>");
+        WriteLine($"{(shape.IsSealed ? "private" : "protected")} void Log({SystemNamespace}.DateTimeOffset at, {StringType} @event, {MajalNamespace}.Actor actor, {StringType}? note = null)");
         WriteLine("{");
         PushIndent();
         WriteLine($"var timeline = new {GenericsNamespace}.List<{entry}>(Timeline.Count + 1);");

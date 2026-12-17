@@ -14,7 +14,6 @@
         <File Path="docs/scopes.md" />
         <File Path="docs/soft-deletes.md" />
         <File Path="docs/auditables.md" />
-        <File Path="docs/dtos.md" />
         <File Path="docs/ef-core.md" />
         <File Path="docs/entities.md" />
         <File Path="docs/errors.md" />
@@ -35,8 +34,6 @@
         <File Path="scripts/build.sh" />
     </Folder>
     <Folder Name="/src/">
-        <Project Path="src/Majal.DataTransferObjects.Types/Majal.DataTransferObjects.Types.csproj" />
-        <Project Path="src/Majal.DataTransferObjects/Majal.DataTransferObjects.csproj" />
         <Project Path="src/Majal.EntityFrameworkCore.Runtime/Majal.EntityFrameworkCore.Runtime.csproj" />
         <Project Path="src/Majal.EntityFrameworkCore/Majal.EntityFrameworkCore.csproj" />
         <Project Path="src/Majal.SourceGeneration.Common/Majal.SourceGeneration.Common.csproj" />
@@ -45,7 +42,6 @@
     </Folder>
     <Folder Name="/tests/">
         <Project Path="tests/EShop.E2ETests/EShop.E2ETests.csproj" />
-        <Project Path="tests/Majal.DataTransferObjects.Tests/Majal.DataTransferObjects.Tests.csproj" />
         <Project Path="tests/Majal.EntityFrameworkCore.Tests/Majal.EntityFrameworkCore.Tests.csproj" />
         <Project Path="tests/Majal.FunctionalTests/Majal.FunctionalTests.csproj" />
         <Project Path="tests/Majal.Tests/Majal.Tests.csproj" />

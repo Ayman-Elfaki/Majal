@@ -41,4 +41,4 @@ await db.MenuItems.Where(i => i.MenuId == menuId).ReorderAsync(idsInOrder, ct);
 
 It issues `UPDATE ... SET SortOrder = CASE ...` statements through `ExecuteUpdateAsync`, split into batches for long
 lists. Rows of the query that the list leaves out then move after the listed ones, keeping their relative order, so
-no two rows share a position. The statements bypass interceptors, so invalidate any cached data yourself. Tune the batching with `[assembly: SortableOptions(BatchThreshold = 1000, BatchSize = 100)]`.
+no two rows share a position. The statements bypass interceptors, so invalidate any cached data yourself. Pass `batchSize` to `ReorderAsync(idsInOrder, batchSize: 100, ct)` if you need smaller batches (the default is `1000`).
