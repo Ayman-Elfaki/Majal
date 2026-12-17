@@ -152,6 +152,45 @@ public class TranslatableGeneratorUnitTest
     }
 
     [Fact]
+    public void LocalizedText_ThrowsTheConfiguredException_ForABlankText()
+    {
+        const string source =
+            $$"""
+             using {{MajalNamespace}};
+
+             [assembly: TranslatableOptions("en", "ar", RequiredTextException = typeof(App.AppError))]
+
+             namespace App
+             {
+                 public sealed class AppError(string message, string code) : System.Exception(message)
+                 {
+                     public string Code { get; } = code;
+                 }
+             }
+             """;
+
+        var driver = CSharpGeneratorDriver.Create(new TranslatableGenerator());
+        driver.RunGeneratorsAndUpdateCompilation(CreateCompilation(source), out var output, out var diagnostics,
+            TestContext.Current.CancellationToken);
+        Assert.Empty(diagnostics);
+
+        var generated = output.SyntaxTrees.Single(t => t.FilePath.EndsWith("LocalizedText.g.cs", StringComparison.Ordinal)).ToString();
+        Assert.Contains("throw new global::App.AppError($\"The text in '{locale}' is required.\", \"required\");", generated);
+        Assert.DoesNotContain("global::Majal.DomainException", generated);
+
+        using var image = new System.IO.MemoryStream();
+        var emitted = output.Emit(image, cancellationToken: TestContext.Current.CancellationToken);
+        Assert.True(emitted.Success, string.Join("\n", emitted.Diagnostics));
+
+        var assembly = System.Reflection.Assembly.Load(image.ToArray());
+        var localizedText = assembly.GetTypes().Single(t => t.Name == "LocalizedText");
+        var thrown = Assert.Throws<System.Reflection.TargetInvocationException>(() =>
+            System.Activator.CreateInstance(localizedText, "Hello", " "));
+        Assert.Equal("App.AppError", thrown.InnerException!.GetType().FullName);
+        Assert.Equal("required", thrown.InnerException.GetType().GetProperty("Code")!.GetValue(thrown.InnerException));
+    }
+
+    [Fact]
     public void DoesNotGenerateLocalizedText_WhenTurnedOff()
     {
         const string source =

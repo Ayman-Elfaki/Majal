@@ -12,6 +12,9 @@ public sealed class LocalizedTextTemplate : BaseTemplate
     public string Namespace { get; init; } = "Majal";
     public string[] Locales { get; init; } = [];
 
+    /// <summary>The exception a blank required text throws, constructed with (message, code).</summary>
+    public string RequiredTextException { get; init; } = "global::Majal.DomainException";
+
     public override string TransformText()
     {
         Clear();
@@ -19,7 +22,7 @@ public sealed class LocalizedTextTemplate : BaseTemplate
             .ToArray();
         var fallback = members[0];
         var others = members.Skip(1).ToArray();
-        const string requiredThrow = "throw new global::Majal.DomainException($\"The text in '{locale}' is required.\", \"required\");";
+        var requiredThrow = $"throw new {RequiredTextException}($\"The text in '{{locale}}' is required.\", \"required\");";
 
         WriteFileHeader();
         WriteLines($$"""

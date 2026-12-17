@@ -17,7 +17,8 @@ public readonly record struct TranslatableOptions(
     string? DefaultLocaleType,
     EquatableList<string>? SupportedLocales,
     string? Namespace,
-    bool GenerateLocalizedText = true);
+    bool GenerateLocalizedText = true,
+    string? RequiredTextException = null);
 
 /// <summary>
 /// Every assembly-level Majal option, read once per compilation into one equatable value. Features select the slice
@@ -92,6 +93,7 @@ public readonly record struct MajalOptions(
         string? defaultLocaleType = null;
         string? customNamespace = null;
         var generateLocalizedText = true;
+        string? requiredTextException = null;
 
         foreach (var arg in attribute.NamedArguments)
         {
@@ -99,6 +101,8 @@ public readonly record struct MajalOptions(
                 defaultLocaleType = type.ToFullyQualifiedName();
             else if (arg is { Key: "GenerateLocalizedText", Value.Value: bool generate })
                 generateLocalizedText = generate;
+            else if (arg is { Key: "RequiredTextException", Value.Value: INamedTypeSymbol exception })
+                requiredTextException = exception.ToFullyQualifiedName();
             else if (arg is { Key: "Namespace", Value.Value: string ns })
                 customNamespace = ns;
         }
@@ -116,6 +120,7 @@ public readonly record struct MajalOptions(
             defaultLocaleType,
             locales.Count > 0 ? new EquatableList<string>(locales) : null,
             customNamespace,
-            generateLocalizedText);
+            generateLocalizedText,
+            requiredTextException);
     }
 }

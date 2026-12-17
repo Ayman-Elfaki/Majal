@@ -17,6 +17,8 @@
 - **Irregular plurals.** `options.Tables.Pluralize` names tables whose last word has an irregular plural.
 - **Your own exception for missing references.** `EnsureReferencesExistAsync` takes a factory, or uses the context's
   `IMissingReferenceErrors`, to throw the application's own exception.
+- **Your own exception for blank localized text.** `TranslatableOptions.RequiredTextException` names the exception the
+  generated `LocalizedText` throws.
 
 ### Fixed
 

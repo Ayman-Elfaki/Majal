@@ -111,6 +111,8 @@ name.In("ar-SA");   // "جناح الحديقة"; matched on the language, unkno
 
 - `LocalizedText` trims each value and throws (`DomainException` with code `required`) when one is blank, so
   new values are never empty. Reading a stored value does not re-run the check, so one bad row cannot break a query.
+  To throw your own exception instead, name it on the options; it is constructed with the message and the code:
+  `[assembly: TranslatableOptions("en", "ar", RequiredTextException = typeof(AppDomainException))]`.
 - `OptionalLocalizedText` stores blanks as `null`, and `In(...)` falls back to another locale that has text.
   `OptionalLocalizedText.Empty` has none.
 - Locale codes become property names: `en` → `En`, `pt-BR` → `PtBr`.
