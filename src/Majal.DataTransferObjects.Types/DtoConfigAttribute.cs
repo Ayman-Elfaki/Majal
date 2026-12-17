@@ -20,7 +20,8 @@ public sealed class DtoConfigAttribute : Attribute
     public string Suffix { get; set; } = "Dto";
 
     /// <summary>
-    /// The generated DTO prefix.
+    /// The prefix of generated nested DTO names (<c>{Prefix}{Type}{Suffix}</c>). Defaults to none; with
+    /// <see cref="NestedDtoMode.PerRoot"/> it defaults to the root DTO's name, as before.
     /// </summary>
     public string? Prefix { get; set; }
 
@@ -33,4 +34,9 @@ public sealed class DtoConfigAttribute : Attribute
     /// Default mapping direction. Defaults to <see cref="MapDirection.TwoWay"/>.
     /// </summary>
     public MapDirection Directions { get; set; } = MapDirection.TwoWay;
+
+    /// <summary>
+    /// Where nested DTOs that nobody declared are generated. Defaults to <see cref="NestedDtoMode.Shared"/>.
+    /// </summary>
+    public NestedDtoMode NestedDtos { get; set; } = NestedDtoMode.Shared;
 }
