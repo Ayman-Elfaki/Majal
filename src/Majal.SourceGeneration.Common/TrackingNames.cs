@@ -1,8 +1,15 @@
 // ReSharper disable once CheckNamespace
 namespace System.Runtime.CompilerServices;
 
-public class TrackingNames
+/// <summary>Step names for incrementality tests (<c>GeneratorRunResult.TrackedSteps</c>).</summary>
+public static class TrackingNames
 {
-    public const string InitialExtraction = nameof(InitialExtraction);
-    public const string Transform = nameof(Transform);
+    /// <summary>Facts read from the symbol of one attributed target.</summary>
+    public const string Extract = nameof(Extract);
+
+    /// <summary>Facts combined with options into the model to emit.</summary>
+    public const string Resolve = nameof(Resolve);
+
+    /// <summary>The slice of <c>MajalOptions</c> a feature reads.</summary>
+    public const string Options = nameof(Options);
 }

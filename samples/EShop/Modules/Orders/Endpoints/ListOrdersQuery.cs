@@ -13,7 +13,8 @@ namespace EShop.Modules.Orders.Endpoints;
 public partial class ListOrdersQuery
 {
     [DtoFor<Order>]
-    [DtoInclude(nameof(Order.Id), nameof(Order.CreatedOn))]
+    [DtoInclude(nameof(Order.Id), nameof(Order.CreatedAt))]
+    [DtoIgnore("PlacedAt")] // a factory parameter with no property; CreatedAt is the same moment
     [DtoMember("Lines", MapFrom = "LineItems")]
     [DtoMember("PaymentMethod", MapFrom = "Payment")]
     public partial class OrderDto;
@@ -21,8 +22,9 @@ public partial class ListOrdersQuery
     public class ResponseDto
     {
         public Guid Id { get; set; }
-        public IEnumerable<int> LineIds { get; set; } = [];
-        public DateTimeOffset CreatedOn { get; set; }
+        public IEnumerable<Guid> LineIds { get; set; } = [];
+        public DateTimeOffset CreatedAt { get; set; }
+        public OrderStatus Status { get; set; }
         public required OrderDto Order { get; set; }
     }
 
@@ -32,10 +34,11 @@ public partial class ListOrdersQuery
     {
         var orders = await db.Orders.Include(o => o.LineItems).Include(o => o.Payment).ToListAsync(ct);
         
-        var results = orders.OrderByDescending(o => o.CreatedOn).Select(o => new ResponseDto
+        var results = orders.OrderByDescending(o => o.CreatedAt).Select(o => new ResponseDto
         {
             Id = o.Id,
-            CreatedOn = o.CreatedOn,
+            CreatedAt = o.CreatedAt,
+            Status = o.Status,
             LineIds = o.LineItems.Select(l => l.Id),
             Order = OrderDto.FromEntity(o)
         });

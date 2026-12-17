@@ -34,7 +34,7 @@ function removeTranslation(index: number) {
 async function onSubmit() {
   submitting.value = true
   try {
-    const result = await $eshop<{ id: number }>('categories', {
+    const result = await $eshop<{ id: string }>('categories', {
       method: 'POST',
       body: form.value
     })

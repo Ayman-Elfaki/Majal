@@ -2,20 +2,27 @@
 
     <Folder Name="/.solution items/">
         <File Path=".github/workflows/nuget-publish.yml" />
+        <File Path=".editorconfig" />
         <File Path=".gitignore" />
+        <File Path="CLAUDE.md" />
         <File Path="Directory.Build.props" />
+        <File Path="Directory.Packages.props" />
         <File Path="Readme.md" />
     </Folder>
     <Folder Name="/docs/">
         <File Path="docs/aggregates.md" />
-        <File Path="docs/archivables.md" />
+        <File Path="docs/scopes.md" />
+        <File Path="docs/soft-deletes.md" />
         <File Path="docs/auditables.md" />
         <File Path="docs/dtos.md" />
         <File Path="docs/ef-core.md" />
         <File Path="docs/entities.md" />
+        <File Path="docs/errors.md" />
         <File Path="docs/getting-started.md" />
         <File Path="docs/majal.skill.md" />
-        <File Path="docs/ordinals.md" />
+        <File Path="docs/sortables.md" />
+        <File Path="docs/state-machines.md" />
+        <File Path="docs/timelines.md" />
         <File Path="docs/translatables.md" />
         <File Path="docs/value-objects.md" />
     </Folder>

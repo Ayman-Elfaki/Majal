@@ -5,7 +5,7 @@ public class TranslatableFunctionalTests
     [Fact]
     public void Translatable_ImplementsInterface_AndLocaleIsSettable()
     {
-        var article = new Article { Id = 1, Title = "Hello", Locale = "en-US" };
+        var article = new Article { Title = "Hello", Locale = "en-US" };
 
         Assert.IsAssignableFrom<ITranslatable<string>>(article);
         Assert.Equal("en-US", article.Locale);

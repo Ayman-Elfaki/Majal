@@ -18,10 +18,10 @@ const sections = [
     to: '/products'
   },
   {
-    title: 'Archived products',
-    description: 'Discontinued products, bypassing the default Archivable query filter.',
+    title: 'Deleted products',
+    description: 'Discontinued products, bypassing the default SoftDeletable query filter.',
     icon: 'i-lucide-archive',
-    to: '/products/archived'
+    to: '/products/deleted'
   },
   {
     title: 'Translations',

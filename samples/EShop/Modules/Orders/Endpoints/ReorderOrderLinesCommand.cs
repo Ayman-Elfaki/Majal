@@ -6,10 +6,10 @@ using Wolverine.Http;
 
 namespace EShop.Modules.Orders.Endpoints;
 
-/// <summary>A second <c>[Ordinal]</c> reordering demonstration, on a different entity than the product one.</summary>
+/// <summary>A second <c>[Sortable]</c> reordering demonstration, on a different entity than the product one.</summary>
 public class ReorderOrderLinesCommand
 {
-    public record Request(IReadOnlyList<int> LineIdsInOrder);
+    public record Request(IReadOnlyList<Guid> LineIdsInOrder);
 
     [Tags("Orders")]
     [WolverinePatch("/orders/{id:guid}/lines/reorder")]

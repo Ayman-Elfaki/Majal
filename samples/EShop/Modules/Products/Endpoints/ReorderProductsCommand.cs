@@ -6,7 +6,7 @@ namespace EShop.Modules.Products.Endpoints;
 
 public class ReorderProductsCommand
 {
-    public record Request(IReadOnlyList<int> ProductIdsInOrder);
+    public record Request(IReadOnlyList<Guid> ProductIdsInOrder);
 
     [Tags("Products")]
     [WolverinePatch("/products/reorder")]

@@ -15,13 +15,15 @@ namespace EShop.Modules.Orders.Endpoints;
 /// <summary>
 /// Place a new order. <c>PaymentMethod</c> is abstract with two derived factory methods (see
 /// <see cref="CreditCardPayment"/>/<see cref="PayPalPayment"/>),
-/// so it becomes a polymorphic nested DTO here, and the unit price uses a reversed flatten, propagating
-/// into the nested <c>OrderLineDto</c> as <c>AmountUnitPrice</c>/<c>CurrencyUnitPrice</c>.
+/// so it becomes a polymorphic nested <c>PaymentMethodDto</c> here, and the unit price uses a reversed flatten, which
+/// applies to the nested <c>OrderLineDto</c> too (<c>AmountUnitPrice</c>/<c>CurrencyUnitPrice</c>). Both nested DTOs
+/// are generated next to <c>OrderDto</c>, inside <see cref="PlaceOrderCommand"/>.
 /// </summary>
 public partial record PlaceOrderCommand
 {
     [DtoFor<Order>(Directions = MapDirection.ToEntity)]
     [DtoFlatten<Money>(IsReversed = true)]
+    [DtoIgnore("PlacedAt")] // the server's clock sets it, not the client
     public partial record OrderDto;
 
     public class ResponseDto
@@ -46,41 +48,33 @@ public partial record PlaceOrderCommand
     [Tags("Orders")]
     [WolverinePost("/orders")]
     public static async Task<IResult> Place(OrderDto dto, [FromServices] EShopDbContext db,
-        [FromServices] IMessageBus bus, CancellationToken ct)
+        [FromServices] IMessageBus bus, [FromServices] TimeProvider clock, CancellationToken ct)
     {
         var customer = await db.Customers.FindAsync([dto.CustomerId], ct);
         if (customer is null) return Results.NotFound($"Customer '{dto.CustomerId}' not found.");
 
         var productIds = dto.Lines.Select(l => l.ProductId).Distinct().ToArray();
         var products = await db.Products
-            .Where(p => ((IEnumerable<int>)productIds).Contains(p.Id))
+            .Where(p => ((IEnumerable<Guid>)productIds).Contains(p.Id))
             .ToDictionaryAsync(p => p.Id, ct);
 
         if (products.Count != productIds.Length) return Results.NotFound("One or more products were not found.");
 
-        var lines = dto.Lines.Select(line =>
-            OrderLine.Create(products[line.ProductId], line.Quantity,
-                Money.Create(line.AmountUnitPrice, line.CurrencyUnitPrice)
-            )
-        );
-
-        // dto.PaymentMethod is the abstract polymorphic base type at compile time, but the actual instance
-        // deserialized is always one of the concrete derived DTOs, each with its own generated ToEntity().
-        PaymentMethod paymentMethod = dto.PaymentMethod switch
-        {
-            OrderDto.CreditCardPaymentDto creditCard => creditCard.ToEntity(),
-            OrderDto.PayPalPaymentDto payPal => payPal.ToEntity(),
-            _ => throw new InvalidOperationException(
-                $"Unknown payment method DTO '{dto.PaymentMethod.GetType()}'.")
-        };
-
-        var order = Order.Create(customer, [.. lines], paymentMethod);
+        // An OrderLine needs its Product, which the DTO only carries as ProductId, so the generated
+        // OrderLineDto.ToEntity(Product) and OrderDto.ToEntity(Customer, lines, placedAt) take what the DTOs can't
+        // supply as parameters. The polymorphic PaymentMethod is rebuilt by the DTO itself.
+        var lines = dto.Lines.Select(line => line.ToEntity(products[line.ProductId])).ToList();
+        var order = dto.ToEntity(customer, lines, clock.GetUtcNow());
 
         db.Orders.Add(order);
-        await db.SaveChangesAsync(ct);
 
-        foreach (var domainEvent in order.Events) await bus.PublishAsync(domainEvent);
-        order.Clear();
+        // OrderPlaced is handled twice: CountCustomerOrders reacts inside the save below, and Wolverine's
+        // OrderPlacedHandler gets it once the save is committed. AfterCommit drops the publish if the save fails.
+        db.AfterCommit(async _ =>
+        {
+            foreach (var domainEvent in order.DequeueDomainEvents()) await bus.PublishAsync(domainEvent);
+        });
+        await db.SaveChangesAsync(ct);
 
         return Results.Ok(new ResponseDto { Id = order.Id });
     }

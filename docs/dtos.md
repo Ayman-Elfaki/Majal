@@ -33,7 +33,7 @@ public partial record UserDto;
 ## Generated Code
 
 The generator produces:
-1. One DTO property per factory-method parameter.
+1. One DTO property per factory-method parameter (see [What a Parameter Becomes](#what-a-parameter-becomes)).
 2. Compile-time forward mapping:
    - `FromEntity(User source)`: maps a source entity instance to `UserDto`.
    - `FromEntityOrDefault(User? source)`: null-safe mapping returning `UserDto?`.
@@ -42,10 +42,10 @@ The generator produces:
    - `ToEntity()`: calls `User.Create(...)` using DTO properties.
 
 ```csharp
-public partial record UserDto
+partial record UserDto
 {
-    public required global::System.String Name { get; init; }
-    public required global::System.Int32 Age { get; init; }
+    public required string Name { get; init; }
+    public required int Age { get; init; }
 
     public static UserDto FromEntity(global::MyProject.Domain.User source) =>
         new()
@@ -70,6 +70,101 @@ public partial record UserDto
             age: this.Age
         );
 }
+```
+
+Collections become `IReadOnlyList<T>` on the DTO (filled with `ToList()`), whatever the source collection type;
+`ToEntity()` converts back to the array, list or set the factory takes.
+
+---
+
+## What a Parameter Becomes
+
+| Factory parameter | DTO property | `ToEntity()` |
+|---|---|---|
+| Scalar (`string`, `int`, enum, `Guid`, …) | Same type | Passed through |
+| Single-value value object (`ValueObject<string>`, one-member `[ValueObject]`) | The wrapped value (`string Email`) | `Email.Create(this.Email)` |
+| Composite value object (`Money`) | A nested DTO (`MoneyDto Price`), or inlined with `[DtoFlatten<Money>]` | `this.Price.ToValueObject()` |
+| Entity (`OrderLine`) | A nested DTO (`OrderLineDto`) | `this.Line.ToEntity()` |
+| Aggregate (`Customer`) | Its id (`Guid CustomerId`, `IReadOnlyList<Guid> TagIds` for collections) | A `ToEntity` parameter |
+| Abstract type with derived factories (`Payment`) | A polymorphic nested DTO | Dispatches to the derived DTO |
+| Anything else | Left out (MJ102) | A `ToEntity` parameter |
+
+Members other generators add (`Id`, `CreatedAt`, `UpdatedAt`, `DeletedAt`, `IsDeleted`, `SortOrder`, `Locale`, `Value`)
+are readable like any other member, so `[DtoInclude]`, `MapFrom` and declared properties can use them.
+
+### `ToEntity` Parameters
+
+When the DTO can't supply a factory argument, `ToEntity` asks for it instead of guessing. That covers aggregates
+(loaded from your repository), parameters you `[DtoIgnore]`, parameters the DTO can't carry, and nested DTOs whose own
+`ToEntity` needs arguments. The build reports each as info MJ108 so you see the signature change.
+
+```csharp
+[Entity, Aggregate]
+public partial class Order
+{
+    public static Order Create(Customer customer, List<OrderLine> lines, DateTimeOffset placedAt) => ...;
+}
+
+[DtoFor<Order>]
+[DtoIgnore("PlacedAt")]
+public partial record PlaceOrderDto;
+
+// Generated: public Order ToEntity(Customer customer, DateTimeOffset placedAt)
+var order = dto.ToEntity(await customers.GetAsync(dto.CustomerId, ct), clock.GetUtcNow());
+```
+
+---
+
+## Nested DTOs
+
+A member whose type is an entity or a composite value object maps to a nested DTO. The generator picks one in this order:
+
+1. The DTO named with `[DtoMember("Lines", Dto = typeof(LineDto))]`.
+2. The single `[DtoFor]` DTO declared for that type that supports the directions the parent needs. If you declare
+   several, it reports MJ106 and generates one instead; name the one you want with `Dto`.
+3. A DTO it generates, named `{Prefix}{Type}{Suffix}` (`OrderLineDto`).
+
+### Shared nested DTOs (default)
+
+Generated nested DTOs are written **beside** the root DTO (same namespace and containing types) and shared: every root
+DTO in that place that needs `OrderLineDto` uses the same type, so `OrderDto.Lines` and `OrderSummaryDto.Lines` are
+both `IReadOnlyList<OrderLineDto>`. The shared DTO gets the union of the directions its users need and the widest of
+their accessibilities.
+
+Two different types that would get the same name in the same place (`A.Item` and `B.Item` both become `ItemDto`) are
+an error (MJ104); the member is left out until you declare one DTO yourself or give one root a `Prefix`.
+
+### Per-root nested DTOs
+
+Set `NestedDtos = NestedDtoMode.PerRoot` (on `[DtoFor]` or `[DtoConfig]`) to generate each root's nested DTOs
+**inside** it, prefixed with the root's name, and never reuse declared DTOs:
+
+```csharp
+[DtoFor<Order>(NestedDtos = NestedDtoMode.PerRoot)]
+public partial record OrderDto;   // OrderDto.Lines is IReadOnlyList<OrderDto.OrderDtoOrderLineDto>
+```
+
+### Which configuration reaches nested DTOs
+
+| Configuration | Applies to |
+|---|---|
+| `[DtoIgnore("Name")]`, `[DtoMember]`, `[DtoInclude]`, declared properties | The DTO it's on (and, for an abstract source, its derived DTOs) |
+| `[DtoIgnore("Address.City")]` | The nested DTO generated for `Address` |
+| `[DtoFlatten<T>]`, `[DtoIgnoreType<T>]`, `NameMatching`, `Prefix`, `Suffix`, `FactoryMethod` | The DTO and every DTO generated under it |
+| `[DtoIgnore]` on a source member | Every DTO of that source |
+
+Configure a nested DTO separately by declaring it with its own `[DtoFor]`.
+
+### Cycles
+
+`FromEntity` and `Projection` inline nested DTOs, so a cycle (`Node.Parent` is a `Node`) can't be mapped. The member
+that closes it is reported as error MJ103 and set to `default!`. Break the cycle by leaving the member out with
+`[DtoIgnore("Parent")]` (it becomes a `ToEntity` parameter) or carrying its id:
+
+```csharp
+[DtoFor<Node>(Directions = MapDirection.ToDto)]
+[DtoMember("Parent", AsId = true)]   // Guid? ParentId
+public partial record NodeDto;
 ```
 
 ---
@@ -121,12 +216,19 @@ Use `[DtoMember]` to customize mapping for specific properties:
 [DtoMember("Lines", MapFrom = "LineItems")]
 [DtoMember("Note", Nullable = true)]
 [DtoMember("Status", Using = typeof(StatusDisplayConverter))]
+[DtoMember("Lines", Dto = typeof(LineDto))]
+[DtoMember("Parent", AsId = true)]
 public partial record OrderDto;
 ```
 
 - **`MapFrom`**: Points to a different source property or nested path (e.g. `"LineItems"`, `"Customer.Address.City"`).
 - **`Nullable`**: Forces the generated DTO property to be nullable even if the domain parameter is non-nullable.
 - **`Using`**: Specifies a converter type exposing a **static** `Convert` method (`static TDest Convert(TSource value)`). The generated forward mapping calls `Converter.Convert(source.Member)`. Interface-based converters are not supported.
+- **`Dto`**: The `[DtoFor]` DTO to use for a nested entity or value object (see [Nested DTOs](#nested-dtos)).
+- **`AsId`**: Carries a nested entity as its id (`ParentId`) instead of a nested DTO; use it to break a cycle.
+
+`MapFrom` and `Using` also work on properties you declare yourself on the partial DTO. A `[DtoMember]`, `[DtoIgnore]`
+or `[DtoInclude]` name that matches nothing is reported as warning MJ107.
 
 > `MapFrom` and `Using` apply to forward mapping (`FromEntity` / `Projection`) only. `ToEntity()` always reconstructs the entity from the factory-method parameters by name.
 
@@ -135,7 +237,8 @@ public partial record OrderDto;
 ## Excluding Properties & Types
 
 ### Ignoring Individual Properties (`[DtoIgnore]`)
-To drop specific properties from generation:
+To drop specific properties from generation. An ignored factory parameter becomes a `ToEntity` parameter, and a
+dotted name (`"Address.City"`) drops the member from the nested DTO:
 
 ```csharp
 [DtoFor<User>]
@@ -143,7 +246,7 @@ To drop specific properties from generation:
 public partial record UserDto;
 ```
 
-You can also place `[DtoIgnore]` directly on domain entity properties to omit them globally from DTO forward mapping:
+You can also place `[DtoIgnore]` directly on domain entity properties to omit them from every DTO of that type:
 ```csharp
 public class User
 {
@@ -165,19 +268,19 @@ public partial record CatalogProductDto;
 
 ## Including Non-Factory Entity Properties (`[DtoInclude]`)
 
-Domain entities often have properties managed outside of factory parameters—such as primary keys (`Id`), audit timestamps (`CreatedOn`, `ModifiedOn`), and ordinal positions (`Ordinal`).
+Domain entities often have properties managed outside of factory parameters—such as primary keys (`Id`), audit timestamps (`CreatedAt`, `UpdatedAt`), and sort order positions (`SortOrder`).
 
 Use `[DtoInclude]` to generate DTO properties and forward mappings for these members without requiring them in reverse `ToEntity()` instantiation:
 
 ```csharp
 [DtoFor<Order>]
-[DtoInclude(nameof(Order.Id), nameof(Order.CreatedOn))]
+[DtoInclude(nameof(Order.Id), nameof(Order.CreatedAt))]
 public partial record OrderSummaryDto;
 ```
 
 The generator produces:
-- DTO properties with matching types (`Guid Id`, `DateTimeOffset CreatedOn`).
-- Direct bindings in `FromEntity(...)` (`Id = source.Id`, `CreatedOn = source.CreatedOn`).
+- DTO properties with matching types (`Guid Id`, `DateTimeOffset CreatedAt`).
+- Direct bindings in `FromEntity(...)` (`Id = source.Id`, `CreatedAt = source.CreatedAt`).
 - Inline expressions in `Projection` for LINQ / EF Core queries.
 - Clean DDD encapsulation: reverse `ToEntity()` continues invoking `Order.Create(...)` without requiring synthetic IDs or timestamps.
 
@@ -191,8 +294,8 @@ If you define additional properties manually in your partial DTO declaration who
 [DtoFor<User>]
 public partial record UserDto
 {
-    // Automatically mapped from source.CreatedOn in FromEntity(...) and Projection
-    public DateTimeOffset CreatedOn { get; init; }
+    // Automatically mapped from source.CreatedAt in FromEntity(...) and Projection
+    public DateTimeOffset CreatedAt { get; init; }
 }
 ```
 
@@ -276,7 +379,13 @@ var products = await db.Products
 
 Majal emits clean expression trees using inline ternary type tests (`source is ConcreteType ? (BaseDto)new ConcreteDto { ... } : ...`), ensuring EF Core translates them without client-side evaluation.
 
-Nested polymorphic navigation properties (such as an `Order` referencing an abstract `PaymentMethod`) are also projected directly into matching nested polymorphic initializers.
+Derived DTOs are nested inside the base DTO (`ProductDto.BookProductDto`), and properties every derived DTO has move to
+the base. The base DTO's `ToEntity()` dispatches to the derived DTO when none of them needs `ToEntity` parameters;
+otherwise call the derived DTO's `ToEntity(...)`.
+
+Nested polymorphic navigation properties (such as an `Order` referencing an abstract `PaymentMethod`) map to the same
+polymorphic DTO and are projected into matching nested polymorphic initializers. Derived types are found in the
+source type's assembly.
 
 ---
 
@@ -289,7 +398,8 @@ Configure project-wide defaults in `AssemblyInfo.cs` or any source file:
     Prefix = "",
     Suffix = "Dto",
     NameMatching = NameMatchingStrategy.Flexible,
-    Directions = MapDirection.TwoWay
+    Directions = MapDirection.TwoWay,
+    NestedDtos = NestedDtoMode.Shared
 )]
 ```
 
@@ -297,10 +407,38 @@ Per-attribute properties on `[DtoFor<T>]` override assembly defaults.
 
 ---
 
-## Migration Guide (from v1.0.0-alpha)
+## Diagnostics
+
+| Id | Severity | Meaning |
+|---|---|---|
+| MJ008 | Error | The `[DtoFor]` type isn't `partial`. |
+| MJ101 | Error | The source type has no static factory method (`Create` or `FactoryMethod`). |
+| MJ102 | Warning | A factory parameter has a type a DTO can't carry; it's left out and becomes a `ToEntity` parameter. |
+| MJ103 | Error | Nested DTOs form a cycle; the closing member is set to `default!`. |
+| MJ104 | Error | Two types would generate a nested DTO with the same name in the same place. |
+| MJ105 | Error | A DTO property has no source member to read; it's set to `default!`. Use `MapFrom` or `[DtoIgnore]`. |
+| MJ106 | Warning | Several declared DTOs fit a nested member; name one with `[DtoMember(Dto = ...)]`. |
+| MJ107 | Warning | A `[DtoIgnore]`, `[DtoMember]`, `[DtoInclude]` or `MapFrom` name matches nothing. |
+| MJ108 | Info | `ToEntity` takes parameters the DTO can't supply. |
+
+---
+
+## Migration Guide (from the previous DTO generator)
+
+| Before | Now |
+|---|---|
+| Nested DTOs generated inside each root (`OrderDto.OrderLineDto`) | Shared beside the root (`OrderLineDto`); set `NestedDtos = NestedDtoMode.PerRoot` for the old placement (`OrderDto.OrderDtoOrderLineDto`) |
+| Derived DTOs of a nested polymorphic member generated per root | One polymorphic DTO (`PaymentDto` with `PaymentDto.CardPaymentDto`), reused |
+| Collection properties typed like the factory parameter (`IEnumerable<T>`, `List<T>`) | `IReadOnlyList<T>` |
+| `global::System.String` in generated code | `string` |
+| Unknown config names silently ignored | Warning MJ107 |
+| `[DtoIgnore]` on the root applied to nested DTOs with the same member name | Only the root; use `"Address.City"` for a nested member |
+
+### From v1.0.0-alpha
 
 | Old API | Redesigned API |
 |---|---|
+
 | `[FlattenDtoFor<T>]` | `[DtoFlatten<T>]` |
 | `[ExcludeDtoFor<T>]` | `[DtoIgnoreType<T>]` |
 | `[ExcludeDtoFor<T>(Properties = ["..."])]` | `[DtoIgnore("...")]` |

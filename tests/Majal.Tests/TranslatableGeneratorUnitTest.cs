@@ -19,7 +19,7 @@ public class TranslatableGeneratorUnitTest
                 
              [Entity]
              [Translatable]
-             public partial class TranslatableEntity;
+             partial class TranslatableEntity;
              """;
 
         var compilation = CreateCompilation(source);
@@ -37,11 +37,11 @@ public class TranslatableGeneratorUnitTest
             $"global::{MajalNamespace}.ITranslatable"
         ];
 
-        var classDefinition = $"public partial class TranslatableEntity : {string.Join(", ", markers)}";
+        var classDefinition = $"partial class TranslatableEntity : {string.Join(", ", markers)}";
 
         Assert.NotNull(generated);
         Assert.Contains(classDefinition, generated);
-        Assert.Contains("public required global::System.String Locale { get; set; }", generated);
+        Assert.Contains("public required string Locale { get; set; }", generated);
     }
 
     [Fact]
@@ -108,7 +108,7 @@ public class TranslatableGeneratorUnitTest
 
              [Entity]
              [Translatable]
-             public partial class TranslatableEntity;
+             partial class TranslatableEntity;
              """;
 
         var compilation = CreateCompilation(source);
@@ -124,6 +124,51 @@ public class TranslatableGeneratorUnitTest
     }
 
     [Fact]
+    public void GeneratesLocalizedTypes_WithAPropertyPerLocale_AndCompiles()
+    {
+        const string source =
+            $$"""
+             using {{MajalNamespace}};
+
+             [assembly: TranslatableOptions("en", "pt-BR", "ar")]
+
+             public static class Usage
+             {
+                 public static string Read(LocalizedText text, OptionalLocalizedText optional, Localized<int?> logo) =>
+                     text.En + text.PtBr + text.Ar + text.In("pt") + optional.In("ar") + logo.PtBr + logo.In("ar");
+             }
+             """;
+
+        var compilation = CreateCompilation(source);
+
+        var driver = CSharpGeneratorDriver.Create(new TranslatableGenerator());
+        driver.RunGeneratorsAndUpdateCompilation(compilation, out var outputCompilation, out var diagnostics,
+            TestContext.Current.CancellationToken);
+
+        Assert.Empty(diagnostics);
+        var errors = outputCompilation.GetDiagnostics(TestContext.Current.CancellationToken)
+            .Where(d => d.Severity == DiagnosticSeverity.Error);
+        Assert.Empty(errors);
+    }
+
+    [Fact]
+    public void DoesNotGenerateLocalizedText_WhenTurnedOff()
+    {
+        const string source =
+            $"""
+             using {MajalNamespace};
+
+             [assembly: TranslatableOptions("en", "ar", GenerateLocalizedText = false)]
+             """;
+
+        var driver = CSharpGeneratorDriver.Create(new TranslatableGenerator());
+        var result = driver.RunGenerators(CreateCompilation(source), TestContext.Current.CancellationToken);
+
+        Assert.DoesNotContain(result.GetRunResult().GeneratedTrees,
+            t => t.FilePath.EndsWith("LocalizedText.g.cs", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void GeneratedTranslatableExtensions_CompilesWithoutDiagnostics()
     {
         const string source =
@@ -135,7 +180,7 @@ public class TranslatableGeneratorUnitTest
 
              [Entity]
              [Translatable]
-             public partial class TranslatableEntity;
+             partial class TranslatableEntity;
              """;
 
         var compilation = CreateCompilation(source);
@@ -159,7 +204,7 @@ public class TranslatableGeneratorUnitTest
 
              [Entity]
              [Translatable]
-             public partial class TranslatableEntity;
+             partial class TranslatableEntity;
              """;
 
         var compilation = CreateCompilation(source);
@@ -173,7 +218,7 @@ public class TranslatableGeneratorUnitTest
             ?.ToString();
 
         Assert.NotNull(generated);
-        Assert.Contains("public partial class TranslatableEntity : global::Majal.ITranslatable<int>", generated);
+        Assert.Contains("partial class TranslatableEntity : global::Majal.ITranslatable<int>", generated);
         Assert.Contains("public required int Locale { get; set; }", generated);
     }
 
@@ -188,7 +233,7 @@ public class TranslatableGeneratorUnitTest
 
              [Entity]
              [Translatable]
-             public partial class TranslatableEntity;
+             partial class TranslatableEntity;
              """;
 
         var compilation = CreateCompilation(source);
@@ -206,12 +251,12 @@ public class TranslatableGeneratorUnitTest
             ?.ToString();
 
         Assert.NotNull(entityGenerated);
-        Assert.Contains("public partial class TranslatableEntity : global::Majal.ITranslatable<int>", entityGenerated);
+        Assert.Contains("partial class TranslatableEntity : global::Majal.ITranslatable<int>", entityGenerated);
         Assert.Contains("public required int Locale { get; set; }", entityGenerated);
 
         Assert.NotNull(extGenerated);
         Assert.Contains("public static readonly string[] Locales = [\"ar\", \"en\"];", extGenerated);
-        Assert.Contains("public static void ThrowIfMissingTranslations(this IEnumerable<global::Majal.ITranslatable<int>> translations)", extGenerated);
+        Assert.Contains("public static void ThrowIfMissingTranslations(this global::System.Collections.Generic.IEnumerable<global::Majal.ITranslatable<int>> translations)", extGenerated);
     }
 
     [Fact]
@@ -236,8 +281,8 @@ public class TranslatableGeneratorUnitTest
 
         Assert.NotNull(generated);
         Assert.Contains("StringComparer.OrdinalIgnoreCase", generated);
-        Assert.Contains("throw new InvalidOperationException(", generated);
-        Assert.Contains("throw new ArgumentNullException(", generated);
+        Assert.Contains("throw new global::System.InvalidOperationException(", generated);
+        Assert.Contains("throw new global::System.ArgumentNullException(", generated);
     }
 
     [Fact]
@@ -349,7 +394,7 @@ public class TranslatableGeneratorUnitTest
 
               [Entity]
               [Translatable]
-              public partial class TranslatableEntity;
+              partial class TranslatableEntity;
               """;
 
         var compilation = CreateCompilation(source);

@@ -1,72 +1,51 @@
-using System.Runtime.CompilerServices;
-using System.Text;
 using Majal.Common.Abstractions;
 using Microsoft.CodeAnalysis;
-using Microsoft.CodeAnalysis.CSharp.Syntax;
-using Microsoft.CodeAnalysis.Text;
 
 namespace Majal.Generators.ValueObjects;
 
+/// <summary>
+/// Emits an EF Core value converter into each <c>[ValueObject&lt;T&gt;]</c>, and one convention that registers them all.
+/// </summary>
 [Generator]
 public sealed class ValueObjectEfCoreGenerator : IIncrementalGenerator
 {
-    public const string AttributeNamespace = "Majal";
+    public const string AttributeNamespace = KnownAttributes.Namespace;
     public const string ValueObjectAttributeName = "ValueObjectAttribute";
-    public const string GenericAttributeFullName = $"{AttributeNamespace}.{ValueObjectAttributeName}`1";
-
-    private const string FilenameSuffix = ".ValueObject.EfCore.g.cs";
+    public const string GenericAttributeFullName = KnownAttributes.ValueObjectOfT;
 
     public void Initialize(IncrementalGeneratorInitializationContext context)
     {
-        var provider = context.SyntaxProvider
-            .ForAttributeWithMetadataName(GenericAttributeFullName, Filter, Transform)
-            .WithTrackingName(TrackingNames.InitialExtraction)
-            .Where(static m => m is not null)
-            .Select(static (m, _) => m!.Value)
-            .WithTrackingName(TrackingNames.Transform)
-            .Collect();
+        var valueObjects = context.SyntaxProvider
+            .ForAttributeWithMetadataName(KnownAttributes.ValueObjectOfT, FeaturePipeline.IsClassOrStruct, Extract)
+            .Where(static v => v is not null)
+            .Select(static (v, _) => v!.Value)
+            .WithTrackingName(System.Runtime.CompilerServices.TrackingNames.Extract);
 
-        context.RegisterImplementationSourceOutput(provider, (ctx, source) =>
-        {
-            ValueObjectEfCoreData[] entities = [..source];
+        context.RegisterSourceOutput(valueObjects, static (spc, data) =>
+            FeaturePipeline.AddSource(spc, $"{data.Shape.HintName}.ValueObject.EfCore",
+                new ValueObjectEfCoreConverterTemplate { Data = data }.TransformText()));
 
-            var configCode = new ValueObjectEfCoreConfigurationTemplate(entities).TransformText();
-            ctx.AddSource("ValueObjectExtensions.g.cs", SourceText.From(configCode, Encoding.UTF8));
-
-            foreach (var data in entities)
-            {
-                var code = new ValueObjectEfCoreConverterTemplate { Data = data }.TransformText();
-                ctx.AddSource($"{data.RawTypeName}{FilenameSuffix}", SourceText.From(code, Encoding.UTF8));
-            }
-        });
+        // The convention lists every value object, so it is the one output that needs them all.
+        context.RegisterSourceOutput(valueObjects.Collect(), static (spc, all) =>
+            FeaturePipeline.AddSource(spc, "ValueObjectExtensions",
+                new ValueObjectEfCoreConfigurationTemplate([.. all]).TransformText()));
     }
 
-    private static bool Filter(SyntaxNode node, CancellationToken token) =>
-        node is StructDeclarationSyntax or ClassDeclarationSyntax;
-
-    private static ValueObjectEfCoreData? Transform(GeneratorAttributeSyntaxContext context, CancellationToken ct)
+    private static ValueObjectEfCoreData? Extract(GeneratorAttributeSyntaxContext context, CancellationToken ct)
     {
-        if (context.TargetSymbol is not INamedTypeSymbol symbol) return null;
+        // The core generator reports records and non-partial declarations; nothing is generated for them here either.
+        if (context.TargetSymbol is not INamedTypeSymbol { IsRecord: false } symbol) return null;
+        if (PartialDeclarations.FindNonPartial(symbol, ct) is not null) return null;
+        for (var current = symbol; current is not null; current = current.ContainingType)
+        {
+            if (current.IsGenericType) return null; // MJ010
+        }
 
-        var attribute = symbol.GetAttribute(ValueObjectAttributeName, AttributeNamespace);
+        if (DomainTraitReader.TypeArgument(context.Attributes.FirstOrDefault()) is not { } valueType) return null;
 
-        if (attribute?.AttributeClass is not { TypeArguments.Length: > 0 } attributeClass) return null;
+        var maxLength = symbol.GetMembers("MaxLength").OfType<IFieldSymbol>()
+            .FirstOrDefault(f => f is { IsConst: true, Type.SpecialType: SpecialType.System_Int32 })?.ConstantValue as int?;
 
-        var genericType = attributeClass.TypeArguments[0].ToDisplayString();
-
-        var maxLength = symbol.GetMembers()
-            .OfType<IFieldSymbol>()
-            .Where(p => p is { IsConst: true, Type.SpecialType: SpecialType.System_Int32, Name: "MaxLength" })
-            .Select(p => p.ConstantValue is { } v ? int.Parse(v.ToString()) : (int?)null)
-            .FirstOrDefault();
-
-        return new ValueObjectEfCoreData(
-            typeName: symbol.GetTypeNameWithGenerics(),
-            rawTypeName: symbol.Name,
-            @namespace: symbol.GetNamespace(),
-            genericType: genericType,
-            maxLength: maxLength,
-            isStruct: symbol.IsValueType
-        );
+        return new ValueObjectEfCoreData(TypeShape.From(symbol), valueType.ToFullyQualifiedName(), maxLength);
     }
 }

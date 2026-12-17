@@ -16,35 +16,38 @@ namespace EShop.Persistence.Migrations
         protected override void BuildModel(ModelBuilder modelBuilder)
         {
 #pragma warning disable 612, 618
-            modelBuilder.HasAnnotation("ProductVersion", "10.0.6");
+            modelBuilder.HasAnnotation("ProductVersion", "10.0.11");
 
-            modelBuilder.Entity("EShop.Modules.Catalog.Entities.Category", b =>
+            modelBuilder.Entity("EShop.Modules.Categories.Entities.Category", b =>
                 {
-                    b.Property<int>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("INTEGER");
+                    b.Property<Guid>("Id")
+                        .HasColumnType("TEXT");
 
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(100)
                         .HasColumnType("TEXT");
 
+                    b.Property<uint>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("INTEGER");
+
                     b.HasKey("Id");
 
                     b.ToTable("Categories");
                 });
 
-            modelBuilder.Entity("EShop.Modules.Catalog.Entities.CategoryTranslation", b =>
+            modelBuilder.Entity("EShop.Modules.Categories.Entities.CategoryTranslation", b =>
                 {
-                    b.Property<int>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("INTEGER");
+                    b.Property<Guid>("Id")
+                        .HasColumnType("TEXT");
 
-                    b.Property<int?>("CategoryId")
-                        .HasColumnType("INTEGER");
+                    b.Property<Guid?>("CategoryId")
+                        .HasColumnType("TEXT");
 
                     b.Property<string>("Description")
                         .IsRequired()
+                        .HasMaxLength(2048)
                         .HasColumnType("TEXT");
 
                     b.Property<string>("Locale")
@@ -59,107 +62,9 @@ namespace EShop.Persistence.Migrations
                     b.ToTable("CategoryTranslation");
                 });
 
-            modelBuilder.Entity("EShop.Modules.Catalog.Entities.Product", b =>
-                {
-                    b.Property<int>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("INTEGER");
-
-                    b.Property<DateTimeOffset?>("ArchivedOn")
-                        .HasColumnType("TEXT");
-
-                    b.Property<int>("CategoryId")
-                        .HasColumnType("INTEGER");
-
-                    b.Property<DateTimeOffset>("CreatedOn")
-                        .HasColumnType("TEXT");
-
-                    b.Property<bool>("IsArchived")
-                        .HasColumnType("INTEGER");
-
-                    b.Property<string>("Kind")
-                        .IsRequired()
-                        .HasMaxLength(8)
-                        .HasColumnType("TEXT");
-
-                    b.Property<uint>("Ordinal")
-                        .HasColumnType("INTEGER");
-
-                    b.Property<string>("Sku")
-                        .IsRequired()
-                        .HasMaxLength(32)
-                        .HasColumnType("TEXT");
-
-                    b.Property<uint>("StockQuantity")
-                        .HasColumnType("INTEGER");
-
-                    b.Property<string>("TagList")
-                        .IsRequired()
-                        .HasColumnType("TEXT");
-
-                    b.Property<DateTimeOffset?>("UpdatedOn")
-                        .HasColumnType("TEXT");
-
-                    b.ComplexProperty(typeof(Dictionary<string, object>), "Price", "EShop.Modules.Catalog.Entities.Product.Price#Money", b1 =>
-                        {
-                            b1.IsRequired();
-
-                            b1.Property<decimal>("Amount")
-                                .HasPrecision(18, 2)
-                                .HasColumnType("TEXT")
-                                .HasColumnName("PriceAmount");
-
-                            b1.Property<string>("Currency")
-                                .IsRequired()
-                                .HasMaxLength(3)
-                                .HasColumnType("TEXT")
-                                .HasColumnName("PriceCurrency");
-                        });
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("CategoryId");
-
-                    b.ToTable("Products");
-
-                    b.HasDiscriminator<string>("Kind").IsComplete(true).HasValue("Product");
-
-                    b.UseTphMappingStrategy();
-                });
-
-            modelBuilder.Entity("EShop.Modules.Catalog.Entities.ProductTranslation", b =>
-                {
-                    b.Property<int>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("INTEGER");
-
-                    b.Property<string>("Description")
-                        .IsRequired()
-                        .HasColumnType("TEXT");
-
-                    b.Property<string>("Locale")
-                        .IsRequired()
-                        .HasColumnType("TEXT");
-
-                    b.Property<string>("Name")
-                        .IsRequired()
-                        .HasColumnType("TEXT");
-
-                    b.Property<int?>("ProductId")
-                        .HasColumnType("INTEGER");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("ProductId", "Locale")
-                        .IsUnique();
-
-                    b.ToTable("ProductTranslation");
-                });
-
             modelBuilder.Entity("EShop.Modules.Customers.Entities.Customer", b =>
                 {
                     b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
                         .HasColumnType("TEXT");
 
                     b.Property<string>("Email")
@@ -172,6 +77,13 @@ namespace EShop.Persistence.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("TEXT");
 
+                    b.Property<int>("OrdersPlaced")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<uint>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("INTEGER");
+
                     b.HasKey("Id");
 
                     b.ToTable("Customers");
@@ -180,17 +92,27 @@ namespace EShop.Persistence.Migrations
             modelBuilder.Entity("EShop.Modules.Orders.Entities.Order", b =>
                 {
                     b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
                         .HasColumnType("TEXT");
 
-                    b.Property<DateTimeOffset>("CreatedOn")
+                    b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("TEXT");
 
                     b.Property<Guid>("CustomerId")
                         .HasColumnType("TEXT");
 
-                    b.Property<DateTimeOffset?>("UpdatedOn")
+                    b.Property<int>("Status")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Timeline")
+                        .IsRequired()
                         .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<uint>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("INTEGER");
 
                     b.HasKey("Id");
 
@@ -199,20 +121,19 @@ namespace EShop.Persistence.Migrations
 
             modelBuilder.Entity("EShop.Modules.Orders.Entities.OrderLine", b =>
                 {
-                    b.Property<int>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("INTEGER");
+                    b.Property<Guid>("Id")
+                        .HasColumnType("TEXT");
 
                     b.Property<Guid?>("OrderId")
                         .HasColumnType("TEXT");
 
-                    b.Property<uint>("Ordinal")
-                        .HasColumnType("INTEGER");
-
-                    b.Property<int>("ProductId")
-                        .HasColumnType("INTEGER");
+                    b.Property<Guid>("ProductId")
+                        .HasColumnType("TEXT");
 
                     b.Property<uint>("Quantity")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("SortOrder")
                         .HasColumnType("INTEGER");
 
                     b.ComplexProperty(typeof(Dictionary<string, object>), "UnitPrice", "EShop.Modules.Orders.Entities.OrderLine.UnitPrice#Money", b1 =>
@@ -240,9 +161,8 @@ namespace EShop.Persistence.Migrations
 
             modelBuilder.Entity("EShop.Modules.Orders.Entities.PaymentMethod", b =>
                 {
-                    b.Property<int>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("INTEGER");
+                    b.Property<Guid>("Id")
+                        .HasColumnType("TEXT");
 
                     b.Property<string>("Method")
                         .IsRequired()
@@ -264,25 +184,102 @@ namespace EShop.Persistence.Migrations
                     b.UseTphMappingStrategy();
                 });
 
-            modelBuilder.Entity("EShop.Modules.Catalog.Entities.DigitalProduct", b =>
+            modelBuilder.Entity("EShop.Modules.Products.Entities.Product", b =>
                 {
-                    b.HasBaseType("EShop.Modules.Catalog.Entities.Product");
+                    b.Property<Guid>("Id")
+                        .HasColumnType("TEXT");
 
-                    b.Property<string>("DownloadUrl")
+                    b.Property<Guid>("CategoryId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset?>("DeletedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(8)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Sku")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<uint>("StockQuantity")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("TagList")
                         .IsRequired()
                         .HasColumnType("TEXT");
 
-                    b.HasDiscriminator().HasValue("Digital");
-                });
-
-            modelBuilder.Entity("EShop.Modules.Catalog.Entities.PhysicalProduct", b =>
-                {
-                    b.HasBaseType("EShop.Modules.Catalog.Entities.Product");
-
-                    b.Property<decimal>("WeightKg")
+                    b.Property<DateTimeOffset>("UpdatedAt")
                         .HasColumnType("TEXT");
 
-                    b.HasDiscriminator().HasValue("Physical");
+                    b.Property<uint>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("INTEGER");
+
+                    b.ComplexProperty(typeof(Dictionary<string, object>), "Price", "EShop.Modules.Products.Entities.Product.Price#Money", b1 =>
+                        {
+                            b1.IsRequired();
+
+                            b1.Property<decimal>("Amount")
+                                .HasPrecision(18, 2)
+                                .HasColumnType("TEXT")
+                                .HasColumnName("PriceAmount");
+
+                            b1.Property<string>("Currency")
+                                .IsRequired()
+                                .HasMaxLength(3)
+                                .HasColumnType("TEXT")
+                                .HasColumnName("PriceCurrency");
+                        });
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CategoryId");
+
+                    b.ToTable("Products");
+
+                    b.HasDiscriminator<string>("Kind").IsComplete(true).HasValue("Product");
+
+                    b.UseTphMappingStrategy();
+                });
+
+            modelBuilder.Entity("EShop.Modules.Products.Entities.ProductTranslation", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Description")
+                        .IsRequired()
+                        .HasMaxLength(2048)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Locale")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("ProductId")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ProductId", "Locale")
+                        .IsUnique();
+
+                    b.ToTable("ProductTranslation");
                 });
 
             modelBuilder.Entity("EShop.Modules.Orders.Entities.CreditCardPayment", b =>
@@ -311,29 +308,32 @@ namespace EShop.Persistence.Migrations
                     b.HasDiscriminator().HasValue("PayPal");
                 });
 
-            modelBuilder.Entity("EShop.Modules.Catalog.Entities.CategoryTranslation", b =>
+            modelBuilder.Entity("EShop.Modules.Products.Entities.DigitalProduct", b =>
                 {
-                    b.HasOne("EShop.Modules.Catalog.Entities.Category", null)
-                        .WithMany("TranslationList")
+                    b.HasBaseType("EShop.Modules.Products.Entities.Product");
+
+                    b.Property<string>("DownloadUrl")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasDiscriminator().HasValue("Digital");
+                });
+
+            modelBuilder.Entity("EShop.Modules.Products.Entities.PhysicalProduct", b =>
+                {
+                    b.HasBaseType("EShop.Modules.Products.Entities.Product");
+
+                    b.Property<decimal>("WeightKg")
+                        .HasColumnType("TEXT");
+
+                    b.HasDiscriminator().HasValue("Physical");
+                });
+
+            modelBuilder.Entity("EShop.Modules.Categories.Entities.CategoryTranslation", b =>
+                {
+                    b.HasOne("EShop.Modules.Categories.Entities.Category", null)
+                        .WithMany("Translations")
                         .HasForeignKey("CategoryId");
-                });
-
-            modelBuilder.Entity("EShop.Modules.Catalog.Entities.Product", b =>
-                {
-                    b.HasOne("EShop.Modules.Catalog.Entities.Category", "Category")
-                        .WithMany()
-                        .HasForeignKey("CategoryId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-
-                    b.Navigation("Category");
-                });
-
-            modelBuilder.Entity("EShop.Modules.Catalog.Entities.ProductTranslation", b =>
-                {
-                    b.HasOne("EShop.Modules.Catalog.Entities.Product", null)
-                        .WithMany("TranslationList")
-                        .HasForeignKey("ProductId");
                 });
 
             modelBuilder.Entity("EShop.Modules.Orders.Entities.OrderLine", b =>
@@ -351,14 +351,27 @@ namespace EShop.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Cascade);
                 });
 
-            modelBuilder.Entity("EShop.Modules.Catalog.Entities.Category", b =>
+            modelBuilder.Entity("EShop.Modules.Products.Entities.Product", b =>
                 {
-                    b.Navigation("TranslationList");
+                    b.HasOne("EShop.Modules.Categories.Entities.Category", "Category")
+                        .WithMany()
+                        .HasForeignKey("CategoryId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Category");
                 });
 
-            modelBuilder.Entity("EShop.Modules.Catalog.Entities.Product", b =>
+            modelBuilder.Entity("EShop.Modules.Products.Entities.ProductTranslation", b =>
                 {
-                    b.Navigation("TranslationList");
+                    b.HasOne("EShop.Modules.Products.Entities.Product", null)
+                        .WithMany("Translations")
+                        .HasForeignKey("ProductId");
+                });
+
+            modelBuilder.Entity("EShop.Modules.Categories.Entities.Category", b =>
+                {
+                    b.Navigation("Translations");
                 });
 
             modelBuilder.Entity("EShop.Modules.Orders.Entities.Order", b =>
@@ -367,6 +380,11 @@ namespace EShop.Persistence.Migrations
 
                     b.Navigation("Payment")
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("EShop.Modules.Products.Entities.Product", b =>
+                {
+                    b.Navigation("Translations");
                 });
 #pragma warning restore 612, 618
         }

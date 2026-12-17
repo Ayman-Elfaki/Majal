@@ -15,16 +15,26 @@
 ## Overview
 Majal is a **C# source generator library** that helps you implement Domain-Driven Design (DDD) patterns with minimal boilerplate. It provides source generators for:
 
-- **Entities** (with equality and comparison helpers)
-- **Aggregates** (domain events publishing)
+- **Entities** (time-ordered UUID v7 ids, identity equality and comparison helpers)
+- **Aggregates** (raised domain events, reactions that run inside the save, child-change tracking and an optimistic concurrency version)
 - **Value Objects** (with equality and comparison helpers)
-- **Archivables** (Soft-deletion)
-- **Auditables** (Creation/Update tracking)
-- **Translatables** (Multi-language support)
-- **Ordinals** (Sort order)
+- **Soft deletes** (`DeletedAt`, `Delete`/`Restore` and a named query filter)
+- **Auditables** (`CreatedAt`/`UpdatedAt`, stamped on save from a `TimeProvider`)
+- **Translatables** (translation rows, and inline `LocalizedText` and `Localized<T>` values)
+- **Sortables** (`SortOrder`, `MoveTo` and one-statement reordering)
+- **Scopes** (`[ScopeKey]` tenant, branch or owner keys with a named query filter, and `GetOwnedAsync`)
+- **State machines** (`[StateMachine]` status enums with `TransitionTo`, `CanTransitionTo` and `NextStates`)
+- **Timelines** (an append-only `Timeline` of lifecycle steps with `Log`, stored as one JSON column)
+- **Domain errors** (`Guard`, `DomainException` with stable codes, `NotFoundException`, `ConflictException`, `ForbiddenException`)
+- **EF Core helpers** (keyset pagination with `ToKeysetPageAsync`, `[Cached]` tag invalidation and `AfterCommit` work after commit, `AssertVersion`, JSON columns, `LikePattern`, and generated registration of domain event reactions)
 - **DTOs** (compile-time forward mapping with `From` & queryable `Projection`, reverse conversion via `To`, custom member mapping, flattening, and polymorphic hierarchies)
 
 The library ships as a set of Roslyn analyzer/source generator packages that can be referenced from any .NET project.
+
+The design follows a production modular monolith's domain kernel: ids assigned in code, rules inside the domain,
+persistence concerns (timestamps, soft deletes, versions) applied in one place on save, and named query filters that
+can be lifted one at a time. Upgrading from an earlier alpha? See
+[Migrating from the previous API](docs/ef-core.md#migrating-from-the-previous-api).
 
 ## NuGet Packages
 
@@ -75,8 +85,10 @@ dotnet test Majal.slnx
 ## Samples
 
 - [`samples/EShop`](samples/EShop) -- an ASP.NET Core + Wolverine.Http API exercising every Majal generator
-  feature (entities, aggregates, value objects, translatables, archivables, auditables, ordinals, and
-  `[DtoFor<T>]` including polymorphic and flattened DTOs) over EF Core/SQLite.
+  feature (entities, aggregates, value objects, translatables, soft-deletables, auditables, sort orders, an order
+  status state machine with a timeline, a domain event reaction with generated registration, after-commit
+  publishing, version checks, escaped search, and `[DtoFor<T>]` including polymorphic and flattened DTOs) over EF
+  Core/SQLite.
 - [`samples/EShop.Web`](samples/EShop.Web) -- a Nuxt UI front end for the EShop API, calling it through
   [nuxt-api-party](https://nuxt-api-party.byjohann.dev/)'s server-side proxy.
 
@@ -85,7 +97,7 @@ Run the API first (`dotnet run --project samples/EShop`), then the web app
 
 ## EF Core Integration
 
-Majal's EF Core package centralizes the registration of value-object conventions, translatable filters, archivable filters, and save-change interceptors through `MajalDbContext<TLocale>`.
+Majal's EF Core package centralizes the registration of model conventions, value-object converters, named query filters and the interceptors (domain event reactions, save rules, cache invalidation) through `MajalDbContext<TLocale>`.
 
 ```csharp
 public sealed class AppDbContext(
@@ -103,7 +115,7 @@ public sealed class AppDbContext(
 }
 ```
 
-This keeps the context setup consistent and removes the need to manually register the generated conventions and interceptors in each `DbContext`.
+This keeps the context setup consistent and removes the need to manually register the generated conventions and interceptors in each `DbContext`. Override `TimeProvider` on the context to control the clock used for audit and deletion times.
 
 ## Documentation
 
@@ -111,11 +123,13 @@ This keeps the context setup consistent and removes the need to manually registe
 - [Aggregates Guide](docs/aggregates.md)
 - [Entities Guide](docs/entities.md)
 - [Value Objects Guide](docs/value-objects.md)
-- [Archivables Guide](docs/archivables.md)
+- [Soft Deletes Guide](docs/soft-deletes.md)
 - [Auditables Guide](docs/auditables.md)
 - [Translatables Guide](docs/translatables.md)
-- [Ordinals Guide](docs/ordinals.md)
+- [Sortables Guide](docs/sortables.md)
 - [DTOs Guide](docs/dtos.md)
+- [Scopes Guide](docs/scopes.md)
+- [Domain Errors Guide](docs/errors.md)
 - [EF Core Integration](docs/ef-core.md)
 
 

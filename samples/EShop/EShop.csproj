@@ -15,21 +15,21 @@
     </ItemGroup>
 
     <ItemGroup>
-        <PackageReference Include="FluentValidation.DependencyInjectionExtensions" Version="12.1.1" />
-        <PackageReference Include="MicroElements.AspNetCore.OpenApi.FluentValidation" Version="7.2.2" />
-        <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="10.0.11" />
-        <PackageReference Include="Scalar.AspNetCore" Version="2.16.20" />
-        <PackageReference Include="Swashbuckle.AspNetCore.SwaggerGen" Version="10.2.3" />
-        <PackageReference Include="WolverineFx.Http.FluentValidation" Version="5.39.1" />
-        <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.11">
+        <PackageReference Include="FluentValidation.DependencyInjectionExtensions" />
+        <PackageReference Include="MicroElements.AspNetCore.OpenApi.FluentValidation" />
+        <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
+        <PackageReference Include="Scalar.AspNetCore" />
+        <PackageReference Include="Swashbuckle.AspNetCore.SwaggerGen" />
+        <PackageReference Include="WolverineFx.Http.FluentValidation" />
+        <PackageReference Include="Microsoft.EntityFrameworkCore.Design">
             <PrivateAssets>all</PrivateAssets>
             <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
         </PackageReference>
-        <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.11" />
-        <PackageReference Include="SQLitePCLRaw.lib.e_sqlite3" Version="3.53.3" />
-        <PackageReference Include="Majal" Version="$(PackageVersion)"  />
-        <PackageReference Include="Majal.EntityFrameworkCore" Version="$(PackageVersion)" />
-        <PackageReference Include="Majal.DataTransferObjects" Version="$(PackageVersion)" />
+        <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" />
+        <PackageReference Include="SQLitePCLRaw.lib.e_sqlite3" />
+        <PackageReference Include="Majal"  />
+        <PackageReference Include="Majal.EntityFrameworkCore" />
+        <PackageReference Include="Majal.DataTransferObjects" />
     </ItemGroup>
 
 </Project>

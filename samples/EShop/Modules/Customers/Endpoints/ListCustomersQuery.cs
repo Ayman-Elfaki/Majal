@@ -7,8 +7,10 @@ using Wolverine.Http;
 namespace EShop.Modules.Customers.Endpoints;
 
 /// <summary>
-/// Lists all registered customers, reusing <see cref="RegisterCustomerCommand.CustomerDto"/> -- <c>Name</c>
-/// and <c>Email</c> are both plain readable value-object properties, so no supplied arguments are needed.
+/// Lists registered customers, reusing <see cref="RegisterCustomerCommand.CustomerDto"/> -- <c>Name</c>
+/// and <c>Email</c> are both plain readable value-object properties, so no supplied arguments are needed. An optional
+/// <c>search</c> matches the name or email through <see cref="LikePattern"/>, so <c>%</c> and <c>_</c> in it match
+/// literally.
 /// </summary>
 public partial class ListCustomersQuery
 {
@@ -17,13 +19,23 @@ public partial class ListCustomersQuery
 
     [Tags("Customers")]
     [WolverineGet("/customers")]
-    public static async Task<IResult> List([FromServices] EShopDbContext db, CancellationToken ct)
+    public static async Task<IResult> List(string? search, [FromServices] EShopDbContext db, CancellationToken ct)
     {
-        var customers = await db.Customers.AsNoTracking().ToListAsync(ct);
+        var query = db.Customers.AsNoTracking();
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            var pattern = LikePattern.Contains(search);
+            query = query.Where(c =>
+                EF.Functions.Like((string)c.Name, pattern, LikePattern.Escape) ||
+                EF.Functions.Like((string)c.Email, pattern, LikePattern.Escape));
+        }
+
+        var customers = await query.ToListAsync(ct);
 
         var results = customers.Select(c => new
         {
             c.Id,
+            c.OrdersPlaced,
             Customer = CustomerDto.FromEntity(c)
         });
 

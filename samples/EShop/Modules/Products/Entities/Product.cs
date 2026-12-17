@@ -6,14 +6,14 @@ namespace EShop.Modules.Products.Entities;
 
 /// <summary>
 /// Base catalog product. Uses the bare <c>[Aggregate]</c> form (assembly default domain-event type)
-/// combined with <c>[Archivable]</c>, <c>[Auditable]</c> and <c>[Ordinal]</c>. Has no factory method of its
+/// combined with <c>[SoftDeletable]</c>, <c>[Auditable]</c> and <c>[Sortable]</c>. Has no factory method of its
 /// own, so <c>[DtoFor&lt;Product&gt;]</c> triggers polymorphic DTO generation -- an abstract base DTO plus
 /// one DTO per concrete subclass with a factory method -- whether used directly as a root
-/// <c>[DtoFor]</c> target (see <see cref="ListArchivedProductsQuery"/>) or
+/// <c>[DtoFor]</c> target (see <see cref="ListDeletedProductsQuery"/>) or
 /// as a nested parameter type on another entity's factory method.
 /// </summary>
 [Entity, Aggregate]
-[Archivable, Auditable, Ordinal]
+[SoftDeletable, Auditable, Sortable]
 public abstract partial class Product
 {
     public ProductSku Sku { get; protected init; }

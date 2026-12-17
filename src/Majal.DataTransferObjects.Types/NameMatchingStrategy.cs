@@ -6,7 +6,7 @@ namespace Majal;
 public enum NameMatchingStrategy
 {
     /// <summary>
-    /// Exact ordinal case-sensitive match.
+    /// Exact sort order case-sensitive match.
     /// </summary>
     Exact,
 

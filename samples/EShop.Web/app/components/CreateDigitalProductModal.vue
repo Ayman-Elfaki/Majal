@@ -14,7 +14,7 @@ const toast = useToast()
 
 function emptyForm(): CreateDigitalProductRequest {
   return {
-    categoryId: categoryOptions.value[0]?.value ?? 0,
+    categoryId: categoryOptions.value[0]?.value ?? '',
     sku: '',
     price: { amount: 0, currency: 'USD' },
     tags: [],
@@ -41,7 +41,7 @@ function removeTranslation(index: number) {
 async function onSubmit() {
   submitting.value = true
   try {
-    const result = await $eshop<{ id: number }>('products/digital', {
+    const result = await $eshop<{ id: string }>('products/digital', {
       method: 'POST',
       body: form.value
     })

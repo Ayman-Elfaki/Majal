@@ -27,13 +27,13 @@ export interface CategoryView {
 }
 
 export interface CreateCategoryResponse {
-  id: number
+  id: string
   category: CategoryView
 }
 
 /** Item shape for `GET /categories`. */
 export interface AdminCategoryItem {
-  id: number
+  id: string
   category: CategoryView
 }
 
@@ -45,7 +45,7 @@ export interface ProductTranslation {
 
 /** Body for `POST /products/physical`. Price is flattened via `[DtoFlatten<Money>]`. */
 export interface CreatePhysicalProductRequest {
-  categoryId: number
+  categoryId: string
   sku: string
   priceAmount: number
   priceCurrency: string
@@ -57,7 +57,7 @@ export interface CreatePhysicalProductRequest {
 
 /** Body for `POST /products/digital`. Price is left as a nested object (unflattened). */
 export interface CreateDigitalProductRequest {
-  categoryId: number
+  categoryId: string
   sku: string
   price: Money
   tags: string[]
@@ -70,7 +70,7 @@ export interface PhysicalProductView {
   sku: string
   priceAmount: number
   priceCurrency: string
-  categoryId: number
+  categoryId: string
   tags: string[]
   translations?: ProductTranslation[]
   weightKg: number
@@ -80,7 +80,7 @@ export interface PhysicalProductView {
 export interface DigitalProductView {
   sku: string
   price: Money
-  categoryId: number
+  categoryId: string
   tags: string[]
   translations?: ProductTranslation[]
   downloadUrl: string
@@ -95,17 +95,17 @@ export function isDigitalProduct(product: ProductView): product is DigitalProduc
 
 /** Item shape for `GET /products`. */
 export interface ProductListItem {
-  id: number
+  id: string
   product: ProductView
-  createdOn?: string
-  updatedOn?: string | null
-  ordinal?: number
+  createdAt?: string
+  updatedAt?: string | null
+  sortOrder?: number
 }
 
-/** Item shape for direct polymorphic projection `GET /admin/products/archived`. */
-export type ArchivedProductItem = ProductView & {
-  id: number
-  archivedOn?: string | null
+/** Item shape for direct polymorphic projection `GET /admin/products/deleted`. */
+export type DeletedProductItem = ProductView & {
+  id: string
+  deletedAt?: string | null
 }
 
 /** Item shape for `GET /admin/products/translations`. */
@@ -130,11 +130,14 @@ export interface RegisterCustomerResponse {
   customer: CustomerView
 }
 
-/** Item shape for `GET /customers` -- the same shape as the `POST /customers` response. */
-export type CustomerListItem = RegisterCustomerResponse
+/**
+ * Item shape for `GET /customers?search=` -- the `POST /customers` response plus `ordersPlaced`, which the
+ * `CountCustomerOrders` domain event reaction keeps in step with the customer's orders.
+ */
+export type CustomerListItem = RegisterCustomerResponse & { ordersPlaced: number }
 
 export interface OrderLineRequest {
-  productId: number
+  productId: string
   quantity: number
   amountUnitPrice: number
   currencyUnitPrice: string
@@ -152,7 +155,7 @@ export interface PlaceOrderRequest {
 }
 
 export interface OrderLineView {
-  productId: number
+  productId: string
   quantity: number
   unitPrice: Money
 }
@@ -167,6 +170,39 @@ export interface OrderView {
   paymentMethod: PaymentMethodView
 }
 
+/** The order's lifecycle, a Majal `[StateMachine]` enum on the API (`Orders/Entities/OrderStatus.cs`). */
+export type OrderStatus = 'Placed' | 'Paid' | 'Shipped' | 'Delivered' | 'Canceled'
+
+/** One step of an order's `[Timeline]`. */
+export interface TimelineEntry {
+  at: string
+  event: string
+  note: string | null
+  actor: string | null
+}
+
+/** Body for `POST /orders/{id}/status`: `version` is the one the page read, so a stale page gets a 409. */
+export interface ChangeOrderStatusRequest {
+  status: OrderStatus
+  version: number
+  note: string | null
+}
+
+export interface ChangeOrderStatusResponse {
+  status: OrderStatus
+  version: number
+  nextStates: OrderStatus[]
+}
+
+/** Badge colors for each status, shared by the order list and the order page. */
+export const orderStatusColors = {
+  Placed: 'info',
+  Paid: 'primary',
+  Shipped: 'warning',
+  Delivered: 'success',
+  Canceled: 'neutral'
+} as const satisfies Record<OrderStatus, string>
+
 export interface PlaceOrderResponse {
   id: string
   order: OrderView
@@ -175,14 +211,19 @@ export interface PlaceOrderResponse {
 /** Response shape for `GET /orders/{id}`. */
 export interface GetOrderResponse {
   id: string
-  lineIds: number[]
+  lineIds: string[]
+  status: OrderStatus
+  nextStates: OrderStatus[]
+  version: number
+  timeline: TimelineEntry[]
   order: OrderView
 }
 
 /** Item shape for `GET /orders`, newest first. */
 export interface OrderListItem {
   id: string
-  createdOn: string
-  lineIds: number[]
+  createdAt: string
+  status: OrderStatus
+  lineIds: string[]
   order: OrderView
 }

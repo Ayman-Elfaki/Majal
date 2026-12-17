@@ -5,17 +5,17 @@ using Wolverine.Http;
 namespace EShop.Modules.Products.Endpoints;
 
 /// <summary>
-/// Discontinues a product. <c>Remove</c> here is intercepted by Majal's ArchivableSaveChangesInterceptor
-/// and turned into an <c>IsArchived = true</c> update rather than a real delete.
+/// Discontinues a product. <c>Remove</c> here is intercepted by Majal's SoftDeleteSaveChangesInterceptor
+/// and turned into an <c>IsDeleted = true</c> update rather than a real delete.
 /// </summary>
 public class DiscontinueProductCommand
 {
     [Tags("Products")]
-    [WolverineDelete("/products/{id:int}")]
-    public static async Task<IResult> Discontinue(int id, [FromServices] EShopDbContext db, CancellationToken ct)
+    [WolverineDelete("/products/{id:guid}")]
+    public static async Task<IResult> Discontinue(Guid id, [FromServices] EShopDbContext db, CancellationToken ct)
     {
-        var product = await db.Products.FindAsync([id], ct);
-        if (product is null) return Results.NotFound();
+        // GetAsync throws NotFoundException, which DomainExceptionHandler turns into a 404.
+        var product = await db.Products.GetAsync(id, ct);
 
         db.Products.Remove(product);
         await db.SaveChangesAsync(ct);

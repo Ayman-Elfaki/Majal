@@ -60,6 +60,13 @@ public sealed class TranslatableOptionsAttribute : Attribute
     public string? Namespace { get; set; }
 
     /// <summary>
+    /// Whether to generate the inline <c>LocalizedText</c> and <c>OptionalLocalizedText</c> records, with one property
+    /// per supported locale, next to <c>TranslatableExtensions</c>. Defaults to <see langword="true"/>; turn it off
+    /// if your project already has types with those names.
+    /// </summary>
+    public bool GenerateLocalizedText { get; set; } = true;
+
+    /// <summary>
     /// The custom exception type to throw when translations are missing.
     /// When null, defaults to <see cref="InvalidOperationException"/>.
     /// </summary>

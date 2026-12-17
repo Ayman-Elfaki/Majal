@@ -2,7 +2,17 @@
 import type { TableColumn } from '@nuxt/ui'
 import type { CreateCustomerRequest, CustomerListItem, RegisterCustomerResponse } from '~/types/eshop'
 
-const { data: customers, refresh, status } = await useEshopData<CustomerListItem[]>('customers')
+// `search` goes to the API as `?search=`; the API escapes it with Majal's LikePattern, so `%` and `_` match literally.
+const search = ref('')
+const searchQuery = ref('')
+let searchTimer: ReturnType<typeof setTimeout> | undefined
+watch(search, (value) => {
+  clearTimeout(searchTimer)
+  searchTimer = setTimeout(() => (searchQuery.value = value), 300)
+})
+const { data: customers, refresh, status } = await useEshopData<CustomerListItem[]>('customers', {
+  query: computed(() => (searchQuery.value.trim() ? { search: searchQuery.value.trim() } : {}))
+})
 const toast = useToast()
 const submitting = ref(false)
 
@@ -12,6 +22,7 @@ const columns: TableColumn<CustomerListItem>[] = [
   { accessorKey: 'id', header: 'ID' },
   { id: 'name', accessorFn: row => row.customer.name, header: 'Name' },
   { id: 'email', accessorFn: row => row.customer.email, header: 'Email' },
+  { accessorKey: 'ordersPlaced', header: 'Orders' },
   { id: 'copy', header: '' }
 ]
 
@@ -86,6 +97,13 @@ async function copyId(id: string) {
         />
       </UForm>
     </UCard>
+
+    <UInput
+      v-model="search"
+      icon="i-lucide-search"
+      placeholder="Search by name or email"
+      class="max-w-lg"
+    />
 
     <UTable
       :data="customers ?? []"

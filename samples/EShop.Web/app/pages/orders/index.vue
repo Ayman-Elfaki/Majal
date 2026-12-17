@@ -2,6 +2,7 @@
 import type { TableColumn } from '@nuxt/ui'
 import {
   isDigitalProduct,
+  orderStatusColors,
   type CustomerListItem,
   type OrderLineRequest,
   type OrderListItem,
@@ -48,7 +49,7 @@ const lines = ref<OrderLineRequest[]>([])
 function addLine() {
   const first = productOptions.value[0]
   lines.value.push({
-    productId: first?.value ?? 0,
+    productId: first?.value ?? '',
     quantity: 1,
     amountUnitPrice: first?.amount ?? 0,
     currencyUnitPrice: first?.currency ?? 'USD'
@@ -103,7 +104,8 @@ const orderColumns: TableColumn<OrderListItem>[] = [
   { accessorKey: 'id', header: 'Order ID' },
   { id: 'customer', header: 'Customer' },
   { id: 'total', header: 'Total' },
-  { accessorKey: 'createdOn', header: 'Placed at' }
+  { id: 'status', header: 'Status' },
+  { accessorKey: 'createdAt', header: 'Placed at' }
 ]
 </script>
 
@@ -265,8 +267,15 @@ const orderColumns: TableColumn<OrderListItem>[] = [
         <template #total-cell="{ row }">
           {{ orderTotal(row.original) }}
         </template>
-        <template #createdOn-cell="{ row }">
-          {{ new Date(row.original.createdOn).toLocaleString() }}
+        <template #status-cell="{ row }">
+          <UBadge
+            :label="row.original.status"
+            :color="orderStatusColors[row.original.status]"
+            variant="subtle"
+          />
+        </template>
+        <template #createdAt-cell="{ row }">
+          {{ new Date(row.original.createdAt).toLocaleString() }}
         </template>
       </UTable>
     </div>

@@ -13,13 +13,13 @@ namespace Majal.Tests;
 public class EntityAttributeRequiredAnalyzerTests
 {
     [Fact]
-    public async Task Analyzer_ShouldReportError_WhenArchivableWithoutEntity()
+    public async Task Analyzer_ShouldReportError_WhenSoftDeletableWithoutEntity()
     {
         const string source =
             """
             using Majal;
 
-            [Archivable]
+            [SoftDeletable]
             public partial class Document
             {
             }
@@ -31,13 +31,13 @@ public class EntityAttributeRequiredAnalyzerTests
     }
 
     [Fact]
-    public async Task Analyzer_ShouldNotReportError_WhenArchivableWithEntity()
+    public async Task Analyzer_ShouldNotReportError_WhenSoftDeletableWithEntity()
     {
         const string source =
             """
             using Majal;
 
-            [Entity, Archivable]
+            [Entity, SoftDeletable]
             public partial class Document
             {
             }
@@ -72,7 +72,7 @@ public class EntityAttributeRequiredAnalyzerTests
             """
             using Majal;
 
-            [Archivable]
+            [SoftDeletable]
             public partial class Document
             {
             }
@@ -89,7 +89,7 @@ public class EntityAttributeRequiredAnalyzerTests
         MetadataReference[] references =
         [
             MetadataReference.CreateFromFile(typeof(object).Assembly.Location),
-            MetadataReference.CreateFromFile(typeof(ArchivableAttribute).Assembly.Location),
+            MetadataReference.CreateFromFile(typeof(SoftDeletableAttribute).Assembly.Location),
             MetadataReference.CreateFromFile(System.Reflection.Assembly.Load("netstandard").Location),
             MetadataReference.CreateFromFile(System.Reflection.Assembly.Load("System.Runtime").Location)
         ];
@@ -108,7 +108,7 @@ public class EntityAttributeRequiredAnalyzerTests
         MetadataReference[] references =
         [
             MetadataReference.CreateFromFile(typeof(object).Assembly.Location),
-            MetadataReference.CreateFromFile(typeof(ArchivableAttribute).Assembly.Location),
+            MetadataReference.CreateFromFile(typeof(SoftDeletableAttribute).Assembly.Location),
             MetadataReference.CreateFromFile(System.Reflection.Assembly.Load("netstandard").Location),
             MetadataReference.CreateFromFile(System.Reflection.Assembly.Load("System.Runtime").Location)
         ];

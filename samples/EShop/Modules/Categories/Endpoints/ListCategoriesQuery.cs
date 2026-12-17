@@ -8,7 +8,7 @@ namespace EShop.Modules.Categories.Endpoints;
 
 /// <summary>
 /// Lists all categories (callers need this to discover a valid <c>categoryId</c> before creating a
-/// product). Uses a <c>Prefix</c> override, visible in its nested <c>AdminCategoryTranslationDto</c> name
+/// product). Uses a <c>Prefix</c> override, visible in the generated <c>AdminCategoryTranslationDto</c> name
 /// -- contrast with the default, unprefixed <c>CategoryTranslationDto</c> nested inside
 /// <see cref="CreateCategoryCommand"/>.
 /// </summary>
@@ -17,7 +17,7 @@ public partial record ListCategoriesQuery
     [DtoFor<Category>(Prefix = "Admin")]
     public partial class AdminCategoryDto
     {
-        public int Id { get; set; }
+        public Guid Id { get; set; }
     }
 
     [Tags("Categories")]
@@ -33,11 +33,11 @@ public partial record ListCategoriesQuery
             {
                 Id = c.Id,
                 Name = c.Name,
-                Translations = c.Translations.Select(t => new AdminCategoryDto.AdminCategoryTranslationDto
+                Translations = c.Translations.Select(t => new AdminCategoryTranslationDto
                 {
                     Locale = t.Locale,
                     Description = t.Description
-                })
+                }).ToList()
             }
         });
 

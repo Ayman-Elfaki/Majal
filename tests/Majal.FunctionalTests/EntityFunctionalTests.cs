@@ -5,10 +5,10 @@ public class EntityFunctionalTests
     [Fact]
     public void Entity_Equality_IsBasedOnId()
     {
-        var id = 1;
-        var product1 = new Product { Id = id, Name = "Laptop" };
-        var product2 = new Product { Id = id, Name = "Mouse" };
-        var product3 = new Product { Id = 2, Name = "Laptop" };
+        var id = Guid.CreateVersion7();
+        var product1 = Product.WithId(id, "Laptop");
+        var product2 = Product.WithId(id, "Mouse");
+        var product3 = Product.WithId(Guid.CreateVersion7(), "Laptop");
 
         Assert.Equal(product1, product2);
         Assert.True(product1 == product2);
@@ -17,10 +17,33 @@ public class EntityFunctionalTests
     }
 
     [Fact]
+    public void Entity_DefaultId_IsATimeOrderedGuidAssignedOnCreation()
+    {
+        var first = new Product();
+        var second = new Product();
+
+        Assert.NotEqual(Guid.Empty, first.Id);
+        Assert.Equal(7, first.Id.Version);
+        // UUID v7 ids are ordered by their millisecond timestamp; ids from the same millisecond have no set order.
+        Assert.True(first.Id.ToString("N")[..12].CompareTo(second.Id.ToString("N")[..12]) <= 0);
+        Assert.NotEqual(first, second);
+    }
+
+    [Fact]
+    public void Entity_IsNotEqualToAnEntityOfAnotherTypeWithTheSameId()
+    {
+        var customer = Customer.WithId(7);
+        var vip = new VipCustomer(7);
+
+        Assert.False(customer.Equals(vip));
+        Assert.False(vip.Equals(customer));
+    }
+
+    [Fact]
     public void EntityWithGenericId_Works()
     {
-        var customer1 = new Customer { Id = 1, Name = "Alice" };
-        var customer2 = new Customer { Id = 1, Name = "Bob" };
+        var customer1 = Customer.WithId(1, "Alice");
+        var customer2 = Customer.WithId(1, "Bob");
 
         Assert.Equal(customer1, customer2);
         Assert.Equal(1, customer1.Id);
@@ -29,10 +52,9 @@ public class EntityFunctionalTests
     [Fact]
     public void Entity_GeneratesForeignKeyForNavigationProperty()
     {
-        var customer = new Customer { Id = 42, Name = "Alice" };
+        var customer = Customer.WithId(42, "Alice");
         var order = new Order
         {
-            Id = 1,
             Customer = customer,
             CustomerId = customer.Id,
             OptionalCustomer = null,
@@ -49,8 +71,8 @@ public class EntityFunctionalTests
     [Fact]
     public void Entity_GeneratesForeignKeyForNavigationToDerivedType()
     {
-        var vip = new VipCustomer { Id = 7, Name = "Carol" };
-        var shipment = new Shipment { Id = 1, Recipient = vip, RecipientId = vip.Id };
+        var vip = new VipCustomer(7) { Name = "Carol" };
+        var shipment = new Shipment { Recipient = vip, RecipientId = vip.Id };
 
         Assert.Equal(7, shipment.RecipientId);
     }
@@ -58,7 +80,7 @@ public class EntityFunctionalTests
     [Fact]
     public void DerivedEntity_GeneratesForeignKeysForOwnNavigationProperties()
     {
-        var vip = new VipCustomer { Id = 7, Name = "Carol", Manager = new Customer { Id = 3 }, ManagerId = 3 };
+        var vip = new VipCustomer { Name = "Carol", Manager = Customer.WithId(3), ManagerId = 3 };
 
         Assert.Equal(3, vip.ManagerId);
     }
@@ -66,6 +88,12 @@ public class EntityFunctionalTests
 
 public partial class VipCustomer : Customer
 {
+    public VipCustomer()
+    {
+    }
+
+    public VipCustomer(int id) => Id = id;
+
     public Customer Manager { get; set; } = default!;
 }
 
@@ -88,6 +116,8 @@ public partial class Product
     }
 
     public string Name { get; set; } = string.Empty;
+
+    public static Product WithId(Guid id, string name) => new() { Id = id, Name = name };
 }
 
 [Entity<int>]
@@ -99,6 +129,8 @@ public partial class Customer
     }
 
     public string Name { get; set; } = string.Empty;
+
+    public static Customer WithId(int id, string name = "") => new() { Id = id, Name = name };
 }
 
 [Entity<int>]

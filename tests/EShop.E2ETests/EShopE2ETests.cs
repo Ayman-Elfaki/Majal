@@ -76,6 +76,35 @@ public class EShopE2ETests : IClassFixture<EShopApplicationFactory>
     }
 
     [Fact]
+    public async Task Categories_Browse_PagesByNameWithKeysets()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        foreach (var name in new[] { "Zz Garden", "Zz Audio", "Zz Toys" })
+        {
+            var created = await _client.PostAsJsonAsync("/categories", new { Name = name, Translations = new[] { new { Description = name, Locale = "en-US" } } }, ct);
+            Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        }
+
+        var names = new List<string>();
+        string? after = null;
+        while (true)
+        {
+            var url = "/categories/browse?size=2" + (after is null ? "" : $"&after={after}");
+            var page = JsonNode.Parse(await _client.GetStringAsync(url, ct))!;
+            var items = page["items"]!.AsArray();
+            names.AddRange(items.Select(i => i!["name"]!.GetValue<string>()));
+            if (!page["hasNext"]!.GetValue<bool>()) break;
+            after = Uri.EscapeDataString(page["endCursor"]!.GetValue<string>());
+        }
+
+        var all = JsonNode.Parse(await _client.GetStringAsync("/categories", ct))!.AsArray();
+        Assert.Equal(all.Count, names.Count);
+        Assert.Equal(names.Distinct(), names);
+        Assert.Equal(names.Order(StringComparer.Ordinal), names);
+        Assert.Equal(["Zz Audio", "Zz Garden", "Zz Toys"], names.Where(n => n.StartsWith("Zz ")));
+    }
+
+    [Fact]
     public async Task Products_CreateAndGet_UsesFromPolymorphicMapping()
     {
         var ct = TestContext.Current.CancellationToken;
@@ -148,17 +177,17 @@ public class EShopE2ETests : IClassFixture<EShopApplicationFactory>
     }
 
     [Fact]
-    public async Task Products_ListArchived_UsesGeneratedProjections()
+    public async Task Products_ListDeleted_UsesGeneratedProjections()
     {
         var ct = TestContext.Current.CancellationToken;
 
-        // 1. Create category and an archived product directly
+        // 1. Create category and an deleted product directly
         using var scope = _factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<EShopDbContext>();
 
         var category = Category.Create(
-            CategoryName.Create("Archived Category"),
-            [CategoryTranslation.Create("Category for archived", "en-US")]);
+            CategoryName.Create("Deleted Category"),
+            [CategoryTranslation.Create("Category for deleted", "en-US")]);
         db.Categories.Add(category);
         await db.SaveChangesAsync(ct);
 
@@ -170,8 +199,7 @@ public class EShopE2ETests : IClassFixture<EShopApplicationFactory>
             [ProductTranslation.Create("Old Item", "Discontinued physical item", "en-US")],
             2.0m,
             5u);
-        physicalProduct.IsArchived = true;
-        physicalProduct.ArchivedOn = DateTimeOffset.UtcNow;
+        physicalProduct.Delete(DateTimeOffset.UtcNow);
 
         var digitalProduct = DigitalProduct.Create(
             ProductSku.Create("ARCH-DIG-01"),
@@ -181,33 +209,44 @@ public class EShopE2ETests : IClassFixture<EShopApplicationFactory>
             [ProductTranslation.Create("Old Ebook", "Discontinued ebook", "en-US")],
             "https://downloads.example.com/old.pdf",
             0u);
-        digitalProduct.IsArchived = true;
-        digitalProduct.ArchivedOn = DateTimeOffset.UtcNow;
+        digitalProduct.Delete(DateTimeOffset.UtcNow);
 
         db.Products.AddRange(physicalProduct, digitalProduct);
         await db.SaveChangesAsync(ct);
 
-        // 2. Query /admin/products/archived which uses ProductDto.ArchivedPhysicalProductDto.Projection
-        // and ProductDto.ArchivedDigitalProductDto.Projection
-        var response = await _client.GetAsync("/admin/products/archived", ct);
+        // 2. Query /admin/products/deleted which uses ProductDto.DeletedPhysicalProductDto.Projection
+        // and ProductDto.DeletedDigitalProductDto.Projection
+        var response = await _client.GetAsync("/admin/products/deleted", ct);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 
         var json = await response.Content.ReadFromJsonAsync<JsonArray>(cancellationToken: ct);
         Assert.NotNull(json);
 
-        var archivedPhys = json.FirstOrDefault(item => item?["sku"]?.GetValue<string>() == "ARCH-PHYS-01");
-        Assert.NotNull(archivedPhys);
-        Assert.True(archivedPhys["id"]?.GetValue<int>() > 0);
-        Assert.Equal(49.99m, archivedPhys["priceAmount"]?.GetValue<decimal>());
-        Assert.Equal("USD", archivedPhys["priceCurrency"]?.GetValue<string>());
-        Assert.Equal(2.0m, archivedPhys["weightKg"]?.GetValue<decimal>());
-        Assert.Equal(5u, archivedPhys["initialStockQuantity"]?.GetValue<uint>());
+        var deletedPhys = json.FirstOrDefault(item => item?["sku"]?.GetValue<string>() == "ARCH-PHYS-01");
+        Assert.NotNull(deletedPhys);
+        Assert.True(deletedPhys["id"]?.GetValue<Guid>() is { } physId && physId != Guid.Empty);
+        Assert.Equal(49.99m, deletedPhys["priceAmount"]?.GetValue<decimal>());
+        Assert.Equal("USD", deletedPhys["priceCurrency"]?.GetValue<string>());
+        Assert.Equal(2.0m, deletedPhys["weightKg"]?.GetValue<decimal>());
+        Assert.Equal(5u, deletedPhys["initialStockQuantity"]?.GetValue<uint>());
 
-        var archivedDig = json.FirstOrDefault(item => item?["sku"]?.GetValue<string>() == "ARCH-DIG-01");
-        Assert.NotNull(archivedDig);
-        Assert.True(archivedDig["id"]?.GetValue<int>() > 0);
-        Assert.Equal(9.99m, archivedDig["priceAmount"]?.GetValue<decimal>());
-        Assert.Equal("https://downloads.example.com/old.pdf", archivedDig["downloadUrl"]?.GetValue<string>());
+        var deletedDig = json.FirstOrDefault(item => item?["sku"]?.GetValue<string>() == "ARCH-DIG-01");
+        Assert.NotNull(deletedDig);
+        Assert.True(deletedDig["id"]?.GetValue<Guid>() is { } digId && digId != Guid.Empty);
+        Assert.Equal(9.99m, deletedDig["priceAmount"]?.GetValue<decimal>());
+        Assert.Equal("https://downloads.example.com/old.pdf", deletedDig["downloadUrl"]?.GetValue<string>());
+    }
+
+    [Fact]
+    public async Task Products_DiscontinueUnknown_IsANotFoundProblem()
+    {
+        var ct = TestContext.Current.CancellationToken;
+
+        var response = await _client.DeleteAsync($"/products/{Guid.CreateVersion7()}", ct);
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        var problem = await response.Content.ReadFromJsonAsync<JsonObject>(cancellationToken: ct);
+        Assert.Equal("not_found", problem?["code"]?.GetValue<string>());
     }
 
     [Fact]
@@ -324,5 +363,86 @@ public class EShopE2ETests : IClassFixture<EShopApplicationFactory>
         Assert.Equal(orderId.Value, returnedId);
         Assert.Equal(orderId.Value, singleJson["order"]?["id"]?.GetValue<Guid>());
         Assert.Equal(customer.Id, singleJson["order"]?["customerId"]?.GetValue<Guid>());
+    }
+
+    [Fact]
+    public async Task Orders_StatusChanges_FollowTheStateMachine_AndRefuseAStaleVersion()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        Guid customerId;
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<EShopDbContext>();
+            var category = Category.Create(
+                CategoryName.Create("Status Category"),
+                [CategoryTranslation.Create("For status changes", "en-US")]);
+            var product = PhysicalProduct.Create(
+                ProductSku.Create("STATUS-01"),
+                Money.Create(10.00m, "USD"),
+                category,
+                ProductTags.Create(["shop"]),
+                [ProductTranslation.Create("Status Item", "An item", "en-US")],
+                1.0m,
+                5u);
+            var customer = EShop.Modules.Customers.Entities.Customer.Create(
+                EShop.Modules.Customers.ValueObjects.CustomerName.Create("Omar 100%_Status"),
+                EShop.Modules.Customers.ValueObjects.CustomerEmail.Create("omar@example.com"));
+            db.Categories.Add(category);
+            db.Products.Add(product);
+            db.Customers.Add(customer);
+            await db.SaveChangesAsync(ct);
+            customerId = customer.Id;
+
+            var place = await _client.PostAsJsonAsync("/orders", new JsonObject
+            {
+                ["customerId"] = customer.Id,
+                ["lines"] = new JsonArray
+                {
+                    new JsonObject
+                    {
+                        ["productId"] = product.Id, ["quantity"] = 1, ["amountUnitPrice"] = 10.00m,
+                        ["currencyUnitPrice"] = "USD"
+                    }
+                },
+                ["paymentMethod"] = new JsonObject { ["$type"] = "payPalPayment", ["payerEmail"] = "omar@example.com" }
+            }, ct);
+            Assert.Equal(HttpStatusCode.OK, place.StatusCode);
+            var orderId = (await place.Content.ReadFromJsonAsync<JsonObject>(ct))!["id"]!.GetValue<Guid>();
+
+            // A new order is Placed, with one timeline step, and the reaction counted it in the same save.
+            var placed = (await _client.GetFromJsonAsync<JsonObject>($"/orders/{orderId}", ct))!;
+            Assert.Equal("Placed", placed["status"]!.GetValue<string>());
+            Assert.Equal(["Paid", "Canceled"], placed["nextStates"]!.AsArray().Select(s => s!.GetValue<string>()));
+            Assert.Equal("placed", placed["timeline"]![0]!["event"]!.GetValue<string>());
+            var version = placed["version"]!.GetValue<uint>();
+
+            var customers = (await _client.GetFromJsonAsync<JsonArray>("/customers?search=100%25_", ct))!;
+            var match = Assert.Single(customers);
+            Assert.Equal(customerId, match!["id"]!.GetValue<Guid>());
+            Assert.Equal(1, match["ordersPlaced"]!.GetValue<int>());
+
+            // Paying moves the order on and bumps its version.
+            var pay = await _client.PostAsJsonAsync($"/orders/{orderId}/status",
+                new { status = "Paid", version, note = "Card captured" }, ct);
+            Assert.Equal(HttpStatusCode.OK, pay.StatusCode);
+            var paid = (await pay.Content.ReadFromJsonAsync<JsonObject>(ct))!;
+            Assert.Equal(version + 1, paid["version"]!.GetValue<uint>());
+
+            // The version read before paying is stale now: 409.
+            var stale = await _client.PostAsJsonAsync($"/orders/{orderId}/status",
+                new { status = "Canceled", version, note = (string?)null }, ct);
+            Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
+
+            // Delivered can't follow Paid directly: 422 with the generated code.
+            var skip = await _client.PostAsJsonAsync($"/orders/{orderId}/status",
+                new { status = "Delivered", version = version + 1, note = (string?)null }, ct);
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, skip.StatusCode);
+            Assert.Equal("invalid_order_status_transition",
+                (await skip.Content.ReadFromJsonAsync<JsonObject>(ct))!["code"]!.GetValue<string>());
+
+            var history = (await _client.GetFromJsonAsync<JsonObject>($"/orders/{orderId}", ct))!["timeline"]!.AsArray();
+            Assert.Equal(["placed", "paid"], history.Select(e => e!["event"]!.GetValue<string>()));
+            Assert.Equal("Card captured", history[1]!["note"]!.GetValue<string>());
+        }
     }
 }

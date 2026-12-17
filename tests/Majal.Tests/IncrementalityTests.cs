@@ -1,0 +1,138 @@
+using System.Reflection;
+using System.Runtime.CompilerServices;
+using Majal.Common.Abstractions;
+using Majal.Tests.Infrastructure;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+
+namespace Majal.Tests;
+
+/// <summary>
+/// The generators must stay incremental: an edit that doesn't touch a target must not re-run its pipeline, and an
+/// edit to one target must not re-run the others. That only holds while pipeline models are equatable and hold no
+/// Roslyn objects.
+/// </summary>
+public sealed class IncrementalityTests
+{
+    private const string Customer = """
+        using Majal;
+        namespace Shop;
+
+        [Entity, Aggregate, Auditable, SoftDeletable, Sortable, Translatable]
+        public partial class Customer
+        {
+            [ScopeKey] public int Tenant { get; private set; }
+            public Email? Email { get; set; }
+        }
+
+        [ValueObject<string>]
+        public partial struct Email;
+        """;
+
+    private const string Order = """
+        using Majal;
+        namespace Shop;
+
+        [Entity]
+        public partial class Order
+        {
+            public Customer? Customer { get; set; }
+        }
+        """;
+
+    [Fact]
+    public void UnrelatedEdit_ReusesEveryStep()
+    {
+        var compilation = GeneratorHarness.Compile(Customer, Order);
+        var driver = GeneratorHarness.CreateDriver(GeneratorHarness.CoreGenerators()).RunGenerators(compilation);
+
+        var edited = compilation.AddSyntaxTrees(
+            CSharpSyntaxTree.ParseText("namespace Shop; public class Unrelated { }",
+                new CSharpParseOptions(LanguageVersion.Preview)));
+        var result = driver.RunGenerators(edited).GetRunResult();
+
+        AssertAllReused(result, TrackingNames.Extract, TrackingNames.Resolve);
+        AssertOutputsReused(result);
+    }
+
+    [Fact]
+    public void EditToOneEntity_LeavesTheOtherAlone()
+    {
+        var compilation = GeneratorHarness.Compile(Customer, Order);
+        var driver = GeneratorHarness.CreateDriver(GeneratorHarness.CoreGenerators()).RunGenerators(compilation);
+
+        var orderTree = compilation.SyntaxTrees.Single(t => t.ToString().Contains("class Order"));
+        var edited = compilation.ReplaceSyntaxTree(orderTree, CSharpSyntaxTree.ParseText(
+            Order.Replace("public Customer? Customer", "public Customer? Buyer { get; set; }\n    public Customer? Customer"),
+            new CSharpParseOptions(LanguageVersion.Preview), path: orderTree.FilePath));
+
+        var entity = driver.RunGenerators(edited).GetRunResult().Results
+            .Single(r => r.Generator.GetGeneratorType().Name == "EntityGenerator");
+
+        var resolved = entity.TrackedSteps[TrackingNames.Resolve]
+            .SelectMany(s => s.Outputs)
+            .Where(o => o.Value is Extracted<Majal.Generators.Entities.EntityGenerator.EntityModel>)
+            .ToDictionary(
+                o => ((Extracted<Majal.Generators.Entities.EntityGenerator.EntityModel>)o.Value).Model!.Value.Shape.Name,
+                o => o.Reason);
+
+        Assert.Equal(IncrementalStepRunReason.Cached, resolved["Customer"]);
+        Assert.True(resolved["Order"] is IncrementalStepRunReason.Modified, resolved["Order"].ToString());
+    }
+
+    [Fact]
+    public void PipelineModels_HoldNoRoslynObjects()
+    {
+        Type[] forbidden = [typeof(ISymbol), typeof(Compilation), typeof(SyntaxNode), typeof(SyntaxTree),
+            typeof(SemanticModel), typeof(Location), typeof(AttributeData)];
+
+        var modelTypes = typeof(Majal.Generators.Entities.EntityGenerator).Assembly.GetTypes()
+            .Concat(typeof(TypeShape).Assembly.GetTypes())
+            .Where(t => t.Name.EndsWith("Facts", StringComparison.Ordinal) ||
+                        t.Name.EndsWith("Model", StringComparison.Ordinal) ||
+                        t.Name.EndsWith("Data", StringComparison.Ordinal) ||
+                        t.Name.EndsWith("Options", StringComparison.Ordinal) ||
+                        t == typeof(TypeShape) || t == typeof(DiagnosticInfo))
+            .Where(t => t.IsValueType || t.GetCustomAttribute<CompilerGeneratedAttribute>() is null);
+
+        var offenders = new List<string>();
+        foreach (var type in modelTypes) Walk(type, type.Name, new HashSet<Type>());
+
+        Assert.Empty(offenders);
+
+        void Walk(Type type, string path, HashSet<Type> seen)
+        {
+            if (!seen.Add(type)) return;
+            if (forbidden.Any(f => f.IsAssignableFrom(type))) offenders.Add(path);
+            if (type.IsGenericType)
+                foreach (var argument in type.GetGenericArguments()) Walk(argument, $"{path}<{argument.Name}>", seen);
+            if (type.Namespace?.StartsWith("Majal", StringComparison.Ordinal) != true) return;
+
+            foreach (var field in type.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic))
+                Walk(field.FieldType, $"{path}.{field.Name}", seen);
+        }
+    }
+
+    private static void AssertAllReused(GeneratorDriverRunResult result, params string[] steps)
+    {
+        var notReused = result.Results
+            .SelectMany(r => r.TrackedSteps.Where(s => steps.Contains(s.Key))
+                .SelectMany(s => s.Value.SelectMany(step => step.Outputs)
+                    .Where(o => o.Reason is not (IncrementalStepRunReason.Cached or IncrementalStepRunReason.Unchanged))
+                    .Select(o => $"{r.Generator.GetGeneratorType().Name}.{s.Key}: {o.Reason}")))
+            .ToList();
+
+        Assert.Empty(notReused);
+    }
+
+    private static void AssertOutputsReused(GeneratorDriverRunResult result)
+    {
+        var regenerated = result.Results
+            .SelectMany(r => r.TrackedOutputSteps.SelectMany(s => s.Value.SelectMany(step => step.Outputs)
+                .Where(o => o.Reason is not (IncrementalStepRunReason.Cached or IncrementalStepRunReason.Unchanged))
+                .Select(o => $"{r.Generator.GetGeneratorType().Name}: {o.Reason}")))
+            .ToList();
+
+        Assert.Empty(regenerated);
+    }
+}

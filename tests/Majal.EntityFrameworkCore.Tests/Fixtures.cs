@@ -1,6 +1,6 @@
 namespace Majal.EntityFrameworkCore.Tests;
 
-[Entity, Archivable]
+[Entity, SoftDeletable]
 public partial class Note
 {
     // Public constructor for testing
@@ -61,7 +61,7 @@ public partial class Customer
     public Tier Tier { get; set; } = Tier.Standard;
 }
 
-[Entity, Ordinal]
+[Entity<int>, Sortable]
 public partial class Todo
 {
     // Public constructor for testing
@@ -70,9 +70,16 @@ public partial class Todo
     }
 
     public string Title { get; set; } = string.Empty;
+
+    public static Todo Create(string title, int sortOrder)
+    {
+        var todo = new Todo { Title = title };
+        todo.MoveTo(sortOrder);
+        return todo;
+    }
 }
 
-[Entity<string>, Ordinal]
+[Entity<string>, Sortable]
 public partial class TaggedTodo
 {
     // Public constructor for testing
@@ -81,4 +88,38 @@ public partial class TaggedTodo
     }
 
     public string Title { get; set; } = string.Empty;
+}
+public sealed record BasketOpened(Guid BasketId) : IDomainEvent;
+
+[Entity, Aggregate, Auditable]
+public sealed partial class Basket
+{
+    private readonly List<BasketLine> _lines = [];
+
+    public string Owner { get; private set; } = string.Empty;
+
+    public IReadOnlyList<BasketLine> Lines => _lines;
+
+    public static Basket Open(string owner)
+    {
+        var basket = new Basket { Owner = owner };
+        basket.Raise(new BasketOpened(basket.Id));
+        return basket;
+    }
+
+    public void Rename(string owner) => Owner = owner;
+
+    public void Add(string product)
+    {
+        _lines.Add(BasketLine.For(product));
+        Touch();
+    }
+}
+
+[Entity]
+public sealed partial class BasketLine
+{
+    public string Product { get; private set; } = string.Empty;
+
+    public static BasketLine For(string product) => new() { Product = product };
 }

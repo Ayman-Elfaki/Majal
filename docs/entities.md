@@ -1,12 +1,15 @@
 # Entities Guide
 
-An **Entity** is an object that is defined by its identity rather than its attributes. Even if two entities have the same property values, they are considered different if they have different IDs.
+An **entity** is defined by its identity rather than its attributes: two entities with the same values are still
+different if their ids differ.
 
-Majal provides the `[Entity<TId>]` attribute to automate the identity management and equality logic for your entities.
+Majal's `[Entity]` attribute generates the id and the identity-based equality.
 
 ## Usage
 
-Mark your entity class with the `[Entity<TId>]` attribute, specifying the type of the identifier (e.g., `int`, `Guid`, `long`). The class must be `partial`.
+Mark the class with `[Entity]`. The class must be `partial`, and so must any type it is nested in (MJ008 otherwise).
+The generated part declares no access modifier, so the class is as accessible as you declare it; records aren't
+supported (MJ009), because they already define the equality an entity generates.
 
 ```csharp
 using Majal;
@@ -14,44 +17,61 @@ using Majal;
 namespace MyProject.Domain;
 
 [Entity]
-public partial class Product
+public sealed partial class Product
 {
-    public required string Name { get; init; }
-    public decimal Price { get; set; }
+    public string Name { get; private set; } = string.Empty;
+
+    public static Product Create(string name) => new() { Name = name };
 }
 ```
+
+## Ids
+
+By default the id is a `Guid` assigned when the entity is created, time-ordered (UUID v7, through
+`Guid.CreateVersion7()` on .NET 9 and later, `Guid.NewGuid()` before that). Time-ordered ids index well, sort in
+creation order, and work as a tie breaker for keyset pagination. Because the id exists before the first save, you can
+raise events and build references with it straight away.
+
+The `Id` setter is `protected init` (`private init` on a sealed class): an id is set once, by the entity itself.
+
+Other id types:
+
+```csharp
+[Entity<int>]          // left to the database (identity column)
+public partial class LegacyOrder;
+
+[assembly: EntityOptions(DefaultIdType = typeof(long))]   // changes what [Entity] means project-wide
+```
+
+Declare `Id` yourself and Majal keeps yours.
 
 ## Generated Code
 
-The `[Entity]` generator produces a partial class that:
-
-1.  **Implements `IEntity<TId>`**: Provides a standardized way to access the entity's ID.
-2.  **Generates an `Id` Property**: If you haven't defined an `Id` property, the generator will add one of type `TId`.
-3.  **Implements Equality**:
-    *   Overrides `Equals(object obj)` to compare entities based on their IDs and types.
-    *   Implements `==` and `!=` operators.
-    *   Overrides `GetHashCode()` based on the ID.
-    *   Includes a "transient" check (an entity is transient if its ID is the default value for its type, typically meaning it hasn't been persisted yet).
-4.  **Implements Comparison**: Implements `IComparable` and `IComparable<TEntity>` based on the ID.
-
-### Example of Generated Code Structure
-
 ```csharp
-public partial class Product : global::Majal.IEntity<Guid>, global::System.IComparable, global::System.IComparable<Product>
+partial class Product : IEntity<Guid>, IComparable, IComparable<Product>
 {
-    public Guid Id { get; init; }
+    private Product() { }   // protected on a class that is not sealed, unless you declare a constructor
 
-    public override bool Equals(object? obj) { /* ... */ }
-    public static bool operator ==(Product a, Product b) { /* ... */ }
-    public static bool operator !=(Product a, Product b) { /* ... */ }
-    public override int GetHashCode() { /* ... */ }
-    public int CompareTo(Product? other) { /* ... */ }
-    // ...
+    public Guid Id { get; private init; } = Guid.CreateVersion7();
+
+    public override bool Equals(object? obj);   // same runtime type and same id
+    public static bool operator ==(Product? a, Product? b);
+    public static bool operator !=(Product? a, Product? b);
+    public override int GetHashCode();          // from the type and the id
+    public int CompareTo(Product? other);       // by id
 }
 ```
 
-## Benefits
+Two entities are equal when they have the same runtime type and the same id. A transient entity (one whose id is
+still the default, such as an `int` id before the first save) is equal only to itself.
 
-*   **Identifiable Objects**: Ensures entities are correctly identified and compared by ID, not by value.
-*   **Boilerplate-Free Equality**: Automatically handles the complex logic of identity-based equality, including null checks and transient object handling.
-*   **Easy Sorting**: Built-in `IComparable` implementation allows entities to be easily sorted by their identifiers.
+## Foreign keys
+
+For each navigation to another entity, Majal adds the foreign key property (`Customer` → `CustomerId`) with the
+target's id type, unless you declare it. Turn this off with `[Entity(GenerateForeignKeys = false)]` or
+`[assembly: EntityOptions(GenerateForeignKeys = false)]`.
+
+## With EF Core
+
+`MajalModelConvention` marks a `Guid` key as never generated by the database, so EF Core inserts (rather than
+updates) a new child it reaches through a navigation. See [EF Core Integration](ef-core.md).

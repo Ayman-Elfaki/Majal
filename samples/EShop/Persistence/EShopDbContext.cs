@@ -1,7 +1,6 @@
 using EShop.Modules.Categories.Entities;
 using EShop.Modules.Customers.Entities;
 using EShop.Modules.Orders.Entities;
-using EShop.Modules.Orders.Events;
 using EShop.Modules.Products.Entities;
 using Microsoft.EntityFrameworkCore;
 
@@ -23,11 +22,6 @@ public sealed class EShopDbContext(
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
-
-        // [Aggregate<TDomainEvent>]'s generated `Events` property is an IEnumerable<TDomainEvent>, which EF
-        // Core's default conventions would otherwise try to map as a collection navigation.
-        modelBuilder.Ignore<CustomerEvent>();
-        modelBuilder.Ignore<OrderEvent>();
 
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(EShopDbContext).Assembly);
     }

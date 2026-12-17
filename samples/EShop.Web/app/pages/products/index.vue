@@ -5,7 +5,7 @@ import { isDigitalProduct, type ProductListItem } from '~/types/eshop'
 const { data: products, refresh, status } = await useEshopData<ProductListItem[]>('products')
 
 const sorted = computed(() =>
-  [...(products.value ?? [])].sort((a, b) => (a.ordinal ?? 0) - (b.ordinal ?? 0))
+  [...(products.value ?? [])].sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0))
 )
 
 const columns: TableColumn<ProductListItem>[] = [
@@ -15,7 +15,7 @@ const columns: TableColumn<ProductListItem>[] = [
   { id: 'price', header: 'Price' },
   { id: 'tags', accessorFn: row => row.product.tags, header: 'Tags' },
   { id: 'stock', accessorFn: row => row.product.initialStockQuantity, header: 'Stock' },
-  { accessorKey: 'ordinal', header: 'Ordinal' },
+  { accessorKey: 'sortOrder', header: 'Sort order' },
   { id: 'actions', header: '' }
 ]
 
@@ -23,7 +23,7 @@ const physicalModalOpen = ref(false)
 const digitalModalOpen = ref(false)
 const toast = useToast()
 
-async function discontinue(id: number) {
+async function discontinue(id: string) {
   await $eshop(`products/${id}`, { method: 'DELETE' })
   toast.add({ title: `Product #${id} discontinued`, color: 'success' })
   await refresh()

@@ -3,27 +3,36 @@ namespace Majal.FunctionalTests;
 public class AuditableFunctionalTests
 {
     [Fact]
-    public void Auditable_ImplementsInterface_AndTimestampsAreSettable()
+    public void StampCreated_SetsBothTimestamps()
     {
-        var comment = new Comment { Id = 1, Text = "Hello" };
-        var createdOn = DateTimeOffset.UtcNow;
-        var updatedOn = createdOn.AddMinutes(5);
+        var comment = new Comment { Text = "Hello" };
+        var now = DateTimeOffset.UtcNow;
 
-        Assert.IsAssignableFrom<IAuditable>(comment);
+        ((IAuditable)comment).StampCreated(now);
 
-        comment.CreatedOn = createdOn;
-        comment.UpdatedOn = updatedOn;
-
-        Assert.Equal(createdOn, comment.CreatedOn);
-        Assert.Equal(updatedOn, comment.UpdatedOn);
+        Assert.Equal(now, comment.CreatedAt);
+        Assert.Equal(now, comment.UpdatedAt);
     }
 
     [Fact]
-    public void Auditable_UpdatedOn_DefaultsToNull()
+    public void StampUpdated_MovesOnlyUpdatedAt()
     {
-        var comment = new Comment { Id = 1, Text = "Hello" };
+        var comment = new Comment { Text = "Hello" };
+        var createdAt = DateTimeOffset.UtcNow;
+        var updatedAt = createdAt.AddMinutes(5);
 
-        Assert.Null(comment.UpdatedOn);
+        ((IAuditable)comment).StampCreated(createdAt);
+        ((IAuditable)comment).StampUpdated(updatedAt);
+
+        Assert.Equal(createdAt, comment.CreatedAt);
+        Assert.Equal(updatedAt, comment.UpdatedAt);
+    }
+
+    [Fact]
+    public void Timestamps_CannotBeSetByCallers()
+    {
+        Assert.False(typeof(Comment).GetProperty(nameof(Comment.CreatedAt))!.SetMethod!.IsPublic);
+        Assert.False(typeof(Comment).GetProperty(nameof(Comment.UpdatedAt))!.SetMethod!.IsPublic);
     }
 }
 

@@ -17,7 +17,6 @@ public class PhysicalProduct : Product
             TagList = tags,
             Translations = [.. translations],
             WeightKg = weightKg,
-            StockQuantity = initialStockQuantity,
-            Ordinal = 0
+            StockQuantity = initialStockQuantity
         };
 }

@@ -10,7 +10,7 @@ public sealed class AggregateOptionsAttribute : Attribute
 {
     /// <summary>
     /// The default domain event type for aggregates that use the non-generic [Aggregate] attribute.
-    /// When set, [Aggregate] will use this type instead of the default <c>object</c>.
+    /// When set, [Aggregate] uses this type instead of <see cref="IDomainEvent"/>.
     /// </summary>
     public Type? DefaultDomainEventType { get; set; }
 }
