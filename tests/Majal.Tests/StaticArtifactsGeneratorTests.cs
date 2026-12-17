@@ -14,7 +14,10 @@ public sealed class StaticArtifactsGeneratorTests
         var result = GeneratorHarness.Run($"using Majal; namespace App; {declaration}", new StaticArtifactsGenerator());
 
         var names = result.GeneratedTrees.Select(t => Path.GetFileName(t.FilePath)).ToList();
-        Assert.Equal(12, names.Count);
+        var runtimeSources = typeof(StaticArtifactsGenerator).Assembly.GetManifestResourceNames()
+            .Count(n => n.StartsWith("Majal.Runtime.", StringComparison.Ordinal) && n.EndsWith(".cs", StringComparison.Ordinal));
+        Assert.Equal(runtimeSources, names.Count);
+        Assert.Contains("EnumStorageConvention.g.cs", names);
         Assert.Contains("MajalDbContext.g.cs", names);
         Assert.Contains("MajalSaveChangesInterceptor.g.cs", names);
         Assert.Contains("MajalAfterCommitInterceptor.g.cs", names);

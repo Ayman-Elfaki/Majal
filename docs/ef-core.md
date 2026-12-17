@@ -56,6 +56,30 @@ Without the base class, call `optionsBuilder.AddMajalInterceptors(clock)` in `On
   new child it reaches through a navigation as an insert, not an update.
 - An aggregate's `Version` is a concurrency token, and its `DomainEvents` are not mapped.
 
+### Enums are stored as names
+
+`EnumStorageConvention` stores every enum property (nullable ones and those inside complex types too) as its member
+name, in a string column as wide as the longest name. A dump then reads on its own, and reordering or inserting members
+cannot change what stored rows mean. Renaming a member does change them, so treat member names as persisted.
+
+It leaves an enum as a number when:
+
+- the enum is `[Flags]`;
+- the enum or the property is marked `[StoredAsNumber]`;
+- the property is configured explicitly (`HasConversion<int>()`, `HasMaxLength(...)` wins over the computed width), or
+  already has a value converter (a value object).
+
+```csharp
+[StoredAsNumber]
+public enum Priority { Low, High }
+
+public sealed partial class Parcel
+{
+    public ParcelSize Size { get; private set; }        // "Small", "ExtraLarge": nvarchar(10)
+    [StoredAsNumber] public Color Color { get; private set; }
+}
+```
+
 ## Saving: `MajalSaveChangesInterceptor`
 
 One pass over the change tracker on every save, with the time read once from the context's `TimeProvider`:
@@ -281,6 +305,8 @@ For inline `LocalizedText` and `Localized<T>` values, see the [Translatables Gui
 | `[Aggregate]` raises `object` | `[Aggregate]` raises `IDomainEvent` |
 | `[Entity]` id is `int` | `[Entity]` id is a UUID v7 `Guid`, `protected init` |
 | `AuditableSaveChangesInterceptor`, `ArchivableSaveChangesInterceptor` | `MajalSaveChangesInterceptor` |
+
+| Enum columns stored as numbers | Stored as member names; mark the enum or property `[StoredAsNumber]` to keep numbers |
 
 Columns change name and type (`ArchivedOn` → `DeletedAt`, `Ordinal` → `SortOrder`, `CreatedOn` → `CreatedAt`, plus
 `Version` on aggregates), so add a migration. Keep `[assembly: EntityOptions(DefaultIdType = typeof(int))]` if your
