@@ -32,7 +32,11 @@ public sealed class EncapsulatedCollectionConvention : global::Microsoft.EntityF
             {
                 // EF Core doesn't discover a read-only collection interface on its own. Its primitive collections
                 // must be ordered lists, so a set goes to JSON below.
-                entityTypeBuilder.Property(property)?.SetElementType(element);
+#if NET11_0_OR_GREATER
+                entityTypeBuilder.PrimitiveCollection(property, element);
+#else
+                entityTypeBuilder.Property(property)?.Metadata.SetElementType(element);
+#endif
                 continue;
             }
 
