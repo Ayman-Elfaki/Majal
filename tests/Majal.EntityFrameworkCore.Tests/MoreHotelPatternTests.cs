@@ -64,11 +64,28 @@ public sealed partial class Locker
         new() { Code = code, Serial = serial == "" ? Guid.NewGuid().ToString() : serial, Site = site == "" ? Guid.NewGuid().ToString() : site };
 }
 
+[Entity]
+public sealed partial class Courier
+{
+    [Searchable] public string Name { get; private set; } = string.Empty;
+
+    [Searchable] public string? Email { get; private set; }
+
+    public string Notes { get; private set; } = string.Empty;
+
+    public bool Active { get; private set; }
+
+    public static Courier Create(string name, string? email = null, string notes = "", bool active = true) =>
+        new() { Name = name, Email = email, Notes = notes, Active = active };
+}
+
 public sealed class ParcelContext(DbContextOptions<ParcelContext> options) : MajalDbContext(options)
 {
     public DbSet<Parcel> Parcels => Set<Parcel>();
 
     public DbSet<Locker> Lockers => Set<Locker>();
+
+    public DbSet<Courier> Couriers => Set<Courier>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -188,5 +205,51 @@ public sealed class MoreHotelPatternTests : IDisposable
 
         Assert.Equal(Locker.MaxCodeLength, locker.FindProperty(nameof(Locker.Code))!.GetMaxLength());
         Assert.Null(locker.FindProperty(nameof(Locker.Serial))!.GetMaxLength());
+    }
+
+    // Search
+
+    private ParcelContext SeedCouriers()
+    {
+        var db = Parcels();
+        db.Couriers.AddRange(
+            Courier.Create("Sara Ali", "sara@example.com"),
+            Courier.Create("Omar 50% off", null, notes: "sara"),
+            Courier.Create("Lina", "lina_k@example.com", active: false));
+        db.SaveChanges();
+        return db;
+    }
+
+    [Theory]
+    [InlineData("sara", new[] { "Sara Ali" })] // name, any case; Notes is not searchable
+    [InlineData("EXAMPLE.com", new[] { "Lina", "Sara Ali" })] // email
+    [InlineData("50%", new[] { "Omar 50% off" })] // wildcards are literal
+    [InlineData("a_k", new[] { "Lina" })]
+    [InlineData("  ", new[] { "Lina", "Omar 50% off", "Sara Ali" })] // blank: no filter
+    [InlineData(null, new[] { "Lina", "Omar 50% off", "Sara Ali" })]
+    public void Search_LooksInTheSearchableProperties(string? term, string[] expected)
+    {
+        using var db = SeedCouriers();
+
+        var names = db.Couriers.Search(term).Select(c => c.Name).OrderBy(n => n).ToList();
+
+        Assert.Equal(expected, names);
+    }
+
+    [Fact]
+    public void Search_Refuses_AnEntityWithoutSearchableProperties()
+    {
+        using var db = Parcels();
+
+        Assert.Throws<InvalidOperationException>(() => db.Lockers.Search("x"));
+    }
+
+    [Fact]
+    public void WhereIf_FiltersOnlyWhenAsked()
+    {
+        using var db = SeedCouriers();
+
+        Assert.Equal(3, db.Couriers.WhereIf(false, c => c.Active).Count());
+        Assert.Equal(2, db.Couriers.WhereIf(true, c => c.Active).Count());
     }
 }

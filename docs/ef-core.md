@@ -268,6 +268,31 @@ for a unique index of a soft-deletable entity, which `SoftDeleteUniqueIndexConve
 [below](#unique-indexes-of-soft-deletable-entities)) unless it is marked `IncludeDeleted()`. Keep the unique index either way, because two concurrent requests can both pass the
 check.
 
+### Search
+
+Mark the string properties a free-text search looks in with `[Searchable]`, and `Search(term)` keeps the rows where
+any of them contains the term. The term is trimmed and its `%`, `_` and `\` are matched literally (`LikePattern`), a
+`null` column never matches, and a blank term leaves the query as it is, so a list endpoint needs no `if`:
+
+```csharp
+[Entity]
+public partial class Customer
+{
+    [Searchable] public string Name { get; private set; } = "";
+    [Searchable] public string? Email { get; private set; }
+}
+
+var page = await db.Customers
+    .Search(query.Search)                          // Name or Email contains the term
+    .WhereIf(query.Status is not null, c => c.Status == query.Status)
+    .OrderBy(c => c.Name)
+    .ToKeysetPageAsync(...);
+```
+
+Whether the match ignores case depends on the column's collation: SQLite's `LIKE` and SQL Server's default collations
+ignore it, PostgreSQL's `LIKE` does not, so give the searchable columns a case-insensitive collation (or `citext`)
+there. Only string properties can be `[Searchable]`; `Search` throws on an entity with none.
+
 ## Keyset pagination
 
 `ToKeysetPageAsync` reads one page after (or before) a cursor. The cursor is an opaque string that carries the key
