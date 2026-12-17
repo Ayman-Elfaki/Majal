@@ -6,6 +6,9 @@ on:
 jobs:
   publish:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
     steps:
       # This workflow is triggered manually via the GitHub Actions interface. It performs the following steps:
       - name: Checkout repository
@@ -59,9 +62,17 @@ jobs:
         working-directory: samples/EShop.Web
         run: bun install --frozen-lockfile && bun run typecheck
 
-      # Push the generated NuGet packages to NuGet.org using the API key stored in GitHub Secrets. The command includes the --skip-duplicate flag to avoid errors if the package version already exists on NuGet.org.
+      # Exchange this run's GitHub OIDC token for a short-lived NuGet API key (Trusted Publishing).
+      # Requires a trusted publishing policy on nuget.org for this repository and workflow.
+      - name: NuGet login (Trusted Publishing)
+        id: nuget-login
+        uses: NuGet/login@v1
+        with:
+          user: ${{ vars.NUGET_USER }}
+
+      # Push the generated NuGet packages to NuGet.org. --skip-duplicate avoids errors if the version already exists.
       - name: Push packages to NuGet.org
         env:
-          NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
+          NUGET_API_KEY: ${{ steps.nuget-login.outputs.NUGET_API_KEY }}
         run: |
           dotnet nuget push "./.artifacts/*.nupkg" --api-key $NUGET_API_KEY --source https://api.nuget.org/v3/index.json --skip-duplicate
