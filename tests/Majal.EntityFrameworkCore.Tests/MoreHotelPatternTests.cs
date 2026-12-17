@@ -253,3 +253,92 @@ public sealed class MoreHotelPatternTests : IDisposable
         Assert.Equal(2, db.Couriers.WhereIf(true, c => c.Active).Count());
     }
 }
+
+public sealed class ReadOnlyContextTests : IDisposable
+{
+    private readonly SqliteConnection _connection = new("Data Source=:memory:");
+
+    public ReadOnlyContextTests()
+    {
+        _connection.Open();
+        using var setup = new ParcelContext(new DbContextOptionsBuilder<ParcelContext>().UseSqlite(_connection).Options);
+        setup.Database.EnsureCreated();
+        setup.Couriers.Add(Courier.Create("Sara"));
+        setup.SaveChanges();
+    }
+
+    public void Dispose() => _connection.Dispose();
+
+    private Microsoft.Extensions.DependencyInjection.ServiceProvider Services(string? method)
+    {
+        var services = new Microsoft.Extensions.DependencyInjection.ServiceCollection();
+        Microsoft.Extensions.DependencyInjection.EntityFrameworkServiceCollectionExtensions.AddDbContext<ParcelContext>(
+            services, o => o.UseSqlite(_connection));
+        services.AddMajalReadOnlyRequests();
+        var provider = Microsoft.Extensions.DependencyInjection.ServiceCollectionContainerBuilderExtensions.BuildServiceProvider(services);
+        if (method is not null)
+        {
+            var accessor = (Microsoft.AspNetCore.Http.IHttpContextAccessor)provider.GetService(typeof(Microsoft.AspNetCore.Http.IHttpContextAccessor))!;
+            accessor.HttpContext = new Microsoft.AspNetCore.Http.DefaultHttpContext { Request = { Method = method } };
+        }
+
+        return provider;
+    }
+
+    private static ParcelContext Resolve(IServiceProvider root) =>
+        (ParcelContext)Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions
+            .CreateScope(root).ServiceProvider.GetService(typeof(ParcelContext))!;
+
+    [Theory]
+    [InlineData("GET")]
+    [InlineData("HEAD")]
+    [InlineData("OPTIONS")]
+    public void AReadingRequest_GetsAReadOnlyContext_ThatDoesNotTrackOrSave(string method)
+    {
+        using var services = Services(method);
+        var db = Resolve(services);
+
+        Assert.True(db.IsReadOnly);
+        var courier = db.Couriers.Single();
+        Assert.Equal(EntityState.Detached, db.Entry(courier).State);
+        db.Couriers.Add(Courier.Create("Omar"));
+        Assert.Throws<MajalReadOnlyException>(() => db.SaveChanges());
+    }
+
+    [Theory]
+    [InlineData("POST")]
+    [InlineData(null)] // outside a request, such as a background job
+    public void OtherWork_GetsAWritableContext(string? method)
+    {
+        using var services = Services(method);
+        var db = Resolve(services);
+
+        Assert.False(db.IsReadOnly);
+        db.Couriers.Add(Courier.Create("Omar"));
+        db.SaveChanges();
+        Assert.Equal(EntityState.Unchanged, db.Entry(db.Couriers.First()).State);
+    }
+
+    [Fact]
+    public void IsReadOnly_CanBeTurnedOffForOneContext()
+    {
+        using var services = Services("GET");
+        var db = Resolve(services);
+
+        db.IsReadOnly = false;
+        db.Couriers.Add(Courier.Create("Omar"));
+        db.SaveChanges();
+
+        Assert.Equal(QueryTrackingBehavior.TrackAll, db.ChangeTracker.QueryTrackingBehavior);
+    }
+
+    [Fact]
+    public void AContextWithoutAHint_IsWritable()
+    {
+        using var db = new ParcelContext(new DbContextOptionsBuilder<ParcelContext>().UseSqlite(_connection).Options);
+
+        Assert.False(db.IsReadOnly);
+        db.IsReadOnly = true;
+        Assert.Throws<MajalReadOnlyException>(() => db.SaveChanges());
+    }
+}

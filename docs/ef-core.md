@@ -114,6 +114,29 @@ One pass over the change tracker on every save, with the time read once from the
 5. A modified aggregate gets its `Version` incremented, so a concurrent save based on the old version fails with
    `DbUpdateConcurrencyException`.
 
+## Read-only contexts
+
+A `MajalDbContext` is read-only when its `IsReadOnly` is `true`: its queries don't track what they load (less memory,
+no change detection), and `SaveChanges` throws a `MajalReadOnlyException` before any reaction runs, so a read endpoint
+that writes by mistake fails loudly instead of committing.
+
+It starts as the scope's `IMajalReadOnlyHint` says. In an ASP.NET Core project, one call registers a hint that treats
+`GET`, `HEAD` and `OPTIONS` requests as read-only:
+
+```csharp
+builder.Services.AddDbContext<AppDbContext>(...);
+builder.Services.AddMajalReadOnlyRequests();
+```
+
+Outside a request (a background job), the hint says nothing and the context tracks and saves as usual. One context can
+still opt out (`db.IsReadOnly = false`), or opt in without a hint (`db.IsReadOnly = true`). Register your own
+`IMajalReadOnlyHint` for other hosts, such as a message handler that only reads.
+
+`AddMajalReadOnlyRequests` and `MajalReadOnlyRequestHint` are emitted only into projects that reference ASP.NET Core
+(`Microsoft.AspNetCore.App`), so `Majal.EntityFrameworkCore` itself does not depend on it. The hint is read when the
+context is created by `AddDbContext`, or when `Services` is set (pooled contexts and `new`); a pooled context ends its
+read-only state when it goes back to the pool.
+
 ## Domain event reactions: `MajalDomainEventInterceptor`
 
 Before each save, the interceptor runs the `IDomainEventReaction<TEvent>` and `IDomainEventReaction<TEvent, TContext>`

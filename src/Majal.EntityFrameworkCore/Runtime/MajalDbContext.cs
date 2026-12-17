@@ -3,7 +3,7 @@ namespace Majal;
 #nullable enable
 
 /// <summary>Base DbContext that applies Majal's conventions and interceptors with a translatable locale.</summary>
-public abstract class MajalDbContext<TLocale> : Microsoft.EntityFrameworkCore.DbContext, ITranslatableDbContext<TLocale>, IMajalServicesContext
+public abstract partial class MajalDbContext<TLocale> : Microsoft.EntityFrameworkCore.DbContext, ITranslatableDbContext<TLocale>, IMajalServicesContext, IMajalReadOnlyContext
 {
     /// <summary>Initializes a new instance of the <see cref="MajalDbContext{TLocale}"/> class.</summary>
     protected MajalDbContext()
@@ -15,6 +15,7 @@ public abstract class MajalDbContext<TLocale> : Microsoft.EntityFrameworkCore.Db
     protected MajalDbContext(Microsoft.EntityFrameworkCore.DbContextOptions options)
         : base(options)
     {
+        ApplyReadOnlyHint(ApplicationServicesOf(options));
     }
 
     /// <summary>Initializes a new instance of the <see cref="MajalDbContext{TLocale}"/> class.</summary>
@@ -24,6 +25,7 @@ public abstract class MajalDbContext<TLocale> : Microsoft.EntityFrameworkCore.Db
         : base(options)
     {
         Locale = locale;
+        ApplyReadOnlyHint(ApplicationServicesOf(options));
     }
 
     /// <summary>Gets or sets the current locale used when applying translatable query filters.</summary>
@@ -34,7 +36,65 @@ public abstract class MajalDbContext<TLocale> : Microsoft.EntityFrameworkCore.Db
     /// are resolved from. Leave it unset with <c>AddDbContext</c>; set it for pooled contexts (whose own provider is
     /// the root one) and for contexts created with <see langword="new"/>.
     /// </summary>
-    public global::System.IServiceProvider? Services { get; set; }
+    public global::System.IServiceProvider? Services
+    {
+        get => _services;
+        set
+        {
+            _services = value;
+            ApplyReadOnlyHint(value);
+        }
+    }
+
+    private global::System.IServiceProvider? _services;
+    private bool _isReadOnly;
+
+    /// <summary>
+    /// Gets or sets whether the context only reads: its queries don't track what they load, and <c>SaveChanges</c>
+    /// throws a <see cref="MajalReadOnlyException"/>. It starts as the scope's <see cref="IMajalReadOnlyHint"/> says
+    /// (read when the context is created with <c>AddDbContext</c>, or when <see cref="Services"/> is set), and is
+    /// <see langword="false"/> without one.
+    /// </summary>
+    /// <remarks>
+    /// A pooled context resets its tracking behavior when it goes back to the pool, which also ends its read-only state.
+    /// </remarks>
+    public bool IsReadOnly
+    {
+        // Pooling resets QueryTrackingBehavior to the options' default, so a read-only state left by the previous lease
+        // shows here as tracking again and no longer counts.
+        get => _isReadOnly && ChangeTracker.QueryTrackingBehavior != _trackingBeforeReadOnly;
+        set
+        {
+            if (IsReadOnly == value) return;
+            if (value)
+            {
+                _trackingBeforeReadOnly = ChangeTracker.QueryTrackingBehavior;
+                _isReadOnly = _trackingBeforeReadOnly != Microsoft.EntityFrameworkCore.QueryTrackingBehavior.NoTracking;
+                if (!_isReadOnly)
+                {
+                    // Already untracked by default: mark it read-only against TrackAll instead.
+                    _trackingBeforeReadOnly = Microsoft.EntityFrameworkCore.QueryTrackingBehavior.TrackAll;
+                    _isReadOnly = true;
+                }
+                ChangeTracker.QueryTrackingBehavior = Microsoft.EntityFrameworkCore.QueryTrackingBehavior.NoTracking;
+            }
+            else
+            {
+                _isReadOnly = false;
+                ChangeTracker.QueryTrackingBehavior = _trackingBeforeReadOnly;
+            }
+        }
+    }
+
+    private Microsoft.EntityFrameworkCore.QueryTrackingBehavior _trackingBeforeReadOnly = Microsoft.EntityFrameworkCore.QueryTrackingBehavior.TrackAll;
+
+    private void ApplyReadOnlyHint(global::System.IServiceProvider? services)
+    {
+        if (MajalReadOnly.HintFrom(services) is { } readOnly) IsReadOnly = readOnly;
+    }
+
+    private static global::System.IServiceProvider? ApplicationServicesOf(Microsoft.EntityFrameworkCore.DbContextOptions options) =>
+        options?.FindExtension<Microsoft.EntityFrameworkCore.Infrastructure.CoreOptionsExtension>()?.ApplicationServiceProvider;
 
     /// <summary>
     /// Gets the clock used to stamp audit and deletion times. Override it (for example from an injected

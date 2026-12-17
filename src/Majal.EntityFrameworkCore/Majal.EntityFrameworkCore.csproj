@@ -41,6 +41,8 @@
         <!-- Runtime sources are emitted into the user's project by StaticArtifactsGenerator, not compiled here. -->
         <Compile Remove="Runtime/**" />
         <EmbeddedResource Include="Runtime/*.cs" LogicalName="Majal.Runtime.%(Filename)%(Extension)" />
+        <!-- Emitted only into projects that reference what they need (StaticArtifactsGenerator.OptionalPacks). -->
+        <EmbeddedResource Include="Runtime/AspNetCore/*.cs" LogicalName="Majal.Runtime.Optional.AspNetCore.%(Filename)%(Extension)" />
         <None Include="Runtime/README.md" />
     </ItemGroup>
 
