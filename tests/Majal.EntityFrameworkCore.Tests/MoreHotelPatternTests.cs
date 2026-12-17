@@ -377,6 +377,45 @@ public sealed class ReadOnlyContextTests : IDisposable
         public object Create(DbContext context, bool designTime) => new object();
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void APooledContext_FirstLeasedForAGet_StillTracksAndSavesForPosts(bool setServices)
+    {
+        var services = new Microsoft.Extensions.DependencyInjection.ServiceCollection();
+        Microsoft.Extensions.DependencyInjection.EntityFrameworkServiceCollectionExtensions.AddDbContextPool<ParcelContext>(
+            services, o => o.UseSqlite(_connection).AddMajalInterceptors());
+        services.AddMajalReadOnlyRequests();
+        using var provider = Microsoft.Extensions.DependencyInjection.ServiceCollectionContainerBuilderExtensions.BuildServiceProvider(services);
+        var accessor = (Microsoft.AspNetCore.Http.IHttpContextAccessor)provider.GetService(typeof(Microsoft.AspNetCore.Http.IHttpContextAccessor))!;
+
+        ParcelContext Lease(string method, out IDisposable scope)
+        {
+            accessor.HttpContext = new Microsoft.AspNetCore.Http.DefaultHttpContext { Request = { Method = method } };
+            var created = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.CreateScope(provider);
+            scope = created;
+            var db = (ParcelContext)created.ServiceProvider.GetService(typeof(ParcelContext))!;
+            if (setServices) db.Services = created.ServiceProvider;
+            return db;
+        }
+
+        var get = Lease("GET", out var getScope);
+        Assert.Equal(setServices, get.IsReadOnly);
+        getScope.Dispose();
+
+        for (var lease = 0; lease < 2; lease++)
+        {
+            var post = Lease("POST", out var postScope);
+            Assert.False(post.IsReadOnly);
+            Assert.Equal(QueryTrackingBehavior.TrackAll, post.ChangeTracker.QueryTrackingBehavior);
+            var courier = post.Couriers.First();
+            Assert.Equal(EntityState.Unchanged, post.Entry(courier).State);
+            post.Couriers.Add(Courier.Create($"Omar {lease}"));
+            post.SaveChanges();
+            postScope.Dispose();
+        }
+    }
+
     [Fact]
     public void AContextWithoutAHint_IsWritable()
     {

@@ -28,8 +28,6 @@ public static class MajalReadOnlyRequestsServiceCollectionExtensions
         if (services is null) throw new global::System.ArgumentNullException(nameof(services));
         global::Microsoft.Extensions.DependencyInjection.Extensions.ServiceCollectionDescriptorExtensions.TryAddSingleton<
             global::Microsoft.AspNetCore.Http.IHttpContextAccessor, global::Microsoft.AspNetCore.Http.HttpContextAccessor>(services);
-        global::Microsoft.Extensions.DependencyInjection.Extensions.ServiceCollectionDescriptorExtensions.TryAddScoped<
-            IMajalReadOnlyHint, MajalReadOnlyRequestHint>(services);
-        return services;
+        return services.AddMajalReadOnlyHint<MajalReadOnlyRequestHint>();
     }
 }

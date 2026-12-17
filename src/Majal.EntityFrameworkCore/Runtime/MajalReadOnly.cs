@@ -3,9 +3,9 @@ namespace Majal;
 #nullable enable
 
 /// <summary>
-/// Says whether the current unit of work only reads, such as an HTTP <c>GET</c>. Register one as a scoped service and a
-/// <see cref="MajalDbContext{TLocale}"/> created in that scope starts read-only (see
-/// <see cref="IMajalReadOnlyContext.IsReadOnly"/>). With ASP.NET Core, <c>services.AddMajalReadOnlyRequests()</c>
+/// Says whether the current unit of work only reads, such as an HTTP <c>GET</c>. Register one with
+/// <c>services.AddMajalReadOnlyHint&lt;THint&gt;()</c> and a <see cref="MajalDbContext{TLocale}"/> created in a scope
+/// starts read-only (see <see cref="IMajalReadOnlyContext.IsReadOnly"/>). With ASP.NET Core, <c>services.AddMajalReadOnlyRequests()</c>
 /// registers one that treats <c>GET</c>, <c>HEAD</c> and <c>OPTIONS</c> requests as read-only.
 /// </summary>
 public interface IMajalReadOnlyHint
@@ -40,19 +40,56 @@ public static class MajalReadOnly
     }
 
     /// <summary>
-    /// The <see cref="IMajalReadOnlyHint"/> of <paramref name="services"/>, if it has one. A scoped hint can't be resolved
-    /// from the root provider (a pooled context's), which counts as having none.
+    /// The <see cref="IMajalReadOnlyHint"/> of <paramref name="services"/>, if it has one. The root provider (a pooled
+    /// context's, or a singleton factory's) is in no unit of work and has none: a context made there takes its state
+    /// from <c>Services</c>, set per lease.
     /// </summary>
     public static bool? HintFrom(global::System.IServiceProvider? services)
     {
         if (services is null) return null;
         try
         {
-            return (services.GetService(typeof(IMajalReadOnlyHint)) as IMajalReadOnlyHint)?.IsReadOnly;
+            if (services.GetService(typeof(IMajalReadOnlyHint)) is not IMajalReadOnlyHint hint) return null;
+            if ((services.GetService(typeof(MajalReadOnlyHintRoot)) as MajalReadOnlyHintRoot)?.Hint == hint) return null;
+            return hint.IsReadOnly;
         }
         catch (global::System.InvalidOperationException)
         {
-            return null;
+            return null; // a scoped hint asked of the root provider, with scope validation on
         }
     }
+
+    /// <summary>
+    /// Registers <typeparamref name="THint"/> as the scoped <see cref="IMajalReadOnlyHint"/>, so contexts created in a
+    /// scope it calls read-only start read-only.
+    /// </summary>
+    public static global::Microsoft.Extensions.DependencyInjection.IServiceCollection AddMajalReadOnlyHint<THint>(
+        this global::Microsoft.Extensions.DependencyInjection.IServiceCollection services)
+        where THint : class, IMajalReadOnlyHint
+    {
+        if (services is null) throw new global::System.ArgumentNullException(nameof(services));
+
+        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddScoped<IMajalReadOnlyHint, THint>(services);
+        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddSingleton(services, sp =>
+        {
+            // A singleton is built from the root provider: what it resolves here is the root's own hint, which is in no
+            // unit of work (a pooled context is created there, during whichever request comes first).
+            try
+            {
+                return new MajalReadOnlyHintRoot(sp.GetService(typeof(IMajalReadOnlyHint)) as IMajalReadOnlyHint);
+            }
+            catch (global::System.InvalidOperationException)
+            {
+                return new MajalReadOnlyHintRoot(null);
+            }
+        });
+        return services;
+    }
+}
+
+/// <summary>The root provider's <see cref="IMajalReadOnlyHint"/>, if it has one, which <see cref="MajalReadOnly.HintFrom"/> ignores.</summary>
+public sealed class MajalReadOnlyHintRoot(IMajalReadOnlyHint? hint)
+{
+    /// <summary>Gets the root provider's hint.</summary>
+    public IMajalReadOnlyHint? Hint { get; } = hint;
 }
