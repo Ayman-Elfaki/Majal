@@ -29,7 +29,8 @@ public static class GeneratorHarness
 
         return [
             ..platform.Select(p => (MetadataReference)MetadataReference.CreateFromFile(p)),
-            MetadataReference.CreateFromFile(typeof(EntityAttribute).Assembly.Location)
+            MetadataReference.CreateFromFile(typeof(EntityAttribute).Assembly.Location),
+            MetadataReference.CreateFromFile(typeof(DtoForAttribute<>).Assembly.Location)
         ];
     });
 
@@ -57,6 +58,9 @@ public static class GeneratorHarness
 
     public static HarnessResult Run(string source, params IIncrementalGenerator[] generators) =>
         Run([source], generators);
+
+    public static HarnessResult Run(string[] sources, IIncrementalGenerator[] generators, bool efCore, bool dtos) =>
+        Run(sources, generators);
 
     public static HarnessResult Run(string[] sources, params IIncrementalGenerator[] generators)
     {

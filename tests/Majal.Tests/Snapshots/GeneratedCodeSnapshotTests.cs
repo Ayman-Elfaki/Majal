@@ -98,10 +98,124 @@ public sealed class GeneratedCodeSnapshotTests
         }
         """);
 
-    private static void Verify(string source, [System.Runtime.CompilerServices.CallerMemberName] string test = "")
+
+    [Fact]
+    public void ValueObjectVariants() => Verify("""
+        using Majal;
+        namespace Shop;
+
+        [System.Flags]
+        public enum Permission { None = 0, Read = 1, Write = 2 }
+
+        [ValueObject<int>]
+        public partial struct Quantity;
+
+        [ValueObject<Permission>]
+        public partial struct Permissions;
+
+        [ValueObject<string>]
+        public partial struct Sku
+        {
+            public const int MaxLength = 32;
+            public static Sku Create(string value) => new() { Value = value.ToUpperInvariant() };
+            public override string ToString() => Value;
+        }
+
+        [ValueObject]
+        public partial struct Range
+        {
+            public int From { get; init; }
+            public int To { get; init; }
+            public System.Collections.Generic.List<int> Steps { get; init; }
+            private System.Collections.Generic.IEnumerable<object?> GetEqualityComponents()
+            {
+                yield return From;
+                yield return To;
+                yield return Steps;
+            }
+        }
+        """);
+
+    [Fact]
+    public void TranslatableOptions() => Verify("""
+        using Majal;
+        [assembly: TranslatableOptions("en", "ar", "fr")]
+        namespace Shop;
+
+        [Entity, Translatable]
+        public partial class Page;
+        """);
+
+    [Fact]
+    public void TranslatableOptionsWithCustomException() => Verify("""
+        using Majal;
+        [assembly: TranslatableOptions(typeof(Shop.LocaleException), "en", "ar", Namespace = "Shop.Localization")]
+        namespace Shop;
+
+        public sealed class LocaleException(string message) : System.Exception(message);
+        """);
+
+    [Fact]
+    public void EfCore() => Verify("""
+        using Majal;
+        [assembly: SortableOptions(BatchThreshold = 50, BatchSize = 10)]
+        namespace Shop;
+
+        [Entity, Sortable]
+        public partial class Line;
+
+        [ValueObject<string>]
+        public partial struct Code { public const int MaxLength = 8; }
+
+        [ValueObject<int>]
+        public partial struct Count;
+        """, efCore: true);
+
+    [Fact]
+    public void Dtos() => Verify("""
+        using Majal;
+        namespace Shop;
+
+        [ValueObject<string>]
+        public partial struct Email;
+
+        [Entity]
+        public partial class Customer
+        {
+            public string Name { get; private set; } = "";
+            public Email Email { get; private set; }
+            public static Customer Create(string name, Email email) => new() { Name = name, Email = email };
+        }
+
+        [DtoFor<Customer>]
+        public partial record CustomerDto;
+
+        public static partial class Api
+        {
+            [DtoFor<Customer>(Directions = MapDirection.ToDto)]
+            public partial record CustomerSummary;
+        }
+        """, dtos: true);
+
+    private static void Verify(string source, bool efCore = false, bool dtos = false,
+        [System.Runtime.CompilerServices.CallerMemberName] string test = "")
     {
-        var result = GeneratorHarness.Run(source);
-        Assert.True(result.CompilationErrors.Count == 0 && result.GeneratorDiagnostics.IsEmpty, result.Describe());
+        var generators = GeneratorHarness.CoreGenerators().ToList();
+        if (efCore)
+        {
+            generators.Add(new Majal.Generators.Sortables.SortableEfCoreGenerator());
+            generators.Add(new Majal.Generators.ValueObjects.ValueObjectEfCoreGenerator());
+        }
+
+        if (dtos) generators.Add(new Majal.Generators.Dtos.DtoForGenerator());
+
+        var result = GeneratorHarness.Run([source], [.. generators]);
+
+        // EF Core output needs EF Core to compile; it is compiled for real in Majal.EntityFrameworkCore.Tests.
+        IReadOnlyList<Microsoft.CodeAnalysis.Diagnostic> errors = efCore
+            ? []
+            : result.CompilationErrors;
+        Assert.True(errors.Count == 0 && result.GeneratorDiagnostics.IsEmpty, result.Describe());
         Snapshot.Match(result, test);
     }
 }
