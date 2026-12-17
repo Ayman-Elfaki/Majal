@@ -101,6 +101,21 @@ public sealed partial class Parcel
 }
 ```
 
+The migration `dotnet ef` scaffolds for an existing enum column only changes its type, and the column keeps the
+numbers (`"0"`, `"1"`), which then fail to read. Add the conversion to it yourself, as the EShop sample's
+`MoreHotelPatterns` migration does:
+
+```csharp
+migrationBuilder.Sql("""
+    UPDATE "Orders" SET "Status" = CASE CAST("Status" AS TEXT)
+        WHEN '0' THEN 'Placed' WHEN '1' THEN 'Paid' WHEN '2' THEN 'Shipped'
+        WHEN '3' THEN 'Delivered' WHEN '4' THEN 'Canceled' ELSE "Status" END;
+    """);
+```
+
+On SQLite the update can run before or after the table rebuild. On other databases, change the type first, then
+update, or mark the enum `[StoredAsNumber]` to keep the numbers.
+
 ## Saving: `MajalSaveChangesInterceptor`
 
 One pass over the change tracker on every save, with the time read once from the context's `TimeProvider`:
@@ -423,7 +438,7 @@ For inline `LocalizedText` and `Localized<T>` values, see the [Translatables Gui
 | `AuditableSaveChangesInterceptor`, `ArchivableSaveChangesInterceptor` | `MajalSaveChangesInterceptor` |
 
 | Unique indexes of soft-deletable entities cover deleted rows | They leave deleted rows out; `IncludeDeleted()` keeps them |
-| Enum columns stored as numbers | Stored as member names; mark the enum or property `[StoredAsNumber]` to keep numbers |
+| Enum columns stored as numbers | Stored as member names; add a migration that converts the numbers to names (see "Enums are stored as names"), or mark the enum or property `[StoredAsNumber]` to keep numbers |
 
 Columns change name and type (`ArchivedOn` → `DeletedAt`, `Ordinal` → `SortOrder`, `CreatedOn` → `CreatedAt`, plus
 `Version` on aggregates), so add a migration. Keep `[assembly: EntityOptions(DefaultIdType = typeof(int))]` if your
