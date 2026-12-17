@@ -254,4 +254,18 @@ public static class MajalConcurrencyExtensions
         // Pin the original value, so that the UPDATE checks the caller's version even if the row is refreshed.
         context.Entry(aggregate).Property(nameof(IAggregate.Version)).OriginalValue = expected;
     }
+
+    /// <summary>
+    /// <see cref="AssertVersion{TAggregate}(global::Microsoft.EntityFrameworkCore.DbContext, TAggregate, uint?)"/> with the
+    /// version <paramref name="request"/> carries, such as a <c>[DtoFor]</c> DTO declared with <c>ExpectedVersion = true</c>.
+    /// </summary>
+    public static void AssertVersion<TAggregate>(
+        this global::Microsoft.EntityFrameworkCore.DbContext context,
+        TAggregate aggregate,
+        IExpectedVersion request)
+        where TAggregate : class, IAggregate
+    {
+        if (request is null) throw new global::System.ArgumentNullException(nameof(request));
+        AssertVersion(context, aggregate, request.ExpectedVersion);
+    }
 }

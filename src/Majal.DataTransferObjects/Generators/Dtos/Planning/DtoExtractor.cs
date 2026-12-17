@@ -182,7 +182,9 @@ internal static class DtoExtractor
             Setting<string>("Suffix") ?? "Dto",
             (NameMatchingStrategy)(Enum("NameMatching") ?? 0),
             (MapDirection)(Enum("Directions") ?? (int)MapDirection.TwoWay),
-            mode);
+            mode,
+            Named(attribute, "ExpectedVersion")?.Value as bool? ?? Named(config, "ExpectedVersion")?.Value as bool? ?? false,
+            Named(attribute, "RequiredStrings")?.Value as bool? ?? Named(config, "RequiredStrings")?.Value as bool? ?? false);
     }
 
     private static TypedConstant? Named(AttributeData? attribute, string name)

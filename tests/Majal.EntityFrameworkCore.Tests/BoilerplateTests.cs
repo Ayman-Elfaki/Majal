@@ -118,6 +118,8 @@ public sealed class NamingContext(DbContextOptions<NamingContext> options) : Maj
     protected override void OnModelCreating(ModelBuilder builder) => builder.Entity<Fee>().ToTable("charges");
 }
 
+public sealed record EditTariff(uint? ExpectedVersion) : IExpectedVersion;
+
 public sealed class RouteContext(DbContextOptions<RouteContext> options, IDataScope<Guid> scope)
     : MajalDbContext(options), IScopedDbContext<Guid>
 {
@@ -365,5 +367,20 @@ public sealed class BoilerplateTests : IDisposable
     {
         using var db = Routes();
         Assert.Equal("Routes", db.Model.FindEntityType(typeof(Route))!.GetTableName());
+    }
+
+    // AssertVersion with a request
+
+    [Fact]
+    public void AssertVersion_ReadsTheVersionARequestCarries()
+    {
+        using var db = Routes();
+        var tariff = Tariff.Create();
+        db.Tariffs.Add(tariff);
+        db.SaveChanges();
+
+        db.AssertVersion(tariff, new EditTariff(null));
+        db.AssertVersion(tariff, new EditTariff(tariff.Version));
+        Assert.Throws<DbUpdateConcurrencyException>(() => db.AssertVersion(tariff, new EditTariff(tariff.Version + 1)));
     }
 }

@@ -36,6 +36,23 @@ public sealed class DtoConfigAttribute : Attribute
     public MapDirection Directions { get; set; } = MapDirection.TwoWay;
 
     /// <summary>
+    /// Whether the DTO of an aggregate carries <c>uint? ExpectedVersion</c>: <c>FromEntity</c> and <c>Projection</c> fill it
+    /// with the aggregate's <c>Version</c>, the caller sends it back with an edit, and
+    /// <c>db.AssertVersion(aggregate, dto)</c> makes the save fail when someone else saved in between. Defaults to
+    /// <see langword="false"/>.
+    /// </summary>
+    public bool ExpectedVersion { get; set; }
+
+    /// <summary>
+    /// Whether non-nullable <c>string</c> members get <c>[Required]</c>, so model validation rejects a blank value (empty
+    /// or white space) before it reaches the domain, and the OpenAPI schema marks the member required. Applies to the
+    /// DTO and the DTOs generated under it. Defaults to <see langword="false"/>, because a factory may accept an empty
+    /// string.
+    /// </summary>
+    public bool RequiredStrings { get; set; }
+
+
+    /// <summary>
     /// Where nested DTOs that nobody declared are generated. Defaults to <see cref="NestedDtoMode.Shared"/>.
     /// </summary>
     public NestedDtoMode NestedDtos { get; set; } = NestedDtoMode.Shared;

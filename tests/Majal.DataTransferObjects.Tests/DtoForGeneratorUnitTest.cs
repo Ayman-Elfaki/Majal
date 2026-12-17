@@ -1565,4 +1565,91 @@ public class DtoForGeneratorUnitTest
         Assert.Contains("IReadOnlyList<string?> Labels", dto);
         Assert.Contains("source.Buyer == null ? null", dto);
     }
+
+    [Fact]
+    public void ExpectedVersion_IsFilledFromTheAggregate_AndImplementsIExpectedVersion()
+    {
+        var run = DtoHarness.Run(
+            """
+            using Majal;
+
+            [Entity, Aggregate]
+            public partial class Pricing
+            {
+                public string Name { get; private set; } = "";
+                public static Pricing Create(string name) => new() { Name = name };
+            }
+
+            [Entity]
+            public partial class Note
+            {
+                public string Text { get; private set; } = "";
+                public static Note Create(string text) => new() { Text = text };
+            }
+
+            [DtoFor<Pricing>(ExpectedVersion = true)]
+            public partial record SavePricing;
+
+            [DtoFor<Pricing>]
+            public partial record PricingDto;
+
+            [DtoFor<Note>(ExpectedVersion = true)]
+            public partial record NoteDto;
+
+            public static class Probe
+            {
+                public static uint? Read(Pricing pricing) => ((IExpectedVersion)SavePricing.FromEntity(pricing)).ExpectedVersion;
+            }
+            """).Clean();
+
+        var save = run.Dto("SavePricing");
+        Assert.Contains("partial record SavePricing : global::Majal.IExpectedVersion", save);
+        Assert.Contains("public uint? ExpectedVersion { get; init; }", save);
+        Assert.Contains("ExpectedVersion = source.Version,", save);
+        Assert.DoesNotContain("expectedVersion:", save);
+        Assert.DoesNotContain("ExpectedVersion", run.Dto("PricingDto"));
+        Assert.DoesNotContain("ExpectedVersion", run.Dto("NoteDto"));   // not an aggregate: no version to expect
+    }
+
+    [Fact]
+    public void RequiredStrings_MarksNonNullableStrings_AcrossNestedDtos_WhenAsked()
+    {
+        var run = DtoHarness.Run(
+            """
+            using Majal;
+
+            [assembly: DtoConfig(RequiredStrings = true)]
+
+            [Entity]
+            public partial class Line
+            {
+                public string Product { get; private set; } = "";
+                public static Line Create(string product) => new() { Product = product };
+            }
+
+            [Entity]
+            public partial class Cart
+            {
+                public string Owner { get; private set; } = "";
+                public string? Coupon { get; private set; }
+                public int Items { get; private set; }
+                public Line First { get; private set; } = null!;
+                public static Cart Create(string owner, string? coupon, int items, Line first) =>
+                    new() { Owner = owner, Coupon = coupon, Items = items, First = first };
+            }
+
+            [DtoFor<Cart>]
+            public partial record CartDto;
+
+            [DtoFor<Cart>(RequiredStrings = false)]
+            public partial record LooseCartDto;
+            """).Clean();
+
+        var cart = run.Dto("CartDto");
+        Assert.Contains("[global::System.ComponentModel.DataAnnotations.Required]\n    public required string Owner", cart);
+        Assert.DoesNotContain("Required]\n    public string? Coupon", cart);
+        Assert.DoesNotContain("Required]\n    public required int Items", cart);
+        Assert.Contains("[global::System.ComponentModel.DataAnnotations.Required]", run.Dto("LineDto"));
+        Assert.DoesNotContain("DataAnnotations.Required", run.Dto("LooseCartDto"));
+    }
 }

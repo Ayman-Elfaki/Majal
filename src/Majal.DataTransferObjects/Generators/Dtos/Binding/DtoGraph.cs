@@ -202,6 +202,9 @@ internal sealed class DtoNode(DtoRole role, string name, SourcePlan source, Scop
 
     public bool IsPolymorphic => DerivedDtos.Count > 0;
     public bool Forward => Directions.HasFlag(MapDirection.ToDto) && !Failed;
+    /// <summary>Whether the DTO carries <c>ExpectedVersion</c> and implements <c>IExpectedVersion</c>.</summary>
+    public bool ExpectsVersion { get; set; }
+
     public bool HasLocale => Source.LocaleType is not null && !IsPolymorphic;
 
     public string FromName => Source.Kind == SourceKind.ValueObject ? "FromValueObject" : "FromEntity";
@@ -214,6 +217,7 @@ internal sealed class DtoNode(DtoRole role, string name, SourcePlan source, Scop
         Arguments.Clear();
         Diagnostics.Clear();
         MissingIncludes.Clear();
+        ExpectsVersion = false;
         Failed = false;
     }
 }

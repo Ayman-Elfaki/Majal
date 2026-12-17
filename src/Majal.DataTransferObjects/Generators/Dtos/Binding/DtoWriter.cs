@@ -60,6 +60,7 @@ internal sealed class DtoWriter : BaseTemplate
 
         var bases = new List<string>();
         if (node.Base is not null) bases.Add(node.Base.Reference);
+        if (node.ExpectsVersion) bases.Add("global::Majal.IExpectedVersion");
         if (node.HasLocale) bases.Add($"global::Majal.ITranslatable<{node.Source.LocaleType}>");
         var baseList = bases.Count == 0 ? "" : " : " + string.Join(", ", bases);
 
@@ -83,6 +84,8 @@ internal sealed class DtoWriter : BaseTemplate
             foreach (var property in node.Properties.Where(p => p.Emit))
             {
                 if (property.Doc is { } doc) WriteLines(doc);
+                if (node.Owner.Settings.RequiredStrings && !property.IsNullable && property.Type == "string")
+                    WriteLine($"[{Constants.AnnotationsNamespace}.Required]");
                 if (property.MaxLength is { } maxLength)
                     WriteLine($"[{Constants.AnnotationsNamespace}.StringLength({maxLength})]");
                 var required = property.IsNullable ? "" : "required ";
