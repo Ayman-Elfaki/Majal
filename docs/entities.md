@@ -62,6 +62,11 @@ partial class Product : IEntity<Guid>, IComparable, IComparable<Product>
 }
 ```
 
+A type that declares any constructor of its own gets no generated one. An entity that is only ever built in one
+place with an object initializer, such as an append-only log row, can declare `public SignInAttempt() { }` and use
+`init` properties: `new SignInAttempt { Email = email, Outcome = outcome }`. MJ018 reports the public constructor as
+information; suppress it for that type.
+
 Two entities are equal when they have the same runtime type and the same id. A transient entity (one whose id is
 still the default, such as an `int` id before the first save) is equal only to itself.
 

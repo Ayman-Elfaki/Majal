@@ -1,7 +1,33 @@
 namespace Majal.FunctionalTests;
 
+/// <summary>An append-only log row, built with an object initializer: it declares its own public constructor.</summary>
+[Entity]
+public sealed partial class SignInRecord
+{
+    public SignInRecord()
+    {
+    }
+
+    public string? Email { get; init; }
+
+    public bool Succeeded { get; init; }
+}
+
 public class EntityFunctionalTests
 {
+    [Fact]
+    public void Entity_WithItsOwnPublicConstructor_IsBuiltWithAnObjectInitializer()
+    {
+        var record = new SignInRecord { Email = "a@example.com", Succeeded = true };
+
+        Assert.Equal("a@example.com", record.Email);
+        Assert.Equal(7, record.Id.Version);
+        Assert.NotNull(typeof(SignInRecord).GetConstructor(Type.EmptyTypes));
+        Assert.Single(typeof(SignInRecord).GetConstructors(System.Reflection.BindingFlags.Instance |
+                                                           System.Reflection.BindingFlags.Public |
+                                                           System.Reflection.BindingFlags.NonPublic));
+    }
+
     [Fact]
     public void Entity_Equality_IsBasedOnId()
     {
