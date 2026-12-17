@@ -82,6 +82,42 @@ public sealed partial class Tariff
     public void Note(string text) => _notes.Add(TariffNote.Of(text));
 }
 
+[Entity, DatabaseSchema("billing")]
+public sealed partial class InvoiceLineCategory
+{
+    public static InvoiceLineCategory Create() => new();
+}
+
+[Entity]
+public sealed partial class TaxBox
+{
+    public static TaxBox Create() => new();
+}
+
+[Entity]
+public sealed partial class Fee
+{
+    public static Fee Create() => new();
+}
+
+public sealed class NamingContext(DbContextOptions<NamingContext> options) : MajalDbContext(options)
+{
+    public DbSet<InvoiceLineCategory> Categories => Set<InvoiceLineCategory>();
+
+    public DbSet<TaxBox> Boxes => Set<TaxBox>();
+
+    public DbSet<Fee> Fees => Set<Fee>();
+
+    protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
+    {
+        base.ConfigureConventions(configurationBuilder);
+        configurationBuilder.Conventions.Remove(typeof(TableNamingConvention));
+        configurationBuilder.Conventions.Add(_ => new TableNamingConvention(new TableNamingAttribute()));
+    }
+
+    protected override void OnModelCreating(ModelBuilder builder) => builder.Entity<Fee>().ToTable("charges");
+}
+
 public sealed class RouteContext(DbContextOptions<RouteContext> options, IDataScope<Guid> scope)
     : MajalDbContext(options), IScopedDbContext<Guid>
 {
@@ -293,5 +329,41 @@ public sealed class BoilerplateTests : IDisposable
         Assert.Equal([new Band(5, 8, 9m)], again.Bands);
         Assert.Equal(2, again.ZoneIds.Count);
         Assert.Single(read.Tariffs.Where(t => t.ZoneIds.Contains(zone)));
+    }
+
+    // Table naming
+
+    [Theory]
+    [InlineData("Pricing", "pricings")]
+    [InlineData("PricingChange", "pricing_changes")]
+    [InlineData("Category", "categories")]
+    [InlineData("TaxBox", "tax_boxes")]
+    [InlineData("Day", "days")]
+    [InlineData("Address", "addresses")]
+    [InlineData("HTTPRequest", "http_requests")]
+    public void TableName_IsSnakeCasePlural(string type, string table) =>
+        Assert.Equal(table, TableNamingConvention.TableName(type, new TableNamingAttribute()));
+
+    [Fact]
+    public void TableName_CanKeepCaseAndSingular() =>
+        Assert.Equal("PricingChange", TableNamingConvention.TableName("PricingChange", new TableNamingAttribute { SnakeCase = false, Plural = false }));
+
+    [Fact]
+    public void Tables_AreNamedAndPutInTheirSchema_UnlessConfigured()
+    {
+        using var db = new NamingContext(new DbContextOptionsBuilder<NamingContext>().UseSqlite(_connection).Options);
+
+        var category = db.Model.FindEntityType(typeof(InvoiceLineCategory))!;
+        Assert.Equal("invoice_line_categories", category.GetTableName());
+        Assert.Equal("billing", category.GetSchema());
+        Assert.Equal("tax_boxes", db.Model.FindEntityType(typeof(TaxBox))!.GetTableName());
+        Assert.Equal("charges", db.Model.FindEntityType(typeof(Fee))!.GetTableName());
+    }
+
+    [Fact]
+    public void Tables_KeepTheirNames_WithoutTableNaming()
+    {
+        using var db = Routes();
+        Assert.Equal("Routes", db.Model.FindEntityType(typeof(Route))!.GetTableName());
     }
 }

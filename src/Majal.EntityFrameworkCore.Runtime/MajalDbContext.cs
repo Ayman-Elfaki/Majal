@@ -218,6 +218,7 @@ public static class MajalEfCoreExtensions
         configurationBuilder.Conventions.Add(_ => new EncapsulatedCollectionConvention());
         configurationBuilder.Conventions.Add(_ => new DeclaredMaxLengthConvention());
         configurationBuilder.Conventions.Add(_ => new InferredIndexConvention());
+        configurationBuilder.Conventions.Add(_ => new TableNamingConvention());
         configurationBuilder.Conventions.Add(_ => new SoftDeleteFilterConvention());
         configurationBuilder.Conventions.Add(services => new SoftDeleteUniqueIndexConvention(services));
         foreach (var scopeConvention in MajalScopes.ConventionsFor(dbContext))
