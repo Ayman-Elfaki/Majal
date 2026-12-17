@@ -49,12 +49,35 @@ public sealed partial class Parcel
     public static Parcel Create(ParcelSize size) => new() { Size = size, Handling = ParcelHandling.Fragile | ParcelHandling.KeepUpright };
 }
 
+[Entity, SoftDeletable]
+public sealed partial class Locker
+{
+    public string Code { get; private set; } = string.Empty;
+
+    public string Serial { get; private set; } = string.Empty;
+
+    public string Site { get; private set; } = string.Empty;
+
+    public static Locker Create(string code, string serial = "", string site = "") =>
+        new() { Code = code, Serial = serial == "" ? Guid.NewGuid().ToString() : serial, Site = site == "" ? Guid.NewGuid().ToString() : site };
+}
+
 public sealed class ParcelContext(DbContextOptions<ParcelContext> options) : MajalDbContext(options)
 {
     public DbSet<Parcel> Parcels => Set<Parcel>();
 
-    protected override void OnModelCreating(ModelBuilder modelBuilder) =>
+    public DbSet<Locker> Lockers => Set<Locker>();
+
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
+    {
         modelBuilder.Entity<Parcel>().Property(p => p.Wrapping).HasConversion<int>();
+        modelBuilder.Entity<Locker>(locker =>
+        {
+            locker.HasIndex(l => l.Code).IsUnique();
+            locker.HasIndex(l => l.Serial).IsUnique().IncludeDeleted();
+            locker.HasIndex(l => l.Site).IsUnique().HasFilter("\"Site\" <> ''");
+        });
+    }
 }
 
 public sealed class MoreHotelPatternTests : IDisposable
@@ -114,5 +137,42 @@ public sealed class MoreHotelPatternTests : IDisposable
 
         Assert.NotEqual(typeof(string), property.GetTypeMapping().Converter?.ProviderClrType);
         Assert.Null(property.GetMaxLength());
+    }
+
+    // Unique indexes of soft-deletable entities
+
+    [Fact]
+    public void UniqueIndexes_OfSoftDeletables_LeaveOutDeletedRows()
+    {
+        using var db = Parcels();
+        var indexes = db.Model.FindEntityType(typeof(Locker))!.GetIndexes()
+            .ToDictionary(i => i.Properties.Single().Name, i => i.GetFilter());
+
+        Assert.Equal("\"DeletedAt\" IS NULL", indexes[nameof(Locker.Code)]);
+        Assert.Null(indexes[nameof(Locker.Serial)]); // IncludeDeleted()
+        Assert.Equal("\"Site\" <> ''", indexes[nameof(Locker.Site)]); // its own filter wins
+    }
+
+    [Fact]
+    public void ADeletedRow_FreesItsUniqueValue_UnlessTheIndexIncludesDeleted()
+    {
+        using (var db = Parcels())
+        {
+            var first = Locker.Create("A1", serial: "S1");
+            db.Lockers.Add(first);
+            db.SaveChanges();
+            db.Lockers.Remove(first);
+            db.SaveChanges();
+        }
+
+        using (var db = Parcels())
+        {
+            db.Lockers.Add(Locker.Create("A1"));
+            db.SaveChanges();
+        }
+
+        using var again = Parcels();
+        again.Lockers.Add(Locker.Create("B2", serial: "S1"));
+        Assert.Throws<DbUpdateException>(() => again.SaveChanges());
     }
 }

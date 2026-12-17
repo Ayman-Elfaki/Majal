@@ -59,8 +59,8 @@ public static class MajalQueryableExtensions
     /// <remarks>
     /// By default the check ignores the query filters, so that soft-deleted rows and rows outside the current scope
     /// clash too, exactly as a plain unique index sees them. Pass <paramref name="ignoreQueryFilters"/> as
-    /// <see langword="false"/> when the index is filtered the same way (for example
-    /// <c>HasFilter(""DeletedAt" IS NULL")</c>), or put the scope into <paramref name="clash"/>. Keep the unique index
+    /// <see langword="false"/> when the index is filtered the same way (a unique index of a soft-deletable entity is,
+    /// through <see cref="SoftDeleteUniqueIndexConvention"/>), or put the scope into <paramref name="clash"/>. Keep the unique index
     /// either way: two concurrent requests can both pass the check.
     /// </remarks>
     public static async global::System.Threading.Tasks.Task EnsureUniqueAsync<TEntity>(

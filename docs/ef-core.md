@@ -56,6 +56,20 @@ Without the base class, call `optionsBuilder.AddMajalInterceptors(clock)` in `On
   new child it reaches through a navigation as an insert, not an update.
 - An aggregate's `Version` is a concurrency token, and its `DomainEvents` are not mapped.
 
+### Unique indexes of soft-deletable entities
+
+`SoftDeleteUniqueIndexConvention` gives every unique index of an `ISoftDeletable` entity the filter
+`"DeletedAt" IS NULL`, written with the provider's quoting and the column's mapped name (a snake_case naming convention
+gives `"deleted_at" IS NULL`). A soft-deleted row then no longer holds its name or slug, so a new row can take it.
+
+```csharp
+builder.HasIndex(b => b.Slug).IsUnique();                     // filtered: a deleted branch frees its slug
+builder.HasIndex(i => i.Number).IsUnique().IncludeDeleted();  // not filtered: invoice numbers are never reused
+builder.HasIndex(r => r.Code).IsUnique().HasFilter("...");    // your own filter wins
+```
+
+Only relational providers have index filters; with others the convention does nothing.
+
 ### Enums are stored as names
 
 `EnumStorageConvention` stores every enum property (nullable ones and those inside complex types too) as its member
@@ -242,8 +256,9 @@ var matches = db.Products.Where(p => EF.Functions.Like(p.Name, LikePattern.Conta
 ones (see [Scopes](scopes.md#global-rows)).
 
 `EnsureUniqueAsync` ignores the query filters by default, so a soft-deleted row or another branch's row clashes, as it
-does in a plain unique index. If the index is filtered the same way (for example `HasFilter("\"DeletedAt\" IS NULL")`),
-pass `ignoreQueryFilters: false`. Keep the unique index either way, because two concurrent requests can both pass the
+does in a plain unique index. If the index is filtered the same way, pass `ignoreQueryFilters: false`. That is the case
+for a unique index of a soft-deletable entity, which `SoftDeleteUniqueIndexConvention` filters (see
+[below](#unique-indexes-of-soft-deletable-entities)) unless it is marked `IncludeDeleted()`. Keep the unique index either way, because two concurrent requests can both pass the
 check.
 
 ## Keyset pagination
@@ -306,6 +321,7 @@ For inline `LocalizedText` and `Localized<T>` values, see the [Translatables Gui
 | `[Entity]` id is `int` | `[Entity]` id is a UUID v7 `Guid`, `protected init` |
 | `AuditableSaveChangesInterceptor`, `ArchivableSaveChangesInterceptor` | `MajalSaveChangesInterceptor` |
 
+| Unique indexes of soft-deletable entities cover deleted rows | They leave deleted rows out; `IncludeDeleted()` keeps them |
 | Enum columns stored as numbers | Stored as member names; mark the enum or property `[StoredAsNumber]` to keep numbers |
 
 Columns change name and type (`ArchivedOn` → `DeletedAt`, `Ordinal` → `SortOrder`, `CreatedOn` → `CreatedAt`, plus
