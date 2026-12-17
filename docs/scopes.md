@@ -73,6 +73,32 @@ Because the filter is named, hotel-wide work can lift it and keep the soft-delet
 var allBranches = await db.Bookings.IgnoreQueryFilters(MajalQueryFilters.ScopeOnly).ToListAsync(ct);
 ```
 
+## The scope itself (`[ScopeRoot]`)
+
+The entity that *is* a scope, such as the `Branch` other entities name in their `BranchId`, has no key property to
+mark: its own id is its key. Mark the type `[ScopeRoot]`, and a restricted scope sees, changes and deletes only the
+branches it holds; only an unrestricted scope adds one.
+
+```csharp
+[Entity, ScopeRoot]
+public partial class Branch { ... }
+
+[Entity]
+public partial class Room
+{
+    [ScopeKey] public Guid BranchId { get; private set; }
+}
+```
+
+Before storing ids a caller sent, check they all name rows the caller can see (the query filters apply, so a branch
+outside the scope or a soft-deleted one counts as missing):
+
+```csharp
+Guard.Against(!await db.Branches.AllVisibleAsync(request.BranchIds, ct), "A branch was not found.", "unknown_branch");
+```
+
+`AllVisibleAsync` works on any entity query; duplicates count once and an empty list passes.
+
 ## Global rows
 
 Rows with a null key apply everywhere, but the filter shows them only to an unrestricted scope. To show a branch its

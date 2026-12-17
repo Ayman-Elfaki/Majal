@@ -60,6 +60,7 @@ public sealed class MajalDomainEventInterceptor : global::Microsoft.EntityFramew
         global::System.Threading.CancellationToken cancellationToken)
     {
         if (context is null) return;
+        MajalReadOnly.EnsureWritable(context);
 
         if (Reacting.TryGetValue(context, out _))
             throw new global::System.InvalidOperationException(

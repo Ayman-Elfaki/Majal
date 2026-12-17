@@ -447,6 +447,24 @@ partial class Product : IEntity<Guid>, IComparable, IComparable<Product>
 Two entities are equal when they have the same runtime type and the same id. A transient entity (one whose id is
 still the default, such as an `int` id before the first save) is equal only to itself.
 
+## Encapsulation
+
+An entity is in charge of its own state. Two analyzers suggest it (both `Info` by default):
+
+| Rule | Reports | Instead |
+| --- | --- | --- |
+| MJ017 | A public `set` or `init` accessor on an `[Entity]` or `[Aggregate]` (or a type derived from one) | A method that keeps the rules, with a `private set`. The code fix makes the accessor private. |
+| MJ018 | A public constructor (or primary constructor) on a concrete entity | A static factory (`Create`) that validates its input, and a private constructor for EF Core. |
+
+A setter an interface requires, a static property, a `required` member (no code fix) and the constructors of an
+abstract entity are left alone. To enforce the rules, raise them in `.editorconfig`:
+
+```ini
+[*.cs]
+dotnet_diagnostic.MJ017.severity = warning
+dotnet_diagnostic.MJ018.severity = warning
+```
+
 ## Foreign keys
 
 For each navigation to another entity, Majal adds the foreign key property (`Customer` → `CustomerId`) with the
@@ -1050,6 +1068,32 @@ Because the filter is named, hotel-wide work can lift it and keep the soft-delet
 var allBranches = await db.Bookings.IgnoreQueryFilters(MajalQueryFilters.ScopeOnly).ToListAsync(ct);
 ```
 
+## The scope itself (`[ScopeRoot]`)
+
+The entity that *is* a scope, such as the `Branch` other entities name in their `BranchId`, has no key property to
+mark: its own id is its key. Mark the type `[ScopeRoot]`, and a restricted scope sees, changes and deletes only the
+branches it holds; only an unrestricted scope adds one.
+
+```csharp
+[Entity, ScopeRoot]
+public partial class Branch { ... }
+
+[Entity]
+public partial class Room
+{
+    [ScopeKey] public Guid BranchId { get; private set; }
+}
+```
+
+Before storing ids a caller sent, check they all name rows the caller can see (the query filters apply, so a branch
+outside the scope or a soft-deleted one counts as missing):
+
+```csharp
+Guard.Against(!await db.Branches.AllVisibleAsync(request.BranchIds, ct), "A branch was not found.", "unknown_branch");
+```
+
+`AllVisibleAsync` works on any entity query; duplicates count once and an empty list passes.
+
 ## Global rows
 
 Rows with a null key apply everywhere, but the filter shows them only to an unrestricted scope. To show a branch its
@@ -1134,6 +1178,49 @@ Every method takes an optional `code` to use instead (for `MaxLength`, only for 
 `negative`) for a negative position, and a generated [state machine](#state-machines-guide) one (code
 `invalid_<enum>_transition`) for a move it doesn't declare. On save, a write outside the data scope throws `ScopeViolationException` (code
 `out_of_scope`).
+
+## The error code catalog
+
+Front ends translate the codes, so the codes are part of the API. Each project that references Majal gets a generated
+`<Assembly>ErrorCodes` class (internal, in the `Majal` namespace; `Hotel.Sales` gives `HotelSalesErrorCodes`) with:
+
+- a constant for every **constant** `code` the project passes to `Guard.*`, `DomainException`, `ConflictException`,
+  `ForbiddenException` or a type derived from `DomainException` (including a base constructor call);
+- the `invalid_<enum>_transition` code of each `[StateMachine]` enum;
+- Majal's own codes (`required`, `too_long`, `not_unique`, `out_of_scope`, ...);
+- `All`, every code in ordinal order.
+
+```csharp
+Guard.Against(order.Lines.Count == 0, "An order needs a line.", "order_empty");
+
+// generated
+internal static class ShopErrorCodes
+{
+    public const string OrderEmpty = "order_empty";
+    ...
+    public static readonly IReadOnlyList<string> All = new string[] { ..., "order_empty", ... };
+}
+```
+
+A test can then check that a front end has a translation for every code:
+
+```csharp
+[Fact]
+public void EveryErrorCodeIsTranslated()
+{
+    var en = JsonNode.Parse(File.ReadAllText("../web/i18n/en.json"))!["errorCodes"]!.AsObject();
+    Assert.Empty(ShopErrorCodes.All.Where(code => !en.ContainsKey(code)));
+}
+```
+
+Codes built at run time (`$"{kind}_missing"`) can't be listed; keep them constant where you can.
+
+Two analyzers check the codes:
+
+| Rule | Severity | Reports |
+| --- | --- | --- |
+| MJ015 | Warning | A code that is not snake_case (`OrderEmpty`, `order-empty`): front ends use it as a translation key. |
+| MJ016 | Info | One code passed with different constant messages: a front end translating it shows only one text. |
 
 ## Mapping to HTTP
 
@@ -1285,14 +1372,31 @@ Majal generates:
 
 - `IReadOnlyList<TimelineEntry> Timeline`, oldest step first, empty for a new entity;
 - `Log(at, event, note = null, actor = null)`, `protected` (`private` on a sealed class), which appends a step;
+- `Log(at, event, Actor<TId> actor, note = null)`, the same with an actor that keeps its id (below);
 - the `ITimelined` interface.
 
-A `TimelineEntry` holds `At`, `Event`, `Note` and `Actor`. The event name is required (a blank one throws a
+A `TimelineEntry` holds `At`, `Event`, `Note`, `Actor`, `ActorId` and `IsSystem`. The event name is required (a blank one throws a
 `DomainException` with code `required`); keep it a stable name such as `confirmed` and translate it in the front end.
 Entries compare by value.
 
 `Log` takes the time as an argument rather than reading a clock, so tests and the persistence layer agree on it. Pass
 the same `now` the command uses.
+
+## Actors
+
+A name alone stops matching once the user renames themselves. Pass an `Actor<TId>` and the entry keeps the id (as
+text) beside the name, and marks steps the system took:
+
+```csharp
+public void Confirm(DateTimeOffset now, Actor<Guid> by) => Log(now, "confirmed", by);
+public void Expire(DateTimeOffset now) => Log(now, "expired", Actor<Guid>.SystemAs("expiry-job"));
+
+reservation.Confirm(now, Actor<Guid>.Of(user.Name, user.Id));
+```
+
+`Actor<TId>.Of(name, id?)` is a person or service (a blank name throws `required`), `Actor<TId>.System` is the
+system named `system`, and `SystemAs(name)` names the job. Actors compare by value. Entries stored before actor ids
+read with `ActorId = null` and `IsSystem = false`.
 
 ## With EF Core
 
@@ -1493,6 +1597,32 @@ public partial record OrderDto;
 > `MapFrom` and `Using` apply to forward mapping (`FromEntity` / `Projection`) only. `ToEntity()` always reconstructs the entity from the factory-method parameters by name.
 
 ---
+
+## String Lengths (`[StringLength]`)
+
+A string member gets `[StringLength(n)]` when the source type declares its length, so model validation and the OpenAPI
+schema enforce the same limit as the domain and the database:
+
+- a `const int Max{Member}Length` on the source type or a base type (any accessibility), or
+- `[MaxLength(n)]` or `[StringLength(n)]` on the source property of the same name.
+
+```csharp
+[Entity]
+public partial class Branch
+{
+    public const int MaxNameLength = 120;
+    public string Name { get; private set; } = "";
+
+    public static Branch Create(string name) =>
+        new() { Name = Guard.MaxLength(name, MaxNameLength, nameof(Name)) };
+}
+
+// BranchDto.Name is generated as:
+// [StringLength(120)] public required string Name { get; init; }
+```
+
+With EF Core, `DeclaredMaxLengthConvention` maps the same constant to the column length (see
+[EF Core](ef-core.md#declared-string-lengths)), so one constant drives all three.
 
 ## Excluding Properties & Types
 
@@ -1733,6 +1863,66 @@ Without the base class, call `optionsBuilder.AddMajalInterceptors(clock)` in `On
   new child it reaches through a navigation as an insert, not an update.
 - An aggregate's `Version` is a concurrency token, and its `DomainEvents` are not mapped.
 
+### Unique indexes of soft-deletable entities
+
+`SoftDeleteUniqueIndexConvention` gives every unique index of an `ISoftDeletable` entity the filter
+`"DeletedAt" IS NULL`, written with the provider's quoting and the column's mapped name (a snake_case naming convention
+gives `"deleted_at" IS NULL`). A soft-deleted row then no longer holds its name or slug, so a new row can take it.
+
+```csharp
+builder.HasIndex(b => b.Slug).IsUnique();                     // filtered: a deleted branch frees its slug
+builder.HasIndex(i => i.Number).IsUnique().IncludeDeleted();  // not filtered: invoice numbers are never reused
+builder.HasIndex(r => r.Code).IsUnique().HasFilter("...");    // your own filter wins
+```
+
+Only relational providers have index filters; with others the convention does nothing.
+
+### Declared string lengths
+
+`DeclaredMaxLengthConvention` limits a string property to the `const int Max{Property}Length` its type (or a base type,
+or the complex type that holds it) declares: `public const int MaxSlugLength = 80;` makes `Slug` an 80-character
+column. The same constant feeds `Guard.MaxLength` in the domain and `[StringLength]` on `[DtoFor]` DTOs (see
+[DTOs](dtos.md#string-lengths-stringlength)). `HasMaxLength`, `[MaxLength]` and `[StringLength]` win over it.
+
+### Enums are stored as names
+
+`EnumStorageConvention` stores every enum property (nullable ones and those inside complex types too) as its member
+name, in a string column as wide as the longest name. A dump then reads on its own, and reordering or inserting members
+cannot change what stored rows mean. Renaming a member does change them, so treat member names as persisted.
+
+It leaves an enum as a number when:
+
+- the enum is `[Flags]`;
+- the enum or the property is marked `[StoredAsNumber]`;
+- the property is configured explicitly (`HasConversion<int>()`, `HasMaxLength(...)` wins over the computed width), or
+  already has a value converter (a value object).
+
+```csharp
+[StoredAsNumber]
+public enum Priority { Low, High }
+
+public sealed partial class Parcel
+{
+    public ParcelSize Size { get; private set; }        // "Small", "ExtraLarge": nvarchar(10)
+    [StoredAsNumber] public Color Color { get; private set; }
+}
+```
+
+The migration `dotnet ef` scaffolds for an existing enum column only changes its type, and the column keeps the
+numbers (`"0"`, `"1"`), which then fail to read. Add the conversion to it yourself, as the EShop sample's
+`MoreHotelPatterns` migration does:
+
+```csharp
+migrationBuilder.Sql("""
+    UPDATE "Orders" SET "Status" = CASE CAST("Status" AS TEXT)
+        WHEN '0' THEN 'Placed' WHEN '1' THEN 'Paid' WHEN '2' THEN 'Shipped'
+        WHEN '3' THEN 'Delivered' WHEN '4' THEN 'Canceled' ELSE "Status" END;
+    """);
+```
+
+On SQLite the update can run before or after the table rebuild. On other databases, change the type first, then
+update, or mark the enum `[StoredAsNumber]` to keep the numbers.
+
 ## Saving: `MajalSaveChangesInterceptor`
 
 One pass over the change tracker on every save, with the time read once from the context's `TimeProvider`:
@@ -1745,6 +1935,45 @@ One pass over the change tracker on every save, with the time read once from the
 4. An aggregate that called `Touch()` is saved as modified even when only its children changed.
 5. A modified aggregate gets its `Version` incremented, so a concurrent save based on the old version fails with
    `DbUpdateConcurrencyException`.
+
+## Read-only contexts
+
+A `MajalDbContext` is read-only when its `IsReadOnly` is `true`: its queries don't track what they load (less memory,
+no change detection), and `SaveChanges` throws a `MajalReadOnlyException` before any reaction runs, so a read endpoint
+that writes by mistake fails loudly instead of committing.
+
+It starts as the scope's `IMajalReadOnlyHint` says. In an ASP.NET Core project, one call registers a hint that treats
+`GET`, `HEAD` and `OPTIONS` requests as read-only:
+
+```csharp
+builder.Services.AddDbContext<AppDbContext>(...);
+builder.Services.AddMajalReadOnlyRequests();
+```
+
+Outside a request (a background job), the hint says nothing and the context tracks and saves as usual. One context can
+still opt out (`db.IsReadOnly = false`), or opt in without a hint (`db.IsReadOnly = true`). For other hosts, such as a
+message handler that only reads, register your own hint with `services.AddMajalReadOnlyHint<THint>()`.
+
+`AddMajalReadOnlyRequests` and `MajalReadOnlyRequestHint` are emitted only into projects that reference ASP.NET Core
+(`Microsoft.AspNetCore.App`), so `Majal.EntityFrameworkCore` itself does not depend on it. The hint is read when the
+context is created by `AddDbContext` (or a scoped factory), and again whenever `Services` is set. A pooled context,
+or one from a singleton factory, is created from the root provider, which is in no request: it starts writable and
+takes the read-only state only from `Services`, set per lease, and ends it when it goes back to the pool.
+
+## One context per scope
+
+A request that ends up with two contexts of one type splits its unit of work: the second sees none of the first one's
+tracked changes and saves in a transaction of its own. Opt in to a guard that notices:
+
+```csharp
+builder.Services.AddMajalContextGuard();                            // logs a warning
+builder.Services.AddMajalContextGuard(MajalContextGuardMode.Throw); // or refuses, e.g. in tests and development
+```
+
+A second `MajalDbContext` of the same type created in one DI scope (with `new` and the scope's options, or a scoped
+factory) is logged under the category `Majal.MajalContextGuard`, or throws an `InvalidOperationException` from its
+constructor. Resolving the scope's context again is the same context and is fine, contexts of different types are
+counted apart, and contexts made from the root provider (pooling, a singleton `IDbContextFactory`) are not counted.
 
 ## Domain event reactions: `MajalDomainEventInterceptor`
 
@@ -1825,6 +2054,37 @@ entries an expiry so they recover on their own. Majal ships no cache, so
 the invalidator decides what a tag means. Bulk `ExecuteUpdate` and `ExecuteDelete` calls (such as `ReorderAsync`)
 bypass interceptors, so invalidate after those yourself.
 
+## Encrypted columns (`[Protected]`)
+
+A `[Protected]` string property is stored encrypted with ASP.NET Core Data Protection, and reads as plain text:
+
+```csharp
+[Entity]
+public partial class PaymentGateway
+{
+    [Protected] public string ApiKey { get; private set; } = "";
+    [Protected(Purpose = "webhook-secret")] public string? WebhookSecret { get; private set; }
+}
+
+builder.Services.AddDataProtection();          // persist the keys (PersistKeysTo...) in production
+builder.Services.AddDbContext<AppDbContext>(...);
+```
+
+Each property is protected with its own purpose (`Majal.Protected` + `<Entity>.<Property>`, or the `Purpose` you give),
+so a ciphertext copied to another column doesn't open there. Set `Purpose` before renaming the entity or the property,
+or the values stored so far no longer open.
+
+- The context takes the `IDataProtectionProvider` of its application services (`AddDbContext`, or `Services` for pooled
+  contexts and `new`); without one, building the model throws. Another context calls
+  `configurationBuilder.UseMajalDataProtection(provider)` in `ConfigureConventions`.
+- The model is built once per context type, with the provider of the first context: use the application's singleton
+  provider, not one per scope.
+- A value that no longer opens (its key was lost) throws a `CryptographicException` when the row loads.
+- The ciphertext changes on every save, so the column can't be searched, compared or uniquely indexed by its value.
+
+This support is emitted only into projects that reference Data Protection (`Microsoft.AspNetCore.App`, or the
+`Microsoft.AspNetCore.DataProtection` package), so `Majal.EntityFrameworkCore` itself does not depend on it.
+
 ## Value Objects
 
 Majal generates EF Core value converters for all your `[ValueObject]` types and registers them through `UseMajal(...)`.
@@ -1895,9 +2155,35 @@ var matches = db.Products.Where(p => EF.Functions.Like(p.Name, LikePattern.Conta
 ones (see [Scopes](scopes.md#global-rows)).
 
 `EnsureUniqueAsync` ignores the query filters by default, so a soft-deleted row or another branch's row clashes, as it
-does in a plain unique index. If the index is filtered the same way (for example `HasFilter("\"DeletedAt\" IS NULL")`),
-pass `ignoreQueryFilters: false`. Keep the unique index either way, because two concurrent requests can both pass the
+does in a plain unique index. If the index is filtered the same way, pass `ignoreQueryFilters: false`. That is the case
+for a unique index of a soft-deletable entity, which `SoftDeleteUniqueIndexConvention` filters (see
+[below](#unique-indexes-of-soft-deletable-entities)) unless it is marked `IncludeDeleted()`. Keep the unique index either way, because two concurrent requests can both pass the
 check.
+
+### Search
+
+Mark the string properties a free-text search looks in with `[Searchable]`, and `Search(term)` keeps the rows where
+any of them contains the term. The term is trimmed and its `%`, `_` and `\` are matched literally (`LikePattern`), a
+`null` column never matches, and a blank term leaves the query as it is, so a list endpoint needs no `if`:
+
+```csharp
+[Entity]
+public partial class Customer
+{
+    [Searchable] public string Name { get; private set; } = "";
+    [Searchable] public string? Email { get; private set; }
+}
+
+var page = await db.Customers
+    .Search(query.Search)                          // Name or Email contains the term
+    .WhereIf(query.Status is not null, c => c.Status == query.Status)
+    .OrderBy(c => c.Name)
+    .ToKeysetPageAsync(...);
+```
+
+Whether the match ignores case depends on the column's collation: SQLite's `LIKE` and SQL Server's default collations
+ignore it, PostgreSQL's `LIKE` does not, so give the searchable columns a case-insensitive collation (or `citext`)
+there. Only string properties can be `[Searchable]`; `Search` throws on an entity with none.
 
 ## Keyset pagination
 
@@ -1958,6 +2244,9 @@ For inline `LocalizedText` and `Localized<T>` values, see the [Translatables Gui
 | `[Aggregate]` raises `object` | `[Aggregate]` raises `IDomainEvent` |
 | `[Entity]` id is `int` | `[Entity]` id is a UUID v7 `Guid`, `protected init` |
 | `AuditableSaveChangesInterceptor`, `ArchivableSaveChangesInterceptor` | `MajalSaveChangesInterceptor` |
+
+| Unique indexes of soft-deletable entities cover deleted rows | They leave deleted rows out; `IncludeDeleted()` keeps them |
+| Enum columns stored as numbers | Stored as member names; add a migration that converts the numbers to names (see "Enums are stored as names"), or mark the enum or property `[StoredAsNumber]` to keep numbers |
 
 Columns change name and type (`ArchivedOn` → `DeletedAt`, `Ordinal` → `SortOrder`, `CreatedOn` → `CreatedAt`, plus
 `Version` on aggregates), so add a migration. Keep `[assembly: EntityOptions(DefaultIdType = typeof(int))]` if your

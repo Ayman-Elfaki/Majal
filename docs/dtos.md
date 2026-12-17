@@ -132,6 +132,32 @@ public partial record OrderDto;
 
 ---
 
+## String Lengths (`[StringLength]`)
+
+A string member gets `[StringLength(n)]` when the source type declares its length, so model validation and the OpenAPI
+schema enforce the same limit as the domain and the database:
+
+- a `const int Max{Member}Length` on the source type or a base type (any accessibility), or
+- `[MaxLength(n)]` or `[StringLength(n)]` on the source property of the same name.
+
+```csharp
+[Entity]
+public partial class Branch
+{
+    public const int MaxNameLength = 120;
+    public string Name { get; private set; } = "";
+
+    public static Branch Create(string name) =>
+        new() { Name = Guard.MaxLength(name, MaxNameLength, nameof(Name)) };
+}
+
+// BranchDto.Name is generated as:
+// [StringLength(120)] public required string Name { get; init; }
+```
+
+With EF Core, `DeclaredMaxLengthConvention` maps the same constant to the column length (see
+[EF Core](ef-core.md#declared-string-lengths)), so one constant drives all three.
+
 ## Excluding Properties & Types
 
 ### Ignoring Individual Properties (`[DtoIgnore]`)

@@ -371,7 +371,7 @@ public sealed class DtoForGenerator : IIncrementalGenerator
             null,
             context.IsRecord,
             [],
-            [.. parameters],
+            [.. parameters.Select(p => WithMaxLength(p, context.SourceSymbol))],
             nestedDtosResult,
             context.SourceSymbol.ToDisplayString(FullPropertyTypeFormat),
             context.SourceSymbol.Name,
@@ -470,6 +470,46 @@ public sealed class DtoForGenerator : IIncrementalGenerator
         var lines = content.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
         return $"/// <summary>\n{string.Join("\n", lines.Select(l => "/// " + l.Trim()))}\n/// </summary>";
     }
+
+    /// <summary>
+    /// Carries the length a string member is limited to in the source type over to the DTO member: a
+    /// <c>const int Max{Name}Length</c> on the source type (or a base type), or <c>[MaxLength]</c>/<c>[StringLength]</c>
+    /// on the source property of the same name.
+    /// </summary>
+    private static ParameterData WithMaxLength(ParameterData parameter, INamedTypeSymbol sourceSymbol)
+    {
+        if (parameter.MaxLength is not null || !IsString(parameter.Declaration.Type)) return parameter;
+
+        var name = ToPascalCase(parameter.Declaration.Name);
+        for (var type = sourceSymbol; type is not null; type = type.BaseType)
+        {
+            foreach (var member in type.GetMembers($"Max{name}Length"))
+            {
+                if (member is IFieldSymbol { IsConst: true, Type.SpecialType: SpecialType.System_Int32, ConstantValue: int max })
+                    return parameter with { MaxLength = max };
+            }
+
+            foreach (var member in type.GetMembers(name))
+            {
+                if (member is not IPropertySymbol property) continue;
+                foreach (var attribute in property.GetAttributes())
+                {
+                    if (attribute.AttributeClass is not { } attributeClass ||
+                        attributeClass.ContainingNamespace?.ToDisplayString() != "System.ComponentModel.DataAnnotations" ||
+                        attributeClass.Name is not ("MaxLengthAttribute" or "StringLengthAttribute") ||
+                        attribute.ConstructorArguments.Length != 1 ||
+                        attribute.ConstructorArguments[0].Value is not int length)
+                        continue;
+                    return parameter with { MaxLength = length };
+                }
+            }
+        }
+
+        return parameter;
+    }
+
+    private static bool IsString(string type) =>
+        type.TrimEnd('?') is "string" or "global::System.String" or "System.String";
 
     private static ParameterData? ResolveSynthesizedMember(
         INamedTypeSymbol sourceSymbol,

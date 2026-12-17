@@ -104,7 +104,7 @@ public sealed class StateMachineGenerator : IIncrementalGenerator
         return true;
     }
 
-    private static string SnakeCase(string name)
+    internal static string SnakeCase(string name)
     {
         var builder = new StringBuilder(name.Length + 4);
         for (var i = 0; i < name.Length; i++)

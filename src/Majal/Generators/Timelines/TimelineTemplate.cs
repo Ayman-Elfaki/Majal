@@ -31,6 +31,22 @@ public sealed class TimelineTemplate(TypeShape shape) : BaseTemplate
         WriteLine("Timeline = timeline.AsReadOnly();");
         PopIndent();
         WriteLine("}");
+        WriteLine("");
+        WriteLine("/// <summary>Appends a step done by <paramref name=\"actor\"/> to <see cref=\"Timeline\"/>, keeping their id beside their name.</summary>");
+        WriteLine("/// <param name=\"at\">When the step happened.</param>");
+        WriteLine("/// <param name=\"event\">What happened, as a stable name such as <c>confirmed</c>.</param>");
+        WriteLine("/// <param name=\"actor\">Who did it.</param>");
+        WriteLine("/// <param name=\"note\">An optional free-text note, such as a cancellation reason.</param>");
+        WriteLine($"{(shape.IsSealed ? "private" : "protected")} void Log<TActorId>({SystemNamespace}.DateTimeOffset at, {StringType} @event, {MajalNamespace}.Actor<TActorId> actor, {StringType}? note = null)");
+        WriteLine($"    where TActorId : struct, {SystemNamespace}.IEquatable<TActorId>");
+        WriteLine("{");
+        PushIndent();
+        WriteLine($"var timeline = new {GenericsNamespace}.List<{entry}>(Timeline.Count + 1);");
+        WriteLine("timeline.AddRange(Timeline);");
+        WriteLine($"timeline.Add({entry}.By(at, @event, actor, note));");
+        WriteLine("Timeline = timeline.AsReadOnly();");
+        PopIndent();
+        WriteLine("}");
         }
 
         return ToString();

@@ -179,6 +179,10 @@ export interface TimelineEntry {
   event: string
   note: string | null
   actor: string | null
+  /** The id of who did it, when the step was logged with an `Actor<TId>`. */
+  actorId: string | null
+  /** Whether the system did it rather than a person. */
+  isSystem: boolean
 }
 
 /** Body for `POST /orders/{id}/status`: `version` is the one the page read, so a stale page gets a 409. */

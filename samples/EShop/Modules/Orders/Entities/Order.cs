@@ -50,7 +50,8 @@ public partial class Order
             Payment = paymentMethod
         };
 
-        order.Log(placedAt, "placed");
+        // An Actor keeps the customer's id beside their name, so the step still matches them after a rename.
+        order.Log(placedAt, "placed", Actor<Guid>.Of((string)customer.Name, customer.Id));
         order.Raise(new OrderPlaced(order.Id, customer.Id, total));
         return order;
     }

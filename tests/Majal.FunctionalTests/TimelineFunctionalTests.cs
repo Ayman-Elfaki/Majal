@@ -13,6 +13,10 @@ public partial class Booking
     public static Booking Blank() => new();
 
     public void Cancel(DateTimeOffset at, string reason) => Log(at, "canceled", reason);
+
+    public void Confirm(DateTimeOffset at, Actor<Guid> by) => Log(at, "confirmed", by);
+
+    public void Expire(DateTimeOffset at) => Log(at, "expired", Actor<Guid>.SystemAs("expiry-job"), "unpaid");
 }
 
 public class TimelineFunctionalTests
@@ -35,6 +39,44 @@ public class TimelineFunctionalTests
     }
 
     [Fact]
+    public void Log_WithAnActor_KeepsTheirIdBesideTheirName()
+    {
+        var sara = Guid.Parse("0196b0d0-0000-7000-8000-000000000001");
+        var booking = Booking.Blank();
+
+        booking.Confirm(Start, Actor<Guid>.Of("Sara", sara));
+        booking.Expire(Start.AddDays(1));
+
+        Assert.Equal(
+            [new TimelineEntry(Start, "confirmed", actor: "Sara", actorId: sara.ToString()),
+             new TimelineEntry(Start.AddDays(1), "expired", "unpaid", "expiry-job", isSystem: true)],
+            booking.Timeline);
+    }
+
+    [Fact]
+    public void Actors_AreValues()
+    {
+        var id = Guid.NewGuid();
+
+        Assert.Equal(Actor<Guid>.Of("Sara", id), Actor<Guid>.Of(" Sara ", id));
+        Assert.NotEqual(Actor<Guid>.Of("Sara", id), Actor<Guid>.Of("Sara"));
+        Assert.True(Actor<Guid>.System.IsSystem);
+        Assert.Null(Actor<Guid>.System.Id);
+        Assert.Equal("required", Assert.Throws<DomainException>(() => Actor<Guid>.Of(" ")).Code);
+    }
+
+    [Fact]
+    public void EntriesStoredBeforeActorIds_StillRead()
+    {
+        var options = new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web);
+
+        var entry = System.Text.Json.JsonSerializer.Deserialize<TimelineEntry>(
+            """{"at":"2026-01-01T09:00:00+00:00","event":"made","note":null,"actor":"Sara"}""", options);
+
+        Assert.Equal(new TimelineEntry(Start, "made", actor: "Sara"), entry);
+    }
+
+    [Fact]
     public void ANewEntity_HasAnEmptyTimeline() => Assert.Empty(Booking.Blank().Timeline);
 
     [Fact]
@@ -44,7 +86,7 @@ public class TimelineFunctionalTests
     [Fact]
     public void Entries_RoundTripThroughJson()
     {
-        var entry = new TimelineEntry(Start, "made", "note", "Sara");
+        var entry = new TimelineEntry(Start, "made", "note", "Sara", "42", isSystem: true);
         var options = new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web);
 
         var json = System.Text.Json.JsonSerializer.Serialize(entry, options);

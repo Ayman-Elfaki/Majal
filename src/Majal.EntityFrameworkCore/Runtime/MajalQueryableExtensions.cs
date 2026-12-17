@@ -59,8 +59,8 @@ public static class MajalQueryableExtensions
     /// <remarks>
     /// By default the check ignores the query filters, so that soft-deleted rows and rows outside the current scope
     /// clash too, exactly as a plain unique index sees them. Pass <paramref name="ignoreQueryFilters"/> as
-    /// <see langword="false"/> when the index is filtered the same way (for example
-    /// <c>HasFilter(""DeletedAt" IS NULL")</c>), or put the scope into <paramref name="clash"/>. Keep the unique index
+    /// <see langword="false"/> when the index is filtered the same way (a unique index of a soft-deletable entity is,
+    /// through <see cref="SoftDeleteUniqueIndexConvention"/>), or put the scope into <paramref name="clash"/>. Keep the unique index
     /// either way: two concurrent requests can both pass the check.
     /// </remarks>
     public static async global::System.Threading.Tasks.Task EnsureUniqueAsync<TEntity>(
@@ -131,6 +131,34 @@ public static class MajalQueryableExtensions
 
         return global::System.Linq.Queryable.Where(unfiltered,
             global::System.Linq.Expressions.Expression.Lambda<global::System.Func<TEntity, bool>>(visible, entity));
+    }
+
+    /// <summary>
+    /// Whether every id in <paramref name="ids"/> names a row of <paramref name="source"/> that the caller can see (the
+    /// query filters apply: soft-deleted rows and rows outside the scope count as missing). Duplicates count once, and an
+    /// empty list passes. Use it before storing references, such as the branches a coupon applies to.
+    /// </summary>
+    public static async global::System.Threading.Tasks.Task<bool> AllVisibleAsync<TEntity, TId>(
+        this global::System.Linq.IQueryable<TEntity> source,
+        global::System.Collections.Generic.IEnumerable<TId> ids,
+        global::System.Threading.CancellationToken cancellationToken = default)
+        where TEntity : class, IEntity<TId>
+    {
+        if (source is null) throw new global::System.ArgumentNullException(nameof(source));
+        if (ids is null) throw new global::System.ArgumentNullException(nameof(ids));
+
+        var distinct = global::System.Linq.Enumerable.ToList(global::System.Linq.Enumerable.Distinct(ids));
+        if (distinct.Count == 0) return true;
+
+        var entity = global::System.Linq.Expressions.Expression.Parameter(typeof(TEntity), "e");
+        var contains = global::System.Linq.Expressions.Expression.Call(
+            typeof(global::System.Linq.Enumerable), nameof(global::System.Linq.Enumerable.Contains), [typeof(TId)],
+            Parameter<global::System.Collections.Generic.IEnumerable<TId>>(distinct, typeof(global::System.Collections.Generic.IEnumerable<TId>)),
+            global::System.Linq.Expressions.Expression.Property(entity, nameof(IEntity<TId>.Id)));
+        var found = await global::Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions.CountAsync(
+            source, global::System.Linq.Expressions.Expression.Lambda<global::System.Func<TEntity, bool>>(contains, entity),
+            cancellationToken).ConfigureAwait(false);
+        return found == distinct.Count;
     }
 
     private static global::System.Linq.Expressions.Expression IdEquals<TEntity, TId>(
