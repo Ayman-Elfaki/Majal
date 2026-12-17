@@ -1744,7 +1744,9 @@ public sealed partial class LoginAttempt;
 entity's own `[DatabaseSchema]`, otherwise from the longest matching namespace. Explicit configuration (`ToTable`,
 `[Table]`) wins, derived types in a hierarchy keep their root's table, and views, SQL queries, functions, owned and
 shared-type entities are left alone. Name one entity's table with `[Table("sms")]` (it keeps the schema from
-`[DatabaseSchema]`), or give the plurals of irregular words in `options.Tables.Pluralize`, which is handed the last word
+`[DatabaseSchema]`; when entities in different schemas share a table name, as one `settings` table per module, give
+the schema too, `[Table("settings", Schema = "billing")]`, or EF Core first sees them as one shared table and marks
+their columns as generated on update), or give the plurals of irregular words in `options.Tables.Pluralize`, which is handed the last word
 of the type name as spelled there and returns `null` for the English rules:
 
 ```csharp
