@@ -20,7 +20,8 @@ public class DomainEventReactionRegistrationTemplate(
         WriteLine("{");
         PushIndent();
         WriteLine("/// <summary>");
-        WriteLine("/// Registers every <see cref=\"IDomainEventReaction{TEvent}\"/> declared in this project as a scoped service, once");
+        WriteLine("/// Registers every <see cref=\"IDomainEventReaction{TEvent}\"/> and <see cref=\"IDomainEventReaction{TEvent, TContext}\"/>");
+        WriteLine("/// declared in this project as a scoped service, once");
         WriteLine("/// even when called again. Reactions from other projects are registered by those projects' own method.");
         WriteLine("/// </summary>");
         WriteLine("/// <param name=\"services\">The service collection.</param>");
@@ -34,7 +35,7 @@ public class DomainEventReactionRegistrationTemplate(
         foreach (var registration in registrations)
         {
             WriteLine("global::Microsoft.Extensions.DependencyInjection.Extensions.ServiceCollectionDescriptorExtensions.TryAddEnumerable(services,");
-            WriteLine($"    global::Microsoft.Extensions.DependencyInjection.ServiceDescriptor.Scoped<global::Majal.IDomainEventReaction<{registration.Event}>, {registration.Reaction}>());");
+            WriteLine($"    global::Microsoft.Extensions.DependencyInjection.ServiceDescriptor.Scoped<{registration.Contract}, {registration.Reaction}>());");
         }
 
         WriteLine("return services;");

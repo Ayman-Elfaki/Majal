@@ -45,6 +45,31 @@ public sealed class ShipmentContext(DbContextOptions<ShipmentContext> options) :
         modelBuilder.Entity<Shipment>().Property(s => s.Labels).HasJsonConversion();
 }
 
+public sealed class SavingContexts
+{
+    public List<DbContext> Seen { get; } = [];
+}
+
+// Handed the saving context, so it never changes another instance of it.
+public sealed class RestockInSavingContext : IDomainEventReaction<StockRanLow, InventoryContext>
+{
+    public Task ReactAsync(StockRanLow low, InventoryContext db, CancellationToken cancellationToken)
+    {
+        db.Restocks.Add(RestockRequest.For(low.Product));
+        return Task.CompletedTask;
+    }
+}
+
+// Registered for a base type of the context, so it runs for every Majal context.
+public sealed class RecordSavingContext(SavingContexts seen) : IDomainEventReaction<StockRanLow, MajalDbContext>
+{
+    public Task ReactAsync(StockRanLow low, MajalDbContext db, CancellationToken cancellationToken)
+    {
+        seen.Seen.Add(db);
+        return Task.CompletedTask;
+    }
+}
+
 public sealed class HotelPatternTests : IDisposable
 {
     private static readonly DateTimeOffset Start = new(2026, 1, 1, 9, 0, 0, TimeSpan.Zero);
@@ -94,6 +119,52 @@ public sealed class HotelPatternTests : IDisposable
         Assert.Contains(services, d => d.ServiceType == typeof(IDomainEventReaction<StockRanLow>) &&
                                        d.ImplementationType == typeof(RequestRestock) &&
                                        d.Lifetime == ServiceLifetime.Scoped);
+    }
+
+    [Fact]
+    public async Task ContextReactions_ChangeTheContextBeingSaved_EvenOneCreatedWithNew()
+    {
+        using var connection = new SqliteConnection("Data Source=:memory:");
+        connection.Open();
+        await using var services = new ServiceCollection()
+            .AddSingleton<SavingContexts>()
+            .AddScoped<IDomainEventReaction<StockRanLow, InventoryContext>, RestockInSavingContext>()
+            .AddScoped<IDomainEventReaction<StockRanLow, MajalDbContext>, RecordSavingContext>()
+            .BuildServiceProvider();
+        var options = new DbContextOptionsBuilder<InventoryContext>()
+            .UseSqlite(connection)
+            .UseApplicationServiceProvider(services)
+            .Options;
+
+        await using (var setup = new InventoryContext(options))
+        {
+            await setup.Database.EnsureCreatedAsync(TestContext.Current.CancellationToken);
+            setup.Stock.Add(StockItem.Of("Tea", 3));
+            await setup.SaveChangesAsync(TestContext.Current.CancellationToken);
+        }
+
+        await using (var db = new InventoryContext(options))
+        {
+            var tea = await db.Stock.SingleAsync(TestContext.Current.CancellationToken);
+            tea.Take(2);
+            await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+            Assert.Same(db, Assert.Single(services.GetRequiredService<SavingContexts>().Seen));
+        }
+
+        await using var check = new InventoryContext(options);
+        Assert.Equal("Tea", (await check.Restocks.SingleAsync(TestContext.Current.CancellationToken)).Product);
+    }
+
+    [Fact]
+    public void GeneratedRegistration_AddsContextReactions()
+    {
+        var services = new ServiceCollection().AddMajalEntityFrameworkCoreTestsDomainEventReactions();
+
+        Assert.Contains(services, d => d.ServiceType == typeof(IDomainEventReaction<StockRanLow, InventoryContext>) &&
+                                       d.ImplementationType == typeof(RestockInSavingContext));
+        Assert.Contains(services, d => d.ServiceType == typeof(IDomainEventReaction<StockRanLow, MajalDbContext>) &&
+                                       d.ImplementationType == typeof(RecordSavingContext));
     }
 
     // AssertVersion

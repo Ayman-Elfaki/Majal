@@ -46,10 +46,6 @@ builder.Host.UseWolverine(options =>
     options.Discovery.IncludeAssembly(typeof(EShopDbContext).Assembly);
     options.CodeGeneration.AlwaysUseServiceLocationFor<ILocaleProvider<CultureInfo>>();
     options.CodeGeneration.AlwaysUseServiceLocationFor<DbContextOptions<EShopDbContext>>();
-    // Resolve the context from the request's scope rather than letting Wolverine construct it, so that domain event
-    // reactions (resolved from the same scope) change the context that is being saved.
-    options.CodeGeneration.AlwaysUseServiceLocationFor<EShopDbContext>();
-    
 });
 
 builder.Services.AddWolverineHttp();

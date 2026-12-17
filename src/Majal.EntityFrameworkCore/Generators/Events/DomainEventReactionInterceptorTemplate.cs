@@ -18,8 +18,9 @@ public class DomainEventReactionInterceptorTemplate : BaseTemplate
         #nullable enable
 
         /// <summary>
-        /// Runs the <see cref="IDomainEventReaction{TEvent}"/> services registered for the domain events of the tracked
-        /// aggregates before a save, so that their changes are written in the same save and a failing reaction aborts it.
+        /// Runs the <see cref="IDomainEventReaction{TEvent}"/> and <see cref="IDomainEventReaction{TEvent, TContext}"/>
+        /// services registered for the domain events of the tracked aggregates before a save, so that their changes are
+        /// written in the same save and a failing reaction aborts it. The second form is handed the saving context.
         /// </summary>
         /// <remarks>
         /// Each reaction handles an event once: when one fails, the next save runs it again but not the reactions that
@@ -38,7 +39,7 @@ public class DomainEventReactionInterceptorTemplate : BaseTemplate
             private static readonly global::System.Runtime.CompilerServices.ConditionalWeakTable<object, EventProgress> Progress = new();
             private static readonly global::System.Runtime.CompilerServices.ConditionalWeakTable<global::Microsoft.EntityFrameworkCore.DbContext, object> Reacting = new();
             private static readonly global::System.Collections.Concurrent.ConcurrentDictionary<global::System.Type, global::System.Func<object, global::System.Collections.IEnumerable>?> EventReaders = new();
-            private static readonly global::System.Collections.Concurrent.ConcurrentDictionary<global::System.Type, global::System.Func<global::System.IServiceProvider, object, EventProgress, global::System.Threading.CancellationToken, global::System.Threading.Tasks.Task>> Invokers = new();
+            private static readonly global::System.Collections.Concurrent.ConcurrentDictionary<(global::System.Type Event, global::System.Type Context), global::System.Func<global::System.IServiceProvider, global::Microsoft.EntityFrameworkCore.DbContext, object, EventProgress, global::System.Threading.CancellationToken, global::System.Threading.Tasks.Task>> Invokers = new();
             private static readonly object Marker = new();
 
             private readonly global::System.IServiceProvider? _services;
@@ -102,7 +103,7 @@ public class DomainEventReactionInterceptorTemplate : BaseTemplate
                         foreach (var domainEvent in pending)
                         {
                             var progress = Progress.GetValue(domainEvent, static _ => new EventProgress());
-                            await Invokers.GetOrAdd(domainEvent.GetType(), CreateInvoker)(services, domainEvent, progress, cancellationToken)
+                            await Invokers.GetOrAdd((domainEvent.GetType(), context.GetType()), CreateInvoker)(services, context, domainEvent, progress, cancellationToken)
                                 .ConfigureAwait(false);
                             progress.Done = true;
                         }
@@ -157,16 +158,34 @@ public class DomainEventReactionInterceptorTemplate : BaseTemplate
                 return null;
             }
 
-            private static global::System.Func<global::System.IServiceProvider, object, EventProgress, global::System.Threading.CancellationToken, global::System.Threading.Tasks.Task> CreateInvoker(global::System.Type eventType) =>
-                (global::System.Func<global::System.IServiceProvider, object, EventProgress, global::System.Threading.CancellationToken, global::System.Threading.Tasks.Task>)
-                global::System.Delegate.CreateDelegate(
-                    typeof(global::System.Func<global::System.IServiceProvider, object, EventProgress, global::System.Threading.CancellationToken, global::System.Threading.Tasks.Task>),
+            // Runs the event's reactions: first IDomainEventReaction<TEvent>, then IDomainEventReaction<TEvent, TContext> for the
+            // saving context's type and each of its base types.
+            private static global::System.Func<global::System.IServiceProvider, global::Microsoft.EntityFrameworkCore.DbContext, object, EventProgress, global::System.Threading.CancellationToken, global::System.Threading.Tasks.Task> CreateInvoker((global::System.Type Event, global::System.Type Context) key)
+            {
+                var steps = new global::System.Collections.Generic.List<global::System.Func<global::System.IServiceProvider, global::Microsoft.EntityFrameworkCore.DbContext, object, EventProgress, global::System.Threading.CancellationToken, global::System.Threading.Tasks.Task>>
+                {
+                    Step(nameof(ReactAllAsync), key.Event),
+                };
+                for (var type = key.Context; type is not null && typeof(global::Microsoft.EntityFrameworkCore.DbContext).IsAssignableFrom(type); type = type.BaseType)
+                    if (!type.ContainsGenericParameters) steps.Add(Step(nameof(ReactWithContextAsync), key.Event, type));
+
+                return async (services, context, domainEvent, progress, cancellationToken) =>
+                {
+                    foreach (var step in steps)
+                        await step(services, context, domainEvent, progress, cancellationToken).ConfigureAwait(false);
+                };
+            }
+
+            private static global::System.Func<global::System.IServiceProvider, global::Microsoft.EntityFrameworkCore.DbContext, object, EventProgress, global::System.Threading.CancellationToken, global::System.Threading.Tasks.Task> Step(string method, params global::System.Type[] typeArguments) =>
+                (global::System.Func<global::System.IServiceProvider, global::Microsoft.EntityFrameworkCore.DbContext, object, EventProgress, global::System.Threading.CancellationToken, global::System.Threading.Tasks.Task>)global::System.Delegate.CreateDelegate(
+                    typeof(global::System.Func<global::System.IServiceProvider, global::Microsoft.EntityFrameworkCore.DbContext, object, EventProgress, global::System.Threading.CancellationToken, global::System.Threading.Tasks.Task>),
                     typeof(MajalDomainEventInterceptor)
-                        .GetMethod(nameof(ReactAllAsync), global::System.Reflection.BindingFlags.NonPublic | global::System.Reflection.BindingFlags.Static)!
-                        .MakeGenericMethod(eventType));
+                        .GetMethod(method, global::System.Reflection.BindingFlags.NonPublic | global::System.Reflection.BindingFlags.Static)!
+                        .MakeGenericMethod(typeArguments));
 
             private static async global::System.Threading.Tasks.Task ReactAllAsync<TEvent>(
                 global::System.IServiceProvider services,
+                global::Microsoft.EntityFrameworkCore.DbContext context,
                 object domainEvent,
                 EventProgress progress,
                 global::System.Threading.CancellationToken cancellationToken)
@@ -177,16 +196,37 @@ public class DomainEventReactionInterceptorTemplate : BaseTemplate
 
                 foreach (var reaction in reactions)
                 {
-                    if (progress.Completed.Contains(reaction.GetType())) continue;
+                    var key = (reaction.GetType(), typeof(IDomainEventReaction<TEvent>));
+                    if (progress.Completed.Contains(key)) continue;
                     await reaction.ReactAsync((TEvent)domainEvent, cancellationToken).ConfigureAwait(false);
-                    progress.Completed.Add(reaction.GetType());
+                    progress.Completed.Add(key);
+                }
+            }
+
+            private static async global::System.Threading.Tasks.Task ReactWithContextAsync<TEvent, TContext>(
+                global::System.IServiceProvider services,
+                global::Microsoft.EntityFrameworkCore.DbContext context,
+                object domainEvent,
+                EventProgress progress,
+                global::System.Threading.CancellationToken cancellationToken)
+            {
+                var reactions = (global::System.Collections.Generic.IEnumerable<IDomainEventReaction<TEvent, TContext>>?)
+                    services.GetService(typeof(global::System.Collections.Generic.IEnumerable<IDomainEventReaction<TEvent, TContext>>));
+                if (reactions is null) return;
+
+                foreach (var reaction in reactions)
+                {
+                    var key = (reaction.GetType(), typeof(IDomainEventReaction<TEvent, TContext>));
+                    if (progress.Completed.Contains(key)) continue;
+                    await reaction.ReactAsync((TEvent)domainEvent, (TContext)(object)context, cancellationToken).ConfigureAwait(false);
+                    progress.Completed.Add(key);
                 }
             }
 
             private sealed class EventProgress
             {
                 public bool Done { get; set; }
-                public global::System.Collections.Generic.HashSet<global::System.Type> Completed { get; } = new();
+                public global::System.Collections.Generic.HashSet<(global::System.Type Reaction, global::System.Type Contract)> Completed { get; } = new();
             }
         }
         """;

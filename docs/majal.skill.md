@@ -81,8 +81,9 @@ Use `[Translatable<TLocale>]` (usually `TLocale` is `CultureInfo` or `string`) f
   `Status = Status.TransitionTo(target)` in the aggregate. Lifecycle history: `[Timeline]` and `Log(now, "event")`.
 
 ### 7. Reactions, Caching and Paging
-- `IDomainEventReaction<TEvent>` (scoped service) runs inside the save that raised the event; its changes commit with
-  the command and a throw aborts it. Register them all with the generated `services.Add<Assembly>DomainEventReactions()`.
+- `IDomainEventReaction<TEvent, TContext>` (scoped service) runs inside the save that raised the event and is handed
+  the saving context; its changes commit with the command and a throw aborts it. Prefer it to `IDomainEventReaction<TEvent>`
+  (no context parameter) whenever the reaction changes data. Register them all with the generated `services.Add<Assembly>DomainEventReactions()`.
   Publish events after the commit for anything else, with `db.AfterCommit(ct => ...)`.
 - An edit that sends back the `Version` it read calls `db.AssertVersion(aggregate, version)` before changing it.
 - Store a list or object as one JSON column with `.HasJsonConversion()`.

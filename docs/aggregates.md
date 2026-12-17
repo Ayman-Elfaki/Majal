@@ -98,17 +98,23 @@ Implement `IDomainEventReaction<TEvent>` for a follow-up that must happen in the
 command, such as reserving stock when an order is placed:
 
 ```csharp
-public sealed class ReserveStock(AppDbContext db) : IDomainEventReaction<OrderPlaced>
+public sealed class ReserveStock : IDomainEventReaction<OrderPlaced, AppDbContext>
 {
-    public async Task ReactAsync(OrderPlaced placed, CancellationToken ct)
+    public async Task ReactAsync(OrderPlaced placed, AppDbContext db, CancellationToken ct)
     {
         var item = await db.Stock.SingleAsync(s => s.Product == placed.Product, ct);
         item.Take(placed.Quantity); // throws DomainException when there is not enough
     }
 }
 
-builder.Services.AddScoped<IDomainEventReaction<OrderPlaced>, ReserveStock>();
+builder.Services.AddScoped<IDomainEventReaction<OrderPlaced, AppDbContext>, ReserveStock>();
 ```
+
+`IDomainEventReaction<TEvent, TContext>` is handed the context that is being saved, so a reaction that changes data
+always changes the right instance, whoever created the context (a framework such as Wolverine, a pool, or `new`).
+Reactions registered for a base type of the context, such as `MajalDbContext` or `DbContext`, run too.
+`IDomainEventReaction<TEvent>` has no context parameter; use it for reactions that don't touch the context, or that
+inject a context you know is the scope's.
 
 A reaction that isn't registered never runs, and nothing says so. With `Majal.EntityFrameworkCore`, each project gets a
 generated method that registers every reaction it declares (scoped, once even if called twice), named after the

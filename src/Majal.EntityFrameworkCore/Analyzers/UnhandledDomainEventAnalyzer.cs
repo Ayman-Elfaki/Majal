@@ -37,6 +37,7 @@ public sealed class UnhandledDomainEventAnalyzer : DiagnosticAnalyzer
             var domainEvent = compilation.GetTypeByMetadataName("Majal.IDomainEvent");
             var aggregate = compilation.GetTypeByMetadataName("Majal.IAggregate`1");
             var reaction = compilation.GetTypeByMetadataName("Majal.IDomainEventReaction`1");
+            var contextReaction = compilation.GetTypeByMetadataName("Majal.IDomainEventReaction`2");
             if (aggregate is null || reaction is null) return;
 
             var eventBases = new ConcurrentDictionary<ITypeSymbol, byte>(SymbolEqualityComparer.Default);
@@ -50,7 +51,8 @@ public sealed class UnhandledDomainEventAnalyzer : DiagnosticAnalyzer
                 {
                     if (SymbolEqualityComparer.Default.Equals(contract.OriginalDefinition, aggregate))
                         eventBases.TryAdd(contract.TypeArguments[0], 0);
-                    else if (SymbolEqualityComparer.Default.Equals(contract.OriginalDefinition, reaction))
+                    else if (SymbolEqualityComparer.Default.Equals(contract.OriginalDefinition, reaction) ||
+                             SymbolEqualityComparer.Default.Equals(contract.OriginalDefinition, contextReaction))
                         handled.TryAdd(contract.TypeArguments[0], 0);
                 }
 

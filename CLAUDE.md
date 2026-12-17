@@ -35,7 +35,8 @@ The generated model follows the Hotel project's domain kernel:
 - **Rules throw `DomainException` with a stable code** (`Guard.*`), lookups throw `NotFoundException`, and
   `GetAsync`/`GetOwnedAsync`/`EnsureUniqueAsync` replace hand-written queries.
 - **Scopes** (`[ScopeKey]`, `IScopedDbContext<TKey>`) are a named query filter read per query from the context.
-- **Domain event reactions** (`IDomainEventReaction<TEvent>`) run inside the save; events stay on the aggregate for
+- **Domain event reactions** (`IDomainEventReaction<TEvent>`, or `IDomainEventReaction<TEvent, TContext>` which is
+  handed the saving context) run inside the save; events stay on the aggregate for
   publishing after the commit. `[Cached]` entities invalidate their tags through `ICacheInvalidator` after the commit.
 - **Status enums are state machines** (`[StateMachine]`, `[TransitionsTo]`): `TransitionTo` throws a `DomainException`
   with code `invalid_<enum>_transition`; staying in the same state is allowed.

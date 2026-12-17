@@ -71,8 +71,8 @@ One pass over the change tracker on every save, with the time read once from the
 
 ## Domain event reactions: `MajalDomainEventInterceptor`
 
-Before each save, the interceptor runs the `IDomainEventReaction<TEvent>` services registered for every new domain
-event of the tracked aggregates. A reaction's changes are written in the same save, so a failing reaction aborts the
+Before each save, the interceptor runs the `IDomainEventReaction<TEvent>` and `IDomainEventReaction<TEvent, TContext>`
+services registered for every new domain event of the tracked aggregates. A reaction's changes are written in the same save, so a failing reaction aborts the
 whole command. See [Aggregates](aggregates.md#reacting-in-the-same-save).
 
 Reactions come from the application service provider that created the context, which `AddDbContext` sets up. Register
@@ -97,9 +97,9 @@ through `MajalDbContext.Services`:
   when a context saves domain events without one.
 
 - **Frameworks that construct the context themselves.** A reaction that injects the context gets the scope's
-  instance, so it must be the one being saved. Wolverine, for example, builds a `DbContext` parameter inline unless told
-  otherwise; the EShop sample uses `options.CodeGeneration.AlwaysUseServiceLocationFor<EShopDbContext>()` so that its
-  endpoints and reactions share one context.
+  instance, which may not be the one being saved: Wolverine, for example, builds a `DbContext` parameter inline. Implement
+  `IDomainEventReaction<TEvent, TContext>` instead, which is handed the saving context, as the EShop sample's
+  `CountCustomerOrders` does. The same goes for pooled and `new` contexts.
 
 `AddMajalInterceptors` only registers once per options, so calling it in `AddDbContext` as well as through the base
 class does not apply the rules twice.

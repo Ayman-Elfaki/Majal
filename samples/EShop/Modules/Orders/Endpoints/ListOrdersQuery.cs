@@ -14,6 +14,7 @@ public partial class ListOrdersQuery
 {
     [DtoFor<Order>]
     [DtoInclude(nameof(Order.Id), nameof(Order.CreatedAt))]
+    [DtoIgnore("PlacedAt")] // a factory parameter with no property; CreatedAt is the same moment
     [DtoMember("Lines", MapFrom = "LineItems")]
     [DtoMember("PaymentMethod", MapFrom = "Payment")]
     public partial class OrderDto;

@@ -179,6 +179,13 @@ public class HotelPatternGeneratorTests
                 public abstract Task ReactAsync(Paid e, CancellationToken ct);
             }
 
+            public sealed class ShopContext;
+
+            public sealed class Bill : IDomainEventReaction<Paid, ShopContext>
+            {
+                public Task ReactAsync(Paid e, ShopContext db, CancellationToken ct) => Task.CompletedTask;
+            }
+
             public class Outer
             {
                 private sealed class Hidden : IDomainEventReaction<Paid>
@@ -195,6 +202,7 @@ public class HotelPatternGeneratorTests
         Assert.Contains("AddHotelSalesDomainEventReactions(", generated);
         Assert.Contains("Scoped<global::Majal.IDomainEventReaction<global::Shop.Paid>, global::Shop.Notify>()", generated);
         Assert.Contains("Scoped<global::Majal.IDomainEventReaction<global::Shop.Shipped>, global::Shop.Notify>()", generated);
+        Assert.Contains("Scoped<global::Majal.IDomainEventReaction<global::Shop.Paid, global::Shop.ShopContext>, global::Shop.Bill>()", generated);
         Assert.DoesNotContain("Skipped", generated);
         Assert.DoesNotContain("Hidden", generated);
     }
@@ -266,13 +274,18 @@ public class HotelPatternGeneratorTests
             {
                 public Task ReactAsync(OrderEvent e, CancellationToken ct) => Task.CompletedTask;
             }
+
+            public sealed class Refund : IDomainEventReaction<OrderCanceled, object>
+            {
+                public Task ReactAsync(OrderCanceled e, object db, CancellationToken ct) => Task.CompletedTask;
+            }
             """;
 
         var compilation = Compile([source], "Shop", new AggregateGenerator(), new EntityGenerator());
         var diagnostics = await compilation.WithAnalyzers([new UnhandledDomainEventAnalyzer()])
             .GetAnalyzerDiagnosticsAsync(TestContext.Current.CancellationToken);
 
-        Assert.Equal(["No IDomainEventReaction<OrderCanceled>", "No IDomainEventReaction<Pinged>"],
+        Assert.Equal(["No IDomainEventReaction<Pinged>"],
             diagnostics.Select(d => d.GetMessage().Split(" is declared")[0]).Order().ToArray());
     }
 

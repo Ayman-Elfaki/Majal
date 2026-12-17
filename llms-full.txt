@@ -111,8 +111,10 @@ dotnet test Majal.slnx
 ## Samples
 
 - [`samples/EShop`](samples/EShop) -- an ASP.NET Core + Wolverine.Http API exercising every Majal generator
-  feature (entities, aggregates, value objects, translatables, soft-deletables, auditables, sort orders, and
-  `[DtoFor<T>]` including polymorphic and flattened DTOs) over EF Core/SQLite.
+  feature (entities, aggregates, value objects, translatables, soft-deletables, auditables, sort orders, an order
+  status state machine with a timeline, a domain event reaction with generated registration, after-commit
+  publishing, version checks, escaped search, and `[DtoFor<T>]` including polymorphic and flattened DTOs) over EF
+  Core/SQLite.
 - [`samples/EShop.Web`](samples/EShop.Web) -- a Nuxt UI front end for the EShop API, calling it through
   [nuxt-api-party](https://nuxt-api-party.byjohann.dev/)'s server-side proxy.
 
@@ -314,8 +316,9 @@ Use `[Translatable<TLocale>]` (usually `TLocale` is `CultureInfo` or `string`) f
   `Status = Status.TransitionTo(target)` in the aggregate. Lifecycle history: `[Timeline]` and `Log(now, "event")`.
 
 ### 7. Reactions, Caching and Paging
-- `IDomainEventReaction<TEvent>` (scoped service) runs inside the save that raised the event; its changes commit with
-  the command and a throw aborts it. Register them all with the generated `services.Add<Assembly>DomainEventReactions()`.
+- `IDomainEventReaction<TEvent, TContext>` (scoped service) runs inside the save that raised the event and is handed
+  the saving context; its changes commit with the command and a throw aborts it. Prefer it to `IDomainEventReaction<TEvent>`
+  (no context parameter) whenever the reaction changes data. Register them all with the generated `services.Add<Assembly>DomainEventReactions()`.
   Publish events after the commit for anything else, with `db.AfterCommit(ct => ...)`.
 - An edit that sends back the `Version` it read calls `db.AssertVersion(aggregate, version)` before changing it.
 - Store a list or object as one JSON column with `.HasJsonConversion()`.
@@ -557,17 +560,23 @@ Implement `IDomainEventReaction<TEvent>` for a follow-up that must happen in the
 command, such as reserving stock when an order is placed:
 
 ```csharp
-public sealed class ReserveStock(AppDbContext db) : IDomainEventReaction<OrderPlaced>
+public sealed class ReserveStock : IDomainEventReaction<OrderPlaced, AppDbContext>
 {
-    public async Task ReactAsync(OrderPlaced placed, CancellationToken ct)
+    public async Task ReactAsync(OrderPlaced placed, AppDbContext db, CancellationToken ct)
     {
         var item = await db.Stock.SingleAsync(s => s.Product == placed.Product, ct);
         item.Take(placed.Quantity); // throws DomainException when there is not enough
     }
 }
 
-builder.Services.AddScoped<IDomainEventReaction<OrderPlaced>, ReserveStock>();
+builder.Services.AddScoped<IDomainEventReaction<OrderPlaced, AppDbContext>, ReserveStock>();
 ```
+
+`IDomainEventReaction<TEvent, TContext>` is handed the context that is being saved, so a reaction that changes data
+always changes the right instance, whoever created the context (a framework such as Wolverine, a pool, or `new`).
+Reactions registered for a base type of the context, such as `MajalDbContext` or `DbContext`, run too.
+`IDomainEventReaction<TEvent>` has no context parameter; use it for reactions that don't touch the context, or that
+inject a context you know is the scope's.
 
 A reaction that isn't registered never runs, and nothing says so. With `Majal.EntityFrameworkCore`, each project gets a
 generated method that registers every reaction it declares (scoped, once even if called twice), named after the
@@ -1737,8 +1746,8 @@ One pass over the change tracker on every save, with the time read once from the
 
 ## Domain event reactions: `MajalDomainEventInterceptor`
 
-Before each save, the interceptor runs the `IDomainEventReaction<TEvent>` services registered for every new domain
-event of the tracked aggregates. A reaction's changes are written in the same save, so a failing reaction aborts the
+Before each save, the interceptor runs the `IDomainEventReaction<TEvent>` and `IDomainEventReaction<TEvent, TContext>`
+services registered for every new domain event of the tracked aggregates. A reaction's changes are written in the same save, so a failing reaction aborts the
 whole command. See [Aggregates](aggregates.md#reacting-in-the-same-save).
 
 Reactions come from the application service provider that created the context, which `AddDbContext` sets up. Register
@@ -1763,9 +1772,9 @@ through `MajalDbContext.Services`:
   when a context saves domain events without one.
 
 - **Frameworks that construct the context themselves.** A reaction that injects the context gets the scope's
-  instance, so it must be the one being saved. Wolverine, for example, builds a `DbContext` parameter inline unless told
-  otherwise; the EShop sample uses `options.CodeGeneration.AlwaysUseServiceLocationFor<EShopDbContext>()` so that its
-  endpoints and reactions share one context.
+  instance, which may not be the one being saved: Wolverine, for example, builds a `DbContext` parameter inline. Implement
+  `IDomainEventReaction<TEvent, TContext>` instead, which is handed the saving context, as the EShop sample's
+  `CountCustomerOrders` does. The same goes for pooled and `new` contexts.
 
 `AddMajalInterceptors` only registers once per options, so calling it in `AddDbContext` as well as through the base
 class does not apply the rules twice.
@@ -1974,8 +1983,9 @@ hand-mirrors EShop's actual JSON shapes.
 | `/products` | Physical (flattened price) vs. digital (nested price) product creation, `[Sortable]` reordering, soft-delete |
 | `/products/deleted` | `IgnoreSoftDeleteFilter()`, whole-type `[DtoIgnoreType<T>]` |
 | `/translations` | `IgnoreTranslatableFilter()` |
-| `/customers` | `GET /customers` reusing the create command's own `CustomerDto` (no supplied arguments needed) |
-| `/orders` | Polymorphic `PaymentMethod` DTO, reversed `[DtoFlatten<Money>]`, real domain-event dispatch, `GET /orders` reusing `GetOrderQuery.OrderDto` |
+| `/customers` | `GET /customers` reusing the create command's own `CustomerDto` (no supplied arguments needed), `?search=` escaped with `LikePattern`, and an order count kept by an `IDomainEventReaction` |
+| `/orders` | Polymorphic `PaymentMethod` DTO, reversed `[DtoFlatten<Money>]`, domain events published with `AfterCommit`, `GET /orders` reusing `GetOrderQuery.OrderDto`, status badges |
+| `/orders/{id}` | The `[StateMachine]` order status (buttons from `NextStates`), `AssertVersion` (a stale page gets a 409), and the `[Timeline]` history |
 
 ## Setup
 

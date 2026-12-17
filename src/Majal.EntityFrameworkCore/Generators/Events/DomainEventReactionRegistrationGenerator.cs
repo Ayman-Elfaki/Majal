@@ -8,13 +8,13 @@ namespace Majal.Generators.Events;
 
 /// <summary>
 /// Emits <c>Add&lt;Assembly&gt;DomainEventReactions(this IServiceCollection)</c>, which registers every
-/// <c>IDomainEventReaction&lt;TEvent&gt;</c> declared in the project as a scoped service, so that a reaction can't be
+/// <c>IDomainEventReaction&lt;TEvent&gt;</c> and <c>IDomainEventReaction&lt;TEvent, TContext&gt;</c> declared in the project as a scoped service, so that a reaction can't be
 /// written and then forgotten in the container (an unregistered reaction never runs, silently).
 /// </summary>
 [Generator]
 public sealed class DomainEventReactionRegistrationGenerator : IIncrementalGenerator
 {
-    public readonly record struct Registration(string Reaction, string Event);
+    public readonly record struct Registration(string Reaction, string Contract);
 
     private const string ServiceCollection = "Microsoft.Extensions.DependencyInjection.IServiceCollection";
 
@@ -38,7 +38,7 @@ public sealed class DomainEventReactionRegistrationGenerator : IIncrementalGener
 
             var ordered = registrations.Distinct()
                 .OrderBy(r => r.Reaction, StringComparer.Ordinal)
-                .ThenBy(r => r.Event, StringComparer.Ordinal)
+                .ThenBy(r => r.Contract, StringComparer.Ordinal)
                 .ToList();
             ctx.AddSource("MajalDomainEventReactionRegistrations.g.cs",
                 SourceText.From(new DomainEventReactionRegistrationTemplate(Identifier(assemblyName), ordered).TransformText(), Encoding.UTF8));
@@ -52,8 +52,9 @@ public sealed class DomainEventReactionRegistrationGenerator : IIncrementalGener
 
         var reaction = type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
         return new EquatableList<Registration>(type.AllInterfaces
-            .Where(i => i.IsGenericType && i.ConstructedFrom.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) == "global::Majal.IDomainEventReaction<TEvent>")
-            .Select(i => new Registration(reaction, i.TypeArguments[0].ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat))));
+            .Where(i => i.IsGenericType && i.ConstructedFrom.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)
+                is "global::Majal.IDomainEventReaction<TEvent>" or "global::Majal.IDomainEventReaction<TEvent, TContext>")
+            .Select(i => new Registration(reaction, i.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat))));
     }
 
     // A private or protected nested reaction can't be named from the generated class.

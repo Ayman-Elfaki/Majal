@@ -12,6 +12,7 @@ public partial record GetOrderQuery
 {
     [DtoFor<Order>]
     [DtoInclude(nameof(Order.Id), nameof(Order.CreatedAt))]
+    [DtoIgnore("PlacedAt")] // a factory parameter with no property; CreatedAt is the same moment
     [DtoFlatten<Money>]
     [DtoMember("Lines", MapFrom = "LineItems")]
     [DtoMember("PaymentMethod", MapFrom = "Payment")]
