@@ -24,6 +24,23 @@ public sealed class GeneratedCodeSnapshotTests
         """);
 
     [Fact]
+    public void Encapsulated() => Verify("""
+        using System.Collections.Generic;
+        using Majal;
+        namespace Shop;
+
+        public sealed record Tier(int From, decimal Price);
+
+        [Entity]
+        public sealed partial class PriceList
+        {
+            [Encapsulated] public partial IReadOnlyList<Tier> Tiers { get; }
+
+            [Encapsulated] public partial IReadOnlySet<string?> Tags { get; }
+        }
+        """);
+
+    [Fact]
     public void DerivedEntity() => Verify("""
         using Majal;
         namespace Shop;

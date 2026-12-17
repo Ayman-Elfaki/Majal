@@ -48,6 +48,40 @@ public sealed partial class Route
         };
 }
 
+public sealed record Band(int From, int To, decimal Price);
+
+[Entity]
+public sealed partial class TariffNote
+{
+    public string Text { get; private set; } = string.Empty;
+
+    public static TariffNote Of(string text) => new() { Text = text };
+}
+
+[Entity, Aggregate]
+public sealed partial class Tariff
+{
+    [Encapsulated] public partial IReadOnlyList<Band> Bands { get; }
+
+    [Encapsulated] public partial IReadOnlyList<Guid> ZoneIds { get; }
+
+    [Encapsulated] public partial IReadOnlySet<string> Tags { get; }
+
+    [Encapsulated] public partial IReadOnlyList<TariffNote> Notes { get; }
+
+    public static Tariff Create() => new();
+
+    public void AddBand(int from, int to, decimal price) => _bands.Add(new Band(from, to, price));
+
+    public void RemoveFirstBand() => _bands.RemoveAt(0);
+
+    public void Cover(Guid zone) => _zoneIds.Add(zone);
+
+    public void Tag(string tag) => _tags.Add(tag);
+
+    public void Note(string text) => _notes.Add(TariffNote.Of(text));
+}
+
 public sealed class RouteContext(DbContextOptions<RouteContext> options, IDataScope<Guid> scope)
     : MajalDbContext(options), IScopedDbContext<Guid>
 {
@@ -56,6 +90,8 @@ public sealed class RouteContext(DbContextOptions<RouteContext> options, IDataSc
     public DbSet<Hub> Hubs => Set<Hub>();
 
     public DbSet<Dock> Docks => Set<Dock>();
+
+    public DbSet<Tariff> Tariffs => Set<Tariff>();
 
     public IDataScope<Guid> Scope { get; } = scope;
 
@@ -205,5 +241,57 @@ public sealed class BoilerplateTests : IDisposable
         Assert.Equal(["Kept"], visible.Values);
 
         Assert.Empty(await db.Hubs.LookupAsync(Array.Empty<Guid>(), d => d.Name, cancellationToken: ct));
+    }
+
+    // Encapsulated collections
+
+    [Fact]
+    public void Encapsulated_MapsRecordsAsJson_PrimitivesAsPrimitiveCollections_AndEntitiesAsNavigations()
+    {
+        using var db = Routes();
+        var tariff = db.Model.FindEntityType(typeof(Tariff))!;
+
+        var bands = tariff.FindProperty(nameof(Tariff.Bands))!;
+        Assert.Equal(typeof(string), bands.GetValueConverter()!.ProviderClrType);
+        Assert.Equal("_bands", bands.FieldInfo!.Name);
+        Assert.Equal("Bands", bands.GetColumnName());
+        Assert.True(tariff.FindProperty(nameof(Tariff.ZoneIds))!.IsPrimitiveCollection);
+        Assert.Equal("_notes", tariff.FindNavigation(nameof(Tariff.Notes))!.FieldInfo!.Name);
+    }
+
+    [Fact]
+    public void Encapsulated_RoundTrips_AndSavesChangesMadeInPlace()
+    {
+        var zone = Guid.CreateVersion7();
+        var tariff = Tariff.Create();
+        tariff.AddBand(1, 4, 10m);
+        tariff.AddBand(5, 8, 9m);
+        tariff.Cover(zone);
+        tariff.Tag("peak");
+        tariff.Note("Weekends only");
+        using (var db = Routes())
+        {
+            db.Tariffs.Add(tariff);
+            db.SaveChanges();
+        }
+
+        using (var edit = Routes())
+        {
+            var loaded = edit.Tariffs.Include(t => t.Notes).Single();
+            Assert.Equal([new Band(1, 4, 10m), new Band(5, 8, 9m)], loaded.Bands);
+            Assert.Equal([zone], loaded.ZoneIds);
+            Assert.Contains("peak", loaded.Tags);
+            Assert.Equal("Weekends only", Assert.Single(loaded.Notes).Text);
+
+            loaded.RemoveFirstBand();
+            loaded.Cover(Guid.CreateVersion7());
+            edit.SaveChanges();
+        }
+
+        using var read = Routes();
+        var again = read.Tariffs.Single();
+        Assert.Equal([new Band(5, 8, 9m)], again.Bands);
+        Assert.Equal(2, again.ZoneIds.Count);
+        Assert.Single(read.Tariffs.Where(t => t.ZoneIds.Contains(zone)));
     }
 }

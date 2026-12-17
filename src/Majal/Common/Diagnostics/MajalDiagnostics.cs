@@ -38,6 +38,15 @@ public static class MajalDiagnostics
         category: "Usage",
         defaultSeverity: DiagnosticSeverity.Error,
         isEnabledByDefault: true);
+
+    public static readonly DiagnosticDescriptor EncapsulatedShape = new(
+        id: "MJ020",
+        title: "[Encapsulated] needs a partial, get-only collection property",
+        messageFormat: "[Encapsulated] can't be applied to '{0}': declare it as an instance 'partial' property with only 'get;', of type IReadOnlyList<T>, IReadOnlyCollection<T>, IEnumerable<T> or IReadOnlySet<T>",
+        category: "Usage",
+        defaultSeverity: DiagnosticSeverity.Error,
+        isEnabledByDefault: true,
+        description: "Majal implements the property over a generated private list, so it must be a partial property declaration without a body, initializer or setter.");
 }
 
 /// <summary>Checks every feature applies to its target before extracting anything.</summary>

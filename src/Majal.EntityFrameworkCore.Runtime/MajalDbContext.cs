@@ -215,6 +215,7 @@ public static class MajalEfCoreExtensions
         configurationBuilder.Conventions.Add(_ => new MajalModelConvention());
         configurationBuilder.Conventions.Add(_ => new EnumStorageConvention());
         configurationBuilder.Conventions.Add(_ => new LocalizedValueConvention());
+        configurationBuilder.Conventions.Add(_ => new EncapsulatedCollectionConvention());
         configurationBuilder.Conventions.Add(_ => new DeclaredMaxLengthConvention());
         configurationBuilder.Conventions.Add(_ => new InferredIndexConvention());
         configurationBuilder.Conventions.Add(_ => new SoftDeleteFilterConvention());
