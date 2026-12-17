@@ -86,10 +86,7 @@ async function move(item: ProductListItem, direction: -1 | 1) {
       </template>
 
       <template #price-cell="{ row }">
-        <span v-if="isDigitalProduct(row.original.product)">
-          {{ row.original.product.price.amount }} {{ row.original.product.price.currency }}
-        </span>
-        <span v-else>
+        <span>
           {{ row.original.product.priceAmount }} {{ row.original.product.priceCurrency }}
         </span>
       </template>

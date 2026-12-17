@@ -53,16 +53,26 @@ public sealed class ValueObjectInitializationCodeFix : CodeFixProvider
         var typeInfo = semanticModel.GetTypeInfo(objectCreation, ct);
         if (typeInfo.Type is not INamedTypeSymbol namedType) return document;
 
-        var typeName = namedType.Name;
-        
-        // Build the invocation: TypeName.From(arguments)
+        var typeSyntax = objectCreation is ObjectCreationExpressionSyntax explicitCreation
+            ? explicitCreation.Type.WithoutTrivia()
+            : SyntaxFactory.ParseTypeName(namedType.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat));
+
+        var arguments = objectCreation.ArgumentList is { Arguments.Count: > 0 } existingArgs
+            ? existingArgs
+            : objectCreation.Initializer is { Expressions.Count: > 0 } initializer
+                ? SyntaxFactory.ArgumentList(SyntaxFactory.SeparatedList(
+                    initializer.Expressions.Select(expr => SyntaxFactory.Argument(
+                        expr is AssignmentExpressionSyntax assignment ? assignment.Right.WithoutTrivia() : expr.WithoutTrivia()))))
+                : SyntaxFactory.ArgumentList();
+
+        // Build the invocation: TypeName.Create(arguments)
         var memberAccess = SyntaxFactory.MemberAccessExpression(
             SyntaxKind.SimpleMemberAccessExpression,
-            SyntaxFactory.IdentifierName(typeName),
+            typeSyntax,
             SyntaxFactory.IdentifierName(ValueObjectTemplate.FactoryMethodName));
 
         var invocation = SyntaxFactory.InvocationExpression(memberAccess)
-            .WithArgumentList(objectCreation.ArgumentList ?? SyntaxFactory.ArgumentList());
+            .WithArgumentList(arguments);
 
         var editor = await DocumentEditor.CreateAsync(document, ct).ConfigureAwait(false);
         editor.ReplaceNode(objectCreation, invocation.WithTriviaFrom(objectCreation));

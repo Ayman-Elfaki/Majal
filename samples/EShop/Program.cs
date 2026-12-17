@@ -1,5 +1,4 @@
-﻿using System.Globalization;
-using System.Text.Json.Serialization;
+﻿using System.Text.Json.Serialization;
 using EShop.Common.Errors;
 using EShop.Persistence;
 using EShop.Services;
@@ -50,7 +49,6 @@ builder.Host.UseWolverine(options =>
     options.Policies.AutoApplyTransactions();
     options.Policies.UseDurableLocalQueues();
     options.Discovery.IncludeAssembly(typeof(EShopDbContext).Assembly);
-    options.CodeGeneration.AlwaysUseServiceLocationFor<ILocaleProvider<CultureInfo>>();
     options.CodeGeneration.AlwaysUseServiceLocationFor<DbContextOptions<EShopDbContext>>();
 });
 

@@ -25,13 +25,13 @@ partial class Order : global::Majal.IEntity<global::System.Guid>, global::System
         if (ReferenceEquals(this, other)) return true;
         if (other.GetType() != GetType()) return false;
         if (IsTransient() || other.IsTransient()) return false;
-        return Id.Equals(other.Id);
+        return global::System.Collections.Generic.EqualityComparer<global::System.Guid>.Default.Equals(Id, other.Id);
     }
 
     /// <summary>Determines whether this entity is transient (not yet persisted to the data store).</summary>
     private bool IsTransient()
     {
-        return Id.Equals(default(global::System.Guid));
+        return global::System.Collections.Generic.EqualityComparer<global::System.Guid>.Default.Equals(Id, default);
     }
 
     /// <inheritdoc />
@@ -59,7 +59,7 @@ partial class Order : global::Majal.IEntity<global::System.Guid>, global::System
     {
         if (other is null) return 1;
         if (ReferenceEquals(this, other)) return 0;
-        return Id.CompareTo(other.Id);
+        return global::System.Collections.Generic.Comparer<global::System.Guid>.Default.Compare(Id, other.Id);
     }
 
     /// <inheritdoc />

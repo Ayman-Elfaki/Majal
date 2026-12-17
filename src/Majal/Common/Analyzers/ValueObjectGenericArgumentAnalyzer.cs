@@ -23,7 +23,7 @@ public sealed class ValueObjectGenericArgumentAnalyzer : DiagnosticAnalyzer
     [
         "Byte", "SByte", "Int16", "UInt16", "Int32", "UInt32", "Int64", "UInt64", "Boolean",
         "Single", "Double", "Decimal", "String", "DateTime", "DateOnly",
-        "TimeOnly", "DateTimeOffset", "Guid", "Boolean", "Char"
+        "TimeOnly", "DateTimeOffset", "Guid", "Char"
     ];
 
     public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics => ImmutableArray.Create(Rule);
@@ -62,5 +62,7 @@ public sealed class ValueObjectGenericArgumentAnalyzer : DiagnosticAnalyzer
         type is not null && (type.TypeKind == TypeKind.Enum || IsPrimitive(type));
 
     private static bool IsPrimitive(ITypeSymbol? type) =>
-        type?.Name is not null && SupportedTypes.Contains(type.Name, StringComparer.OrdinalIgnoreCase);
+        type?.Name is not null &&
+        type.ContainingNamespace is { Name: "System", ContainingNamespace.IsGlobalNamespace: true } &&
+        SupportedTypes.Contains(type.Name, StringComparer.OrdinalIgnoreCase);
 }

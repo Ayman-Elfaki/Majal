@@ -25,13 +25,13 @@ partial class Address : global::Majal.IEntity<int>, global::System.IComparable, 
         if (ReferenceEquals(this, other)) return true;
         if (other.GetType() != GetType()) return false;
         if (IsTransient() || other.IsTransient()) return false;
-        return Id.Equals(other.Id);
+        return global::System.Collections.Generic.EqualityComparer<int>.Default.Equals(Id, other.Id);
     }
 
     /// <summary>Determines whether this entity is transient (not yet persisted to the data store).</summary>
     private bool IsTransient()
     {
-        return Id.Equals(default(int));
+        return global::System.Collections.Generic.EqualityComparer<int>.Default.Equals(Id, default);
     }
 
     /// <inheritdoc />
@@ -59,7 +59,7 @@ partial class Address : global::Majal.IEntity<int>, global::System.IComparable, 
     {
         if (other is null) return 1;
         if (ReferenceEquals(this, other)) return 0;
-        return Id.CompareTo(other.Id);
+        return global::System.Collections.Generic.Comparer<int>.Default.Compare(Id, other.Id);
     }
 
     /// <inheritdoc />

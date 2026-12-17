@@ -1378,4 +1378,191 @@ public class DtoForGeneratorUnitTest
             o.Reason is Microsoft.CodeAnalysis.IncrementalStepRunReason.Cached or Microsoft.CodeAnalysis.IncrementalStepRunReason.Unchanged,
             o.Reason.ToString()));
     }
+
+    // ---------------------------------------------------------------- regression suite
+
+    [Fact]
+    public void PolymorphicCycle_ReportsMJ103WithoutStackOverflow()
+    {
+        var run = DtoHarness.Run(
+            """
+            using System.Collections.Generic;
+            using Majal;
+
+            [Entity]
+            public abstract partial class MenuItem
+            {
+                public string Title { get; protected set; } = "";
+            }
+
+            [Entity]
+            public partial class GroupItem : MenuItem
+            {
+                public List<MenuItem> Children { get; private set; } = [];
+                public static GroupItem Create(string title, List<MenuItem> children) => new() { Title = title, Children = children };
+            }
+
+            [DtoFor<MenuItem>]
+            public partial record MenuItemDto;
+            """);
+
+        Assert.NotEmpty(run.Reported("MJ103"));
+    }
+
+    [Fact]
+    public void NullablePolymorphicNestedProperty_GeneratesCompilingProjection()
+    {
+        var run = DtoHarness.Run(Payments,
+            """
+            using Majal;
+
+            [Entity]
+            public partial class Invoice
+            {
+                public Payment? Payment { get; private set; }
+                public static Invoice Create(Payment? payment) => new() { Payment = payment };
+            }
+
+            [DtoFor<Invoice>]
+            public partial record InvoiceDto;
+            """);
+
+        Assert.Empty(run.Errors);
+        Assert.Contains("(global::PaymentDto?)(", run.Dto("InvoiceDto"));
+    }
+
+    [Fact]
+    public void ReadOnlyListOfNestedAndWrapped_MaterializesToListInToEntity()
+    {
+        var run = DtoHarness.Run(
+            """
+            using System.Collections.Generic;
+            using Majal;
+
+            [ValueObject<string>]
+            public partial struct Tag;
+
+            [Entity]
+            public partial class Line
+            {
+                public string Name { get; private set; } = "";
+                public static Line Create(string name) => new() { Name = name };
+            }
+
+            [Entity]
+            public partial class Cart
+            {
+                public IReadOnlyList<Tag> Tags { get; private set; } = [];
+                public IReadOnlyCollection<Line> Lines { get; private set; } = [];
+                public static Cart Create(IReadOnlyList<Tag> tags, IReadOnlyCollection<Line> lines) => new() { Tags = tags, Lines = lines };
+            }
+
+            [DtoFor<Cart>]
+            public partial record CartDto;
+            """);
+
+        Assert.Empty(run.Errors);
+    }
+
+    [Fact]
+    public void MultiLevelPolymorphicHierarchy_OrdersMostDerivedFirst()
+    {
+        var run = DtoHarness.Run(
+            """
+            using Majal;
+
+            public abstract class A { public string Name { get; protected set; } = ""; }
+            public class B : A
+            {
+                public static B Create(string name) => new() { Name = name };
+            }
+            public class C : B
+            {
+                public int Level { get; private set; }
+                public static C Create(string name, int level) => new() { Name = name, Level = level };
+            }
+
+            [DtoFor<A>]
+            public partial record ADto;
+            """);
+
+        Assert.Empty(run.Errors);
+        var dto = run.Dto("ADto");
+        Assert.True(dto.IndexOf("global::C derived =>", StringComparison.Ordinal) < dto.IndexOf("global::B derived =>", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void AggregateVersionAndTimeline_CanBeIncludedViaDtoInclude()
+    {
+        var run = DtoHarness.Run(
+            """
+            using Majal;
+
+            public sealed record Created : IDomainEvent;
+
+            [Entity, Aggregate<Created>, Timeline]
+            public partial class Job
+            {
+                public string Title { get; private set; } = "";
+                public static Job Create(string title) => new() { Title = title };
+            }
+
+            [DtoFor<Job>]
+            [DtoInclude("Version", "Timeline")]
+            public partial record JobDto;
+            """);
+
+        Assert.Empty(run.Errors);
+        var dto = run.Dto("JobDto");
+        Assert.Contains("public required uint Version { get; init; }", dto);
+        Assert.Contains("TimelineEntry> Timeline { get; init; }", dto);
+    }
+
+    [Fact]
+    public void NullableFlattenedValueObject_AndCollectionAndMapFromNullables_Compile()
+    {
+        var run = DtoHarness.Run(
+            """
+            using System.Collections.Generic;
+            using Majal;
+
+            [ValueObject]
+            public readonly partial struct Money
+            {
+                public decimal Amount { get; init; }
+                public string Currency { get; init; }
+                public static Money Create(decimal amount, string currency) => new() { Amount = amount, Currency = currency };
+                private IEnumerable<object?> GetEqualityComponents() { yield return Amount; yield return Currency; }
+            }
+
+            [Entity]
+            public partial class Buyer
+            {
+                public string Name { get; private set; } = "";
+                public static Buyer Create(string name) => new() { Name = name };
+            }
+
+            [Entity]
+            public partial class Quote
+            {
+                public Money? Discount { get; private set; }
+                public Buyer? Buyer { get; private set; }
+                public List<string?> Labels { get; private set; } = [];
+                public static Quote Create(Money? discount, List<string?> labels) => new() { Discount = discount, Labels = labels };
+            }
+
+            [DtoFor<Quote>]
+            [DtoFlatten<Money>]
+            [DtoMember("BuyerName", MapFrom = "Buyer.Name", Nullable = true)]
+            public partial record QuoteDto
+            {
+                public string? BuyerName { get; init; }
+            }
+            """);
+
+        Assert.Empty(run.Errors);
+        var dto = run.Dto("QuoteDto");
+        Assert.Contains("IReadOnlyList<string?> Labels", dto);
+        Assert.Contains("source.Buyer == null ? null", dto);
+    }
 }

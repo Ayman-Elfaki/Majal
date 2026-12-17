@@ -26,6 +26,7 @@ internal enum CollectionKind
 {
     None,
     Enumerable,
+    ReadOnlyList,
     Array,
     List,
     Set
@@ -51,7 +52,8 @@ internal sealed record ValueShape(
     string? Underlying = null,
     string? Accessor = null,
     string? Target = null,
-    bool UnderlyingIsValueType = false)
+    bool UnderlyingIsValueType = false,
+    string? Factory = null)
 {
     public bool IsCollection => Collection != CollectionKind.None;
 }
@@ -63,7 +65,7 @@ internal sealed record ValueShape(
 internal sealed record ParamPlan(string Name, string ParameterType, ValueShape Shape, string? Doc, int? MaxLength = null);
 
 /// <summary>A readable member of a source type, including members other Majal generators add (<c>Id</c>, <c>CreatedAt</c>).</summary>
-internal sealed record SourceMember(string Name, ValueShape Shape);
+internal sealed record SourceMember(string Name, ValueShape Shape, int? MaxLength = null);
 
 internal enum SourceKind
 {

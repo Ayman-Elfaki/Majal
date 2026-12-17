@@ -12,16 +12,16 @@ namespace Majal;
 /// already succeeded. Events stay on their aggregate for publishing after the commit. A reaction must not call
 /// <c>SaveChanges</c> itself. Reactions are resolved from the provider given to the constructor, else from the
 /// context's <see cref="IMajalServicesContext.Services"/>, else from the application service provider that
-/// created the context (set by <c>AddDbContext</c>). Events must be reference types.
+/// created the context (set by <c>AddDbContext</c>). Both class and <c>record struct</c> events are supported.
 /// </remarks>
 public sealed class MajalDomainEventInterceptor : global::Microsoft.EntityFrameworkCore.Diagnostics.SaveChangesInterceptor
 {
     /// <summary>How many rounds of reactions raising further events one save allows.</summary>
     public const int MaxReactionPasses = 8;
 
-    // Per event, the reactions that completed; an event is done once all of its reactions completed, so a
-    // reaction that failed runs again on the next save while the ones that succeeded do not.
-    private static readonly global::System.Runtime.CompilerServices.ConditionalWeakTable<object, EventProgress> Progress = new();
+    // Per aggregate, the events seen and their reaction progress; an event is done once all of its reactions
+    // completed, so a reaction that failed runs again on the next save while the ones that succeeded do not.
+    private static readonly global::System.Runtime.CompilerServices.ConditionalWeakTable<object, AggregateProgress> ProgressByAggregate = new();
     private static readonly global::System.Runtime.CompilerServices.ConditionalWeakTable<global::Microsoft.EntityFrameworkCore.DbContext, object> Reacting = new();
     private static readonly global::System.Collections.Concurrent.ConcurrentDictionary<global::System.Type, global::System.Func<object, global::System.Collections.IEnumerable>?> EventReaders = new();
     private static readonly global::System.Collections.Concurrent.ConcurrentDictionary<(global::System.Type Event, global::System.Type Context), global::System.Func<global::System.IServiceProvider, global::Microsoft.EntityFrameworkCore.DbContext, object, EventProgress, global::System.Threading.CancellationToken, global::System.Threading.Tasks.Task>> Invokers = new();
@@ -86,9 +86,8 @@ public sealed class MajalDomainEventInterceptor : global::Microsoft.EntityFramew
                     throw new global::System.InvalidOperationException(
                         $"Domain event reactions kept raising events after {MaxReactionPasses} rounds; check for a reaction cycle.");
 
-                foreach (var domainEvent in pending)
+                foreach (var (domainEvent, progress) in pending)
                 {
-                    var progress = Progress.GetValue(domainEvent, static _ => new EventProgress());
                     await Invokers.GetOrAdd((domainEvent.GetType(), context.GetType()), CreateInvoker)(services, context, domainEvent, progress, cancellationToken)
                         .ConfigureAwait(false);
                     progress.Done = true;
@@ -113,20 +112,26 @@ public sealed class MajalDomainEventInterceptor : global::Microsoft.EntityFramew
             "through dependency injection, or set its Services.", context.GetType().Name);
     }
 
-    private static global::System.Collections.Generic.List<object> PendingEvents(global::Microsoft.EntityFrameworkCore.DbContext context)
+    private static global::System.Collections.Generic.List<(object Event, EventProgress Progress)> PendingEvents(global::Microsoft.EntityFrameworkCore.DbContext context)
     {
-        var pending = new global::System.Collections.Generic.List<object>();
+        var pending = new global::System.Collections.Generic.List<(object Event, EventProgress Progress)>();
         foreach (var entry in context.ChangeTracker.Entries())
         {
             if (entry.Entity is not IAggregate) continue;
             var events = EventReaders.GetOrAdd(entry.Entity.GetType(), CreateEventReader)?.Invoke(entry.Entity);
             if (events is null) continue;
 
+            var aggregateProgress = ProgressByAggregate.GetValue(entry.Entity, static _ => new AggregateProgress());
+            var index = 0;
             foreach (var domainEvent in events)
             {
-                if (domainEvent is null || domainEvent.GetType().IsValueType) continue;
-                if (!Progress.TryGetValue(domainEvent, out var progress) || !progress.Done) pending.Add(domainEvent);
+                if (domainEvent is null) continue;
+                var slot = aggregateProgress.GetOrResetSlot(index, domainEvent);
+                if (!slot.Done) pending.Add((domainEvent, slot));
+                index++;
             }
+
+            aggregateProgress.TrimTo(index);
         }
 
         return pending;
@@ -206,6 +211,35 @@ public sealed class MajalDomainEventInterceptor : global::Microsoft.EntityFramew
             if (progress.Completed.Contains(key)) continue;
             await reaction.ReactAsync((TEvent)domainEvent, (TContext)(object)context, cancellationToken).ConfigureAwait(false);
             progress.Completed.Add(key);
+        }
+    }
+
+    private sealed class AggregateProgress
+    {
+        private readonly global::System.Collections.Generic.List<(object Event, EventProgress Progress)> _slots = new();
+
+        public EventProgress GetOrResetSlot(int index, object domainEvent)
+        {
+            if (index < _slots.Count)
+            {
+                var (existingEvent, progress) = _slots[index];
+                var same = domainEvent.GetType().IsValueType
+                    ? Equals(existingEvent, domainEvent)
+                    : ReferenceEquals(existingEvent, domainEvent);
+                if (same) return progress;
+
+                _slots.RemoveRange(index, _slots.Count - index);
+            }
+
+            var created = new EventProgress();
+            _slots.Add((domainEvent, created));
+            return created;
+        }
+
+        public void TrimTo(int count)
+        {
+            if (_slots.Count > count)
+                _slots.RemoveRange(count, _slots.Count - count);
         }
     }
 

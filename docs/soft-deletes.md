@@ -52,7 +52,9 @@ A single `DeletedAt` column says both whether and when; there is no separate fla
 - **Children are not cascade-deleted.** EF Core marks the children a removed parent holds as deleted. Majal undoes
   that: soft-deletable children are soft-deleted with the parent, and the others are kept, so `Restore()` brings the
   whole aggregate back. A child you removed from the collection yourself is still deleted.
-- **Uniqueness.** A soft-deleted row still holds its unique values. `EnsureUniqueAsync` sees soft-deleted rows by
-  default, like a plain unique index; use a filtered index and `ignoreQueryFilters: false` to free deleted values.
+- **Uniqueness.** `SoftDeleteUniqueIndexConvention` automatically gives every unique index on an `ISoftDeletable`
+  entity a `"DeletedAt" IS NULL` filter (unless `.IncludeDeleted()` is called on the index), freeing soft-deleted
+  values for reuse. `EnsureUniqueAsync` sees soft-deleted rows by default; pass `ignoreQueryFilters: false` to match
+  a filtered unique index.
 
 See [EF Core Integration](ef-core.md).

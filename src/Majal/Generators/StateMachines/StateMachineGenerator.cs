@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using System.Text;
 using Majal.Common.Abstractions;
+using Majal.Common.Diagnostics;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 
@@ -37,22 +38,32 @@ public sealed class StateMachineGenerator : IIncrementalGenerator
         var machines = context.SyntaxProvider
             .ForAttributeWithMetadataName($"{AttributeNamespace}.{AttributeName}",
                 static (node, _) => node is EnumDeclarationSyntax, Transform)
-            .WithTrackingName(System.Runtime.CompilerServices.TrackingNames.Extract)
-            .Where(static m => m is not null)
-            .Select(static (m, _) => m!.Value);
+            .WithTrackingName(System.Runtime.CompilerServices.TrackingNames.Extract);
 
-        context.RegisterSourceOutput(machines, static (spc, data) =>
-            FeaturePipeline.AddSource(spc, $"{data.HintName}{FilenameSuffix}", new StateMachineTemplate(data).TransformText()));
+        context.RegisterSourceOutput(machines, static (spc, extracted) =>
+        {
+            foreach (var diagnostic in extracted.Diagnostics) spc.ReportDiagnostic(diagnostic.ToDiagnostic());
+            if (extracted.Model is not { } data) return;
+            FeaturePipeline.AddSource(spc, $"{data.HintName}{FilenameSuffix}", new StateMachineTemplate(data).TransformText());
+        });
     }
 
-    private static StateMachineData? Transform(GeneratorAttributeSyntaxContext context, CancellationToken ct)
+    private static Extracted<StateMachineData> Transform(GeneratorAttributeSyntaxContext context, CancellationToken ct)
     {
-        if (context.TargetSymbol is not INamedTypeSymbol { TypeKind: TypeKind.Enum } symbol) return null;
+        if (context.TargetSymbol is not INamedTypeSymbol { TypeKind: TypeKind.Enum } symbol) return Extracted<StateMachineData>.Skip;
+
+        if (!IsAccessibleFromTopLevel(symbol))
+        {
+            return Extracted<StateMachineData>.Report(
+                DiagnosticInfo.Create(MajalDiagnostics.StateMachineNotAccessible, symbol, symbol.Name));
+        }
 
         var transitions = new List<Transition>();
+        var indexByValue = new Dictionary<object, int>();
+
         foreach (var member in symbol.GetMembers().OfType<IFieldSymbol>())
         {
-            if (!member.HasConstantValue) continue;
+            if (!member.HasConstantValue || member.ConstantValue is null) continue;
 
             var targets = new List<string>();
             foreach (var attribute in member.GetAttributes())
@@ -68,7 +79,21 @@ public sealed class StateMachineGenerator : IIncrementalGenerator
                 }
             }
 
-            transitions.Add(new Transition(member.Name, new EquatableList<string>(targets)));
+            if (indexByValue.TryGetValue(member.ConstantValue, out var existingIndex))
+            {
+                var existing = transitions[existingIndex];
+                var merged = existing.To.ToList();
+                foreach (var t in targets)
+                {
+                    if (!merged.Contains(t)) merged.Add(t);
+                }
+                transitions[existingIndex] = existing with { To = new EquatableList<string>(merged) };
+            }
+            else
+            {
+                indexByValue[member.ConstantValue] = transitions.Count;
+                transitions.Add(new Transition(member.Name, new EquatableList<string>(targets)));
+            }
         }
 
         var containers = new List<string>();
@@ -84,6 +109,19 @@ public sealed class StateMachineGenerator : IIncrementalGenerator
             ErrorCode: $"invalid_{SnakeCase(symbol.Name)}_transition",
             Transitions: new EquatableList<Transition>(transitions),
             HintName: TypeShape.HintNameOf(symbol));
+    }
+
+    private static bool IsAccessibleFromTopLevel(INamedTypeSymbol symbol)
+    {
+        for (var type = symbol; type is not null; type = type.ContainingType)
+        {
+            if (type.IsFileLocal) return false;
+            if (type.ContainingType is not null && type.ContainingType.IsGenericType) return false;
+            if (type.DeclaredAccessibility is Accessibility.Private or Accessibility.Protected or Accessibility.ProtectedAndInternal)
+                return false;
+        }
+
+        return true;
     }
 
     /// <summary>The name of the enum member <paramref name="state"/> names, or null when it is not one of <paramref name="enumType"/>.</summary>

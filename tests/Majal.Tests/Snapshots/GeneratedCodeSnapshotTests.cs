@@ -197,6 +197,26 @@ public sealed class GeneratedCodeSnapshotTests
         }
         """, dtos: true);
 
+    [Fact]
+    public void StateMachineAndTimeline() => Verify("""
+        using Majal;
+        namespace Shop;
+
+        [StateMachine]
+        public enum OrderStatus
+        {
+            [TransitionsTo(OrderStatus.Paid)]
+            Placed,
+            Paid
+        }
+
+        [Entity, Timeline]
+        public partial class Order
+        {
+            public OrderStatus Status { get; private set; } = OrderStatus.Placed;
+        }
+        """);
+
     private static void Verify(string source, bool efCore = false, bool dtos = false,
         [System.Runtime.CompilerServices.CallerMemberName] string test = "")
     {

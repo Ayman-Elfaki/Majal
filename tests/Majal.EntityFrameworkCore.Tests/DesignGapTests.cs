@@ -60,10 +60,74 @@ public sealed partial class Sign
     public static Sign Of(LocalizedText title, Localized<Guid?> logo) => new() { Title = title, Logo = logo };
 }
 
+[ValueObject<string>]
+public readonly partial struct CustomerName
+{
+    public const int MaxLength = 80;
+}
+
+public enum ShippingState { Pending, Packed, Shipped }
+
+public readonly record struct StructPing(Guid ItemId) : IDomainEvent;
+
+public sealed class StructPingReaction(StructEventContext db) : IDomainEventReaction<StructPing>
+{
+    public Task ReactAsync(StructPing ev, CancellationToken cancellationToken)
+    {
+        db.Stock.Add(StockItem.Of($"Ping-{ev.ItemId}", 1));
+        return Task.CompletedTask;
+    }
+}
+
+[Entity]
+public sealed partial class ShippingOrder
+{
+    public ShippingState State { get; private set; }
+    public string Code { get; private set; } = string.Empty;
+    public static ShippingOrder Create(ShippingState state, string code) => new() { State = state, Code = code };
+}
+
+[Entity, Aggregate<StructPing>]
+public sealed partial class ParcelPing
+{
+    public string Code { get; private set; } = string.Empty;
+    public static ParcelPing Create(string code)
+    {
+        var p = new ParcelPing { Code = code };
+        p.Raise(new StructPing(p.Id));
+        return p;
+    }
+}
+
+[Entity]
+public sealed partial class CustomerSearchRow
+{
+    [Searchable] public CustomerName Name { get; private set; }
+    public static CustomerSearchRow Named(string name) => new() { Name = CustomerName.Create(name) };
+}
+
+[Entity]
+public partial class BaseShape
+{
+    public string Label { get; protected set; } = string.Empty;
+}
+
+public partial class DerivedSoftShape : BaseShape, ISoftDeletable
+{
+    public DateTimeOffset? DeletedAt { get; private set; }
+    public bool IsDeleted => DeletedAt is not null;
+    public void Delete(DateTimeOffset now) => DeletedAt ??= now;
+    public void Restore() => DeletedAt = null;
+    public static DerivedSoftShape Create(string label) => new() { Label = label };
+}
+
 public sealed class FolderContext(DbContextOptions<FolderContext> options) : MajalDbContext(options)
 {
     public DbSet<Folder> Folders => Set<Folder>();
     public DbSet<Sign> Signs => Set<Sign>();
+    public DbSet<CustomerSearchRow> Customers => Set<CustomerSearchRow>();
+    public DbSet<BaseShape> Shapes => Set<BaseShape>();
+    public DbSet<ShippingOrder> Shipments => Set<ShippingOrder>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -72,6 +136,7 @@ public sealed class FolderContext(DbContextOptions<FolderContext> options) : Maj
         builder.Entity<Folder>().HasMany(f => f.Drafts).WithOne().IsRequired().OnDelete(DeleteBehavior.Cascade);
         builder.Entity<Sign>().ComplexProperty(s => s.Title, c => c.ToJson());
         builder.Entity<Sign>().ComplexProperty(s => s.Logo, c => c.ToJson());
+        builder.Entity<DerivedSoftShape>();
     }
 }
 
@@ -354,4 +419,133 @@ public sealed class DesignGapTests : IDisposable
         using var again = Folders();
         Assert.Equal("", again.Signs.Single().Title.Ar);
     }
+
+    [Fact]
+    public void UncommittedTransactionDispose_DropsAfterCommitAndCacheInvalidation()
+    {
+        var invalidator = new RecordingInvalidator();
+        var afterCommitRuns = 0;
+        using var provider = Services(s => s.AddSingleton<ICacheInvalidator>(invalidator));
+        using var scope = provider.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<InventoryContext>();
+
+        using (var tx = db.Database.BeginTransaction())
+        {
+            db.Stock.Add(StockItem.Of("RolledBack", 1));
+            db.AfterCommit(() => afterCommitRuns++);
+            db.SaveChanges();
+            // Dispose without Commit() or Rollback()
+        }
+
+        db.Stock.Add(StockItem.Of("Committed", 2));
+        db.SaveChanges();
+
+        Assert.Equal(0, afterCommitRuns);
+        Assert.Single(invalidator.Invalidated);
+    }
+
+    [Fact]
+    public void PooledNoTrackingContext_DoesNotLeakReadOnlyOrServicesAcrossLeases()
+    {
+        using var provider = new ServiceCollection()
+            .AddDbContextPool<FolderContext>(o => o
+                .UseSqlite(_connection)
+                .UseQueryTrackingBehavior(QueryTrackingBehavior.NoTracking)
+                .AddMajalInterceptors())
+            .BuildServiceProvider();
+
+        using (var s1 = provider.CreateScope())
+        {
+            var db1 = s1.ServiceProvider.GetRequiredService<FolderContext>();
+            db1.Database.EnsureCreated();
+            db1.Services = s1.ServiceProvider;
+            db1.IsReadOnly = true;
+            Assert.True(db1.IsReadOnly);
+        }
+
+        using (var s2 = provider.CreateScope())
+        {
+            var db2 = s2.ServiceProvider.GetRequiredService<FolderContext>();
+            Assert.False(db2.IsReadOnly);
+            Assert.Null(db2.Services);
+            db2.Folders.Add(Folder.Named("after-pool"));
+            db2.SaveChanges();
+        }
+    }
+
+    [Fact]
+    public void SearchableStringValueObject_AndDerivedSoftDeletableTph_Work()
+    {
+        using var db = Folders();
+        db.Customers.Add(CustomerSearchRow.Named("Ada Lovelace"));
+        db.Customers.Add(CustomerSearchRow.Named("Grace Hopper"));
+        db.Shapes.Add(DerivedSoftShape.Create("active"));
+        var deleted = DerivedSoftShape.Create("deleted");
+        db.Shapes.Add(deleted);
+        db.SaveChanges();
+
+        db.Shapes.Remove(deleted);
+        db.SaveChanges();
+
+        Assert.Equal(["Ada Lovelace"], db.Customers.Search("love").Select(c => (string)c.Name).ToList());
+        Assert.Single(db.Shapes.ToList());
+        Assert.Equal(2, db.Shapes.IgnoreSoftDeleteFilter().Count());
+    }
+
+    [Fact]
+    public void RecordStructDomainEvents_RunReactionsInsideSave()
+    {
+        using var provider = new ServiceCollection()
+            .AddDbContext<StructEventContext>(o => o.UseSqlite(_connection))
+            .AddScoped<IDomainEventReaction<StructPing>, StructPingReaction>()
+            .BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
+
+        using var scope = provider.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<StructEventContext>();
+        db.Database.EnsureCreated();
+        db.Parcels.Add(ParcelPing.Create("P1"));
+        db.SaveChanges();
+
+        Assert.Equal(1, db.Set<StockItem>().Count());
+    }
+
+    [Fact]
+    public async Task StringStoredEnum_KeysetPagination_PagesCleanly()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var db = Folders();
+        db.Shipments.AddRange(
+            ShippingOrder.Create(ShippingState.Shipped, "S1"),
+            ShippingOrder.Create(ShippingState.Pending, "P1"),
+            ShippingOrder.Create(ShippingState.Packed, "K1"));
+        db.SaveChanges();
+
+        var page1 = await db.Shipments.ToKeysetPageAsync(
+            KeysetRequest.First(2),
+            o => o.Ascending(x => x.State),
+            ct);
+        var page2 = await db.Shipments.ToKeysetPageAsync(
+            new KeysetRequest(After: page1.EndCursor, Size: 2),
+            o => o.Ascending(x => x.State),
+            ct);
+
+        Assert.Equal([ShippingState.Packed, ShippingState.Pending], page1.Items.Select(i => i.State).ToList());
+        Assert.Equal([ShippingState.Shipped], page2.Items.Select(i => i.State).ToList());
+    }
+
+    private sealed class RecordingInvalidator : ICacheInvalidator
+    {
+        public List<string> Invalidated { get; } = [];
+        public Task InvalidateAsync(IReadOnlyCollection<string> tags, CancellationToken cancellationToken)
+        {
+            Invalidated.AddRange(tags);
+            return Task.CompletedTask;
+        }
+    }
+}
+
+public sealed class StructEventContext(DbContextOptions<StructEventContext> options) : MajalDbContext(options)
+{
+    public DbSet<ParcelPing> Parcels => Set<ParcelPing>();
+    public DbSet<StockItem> Stock => Set<StockItem>();
 }

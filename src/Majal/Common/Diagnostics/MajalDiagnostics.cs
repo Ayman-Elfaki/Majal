@@ -30,6 +30,14 @@ public static class MajalDiagnostics
         category: "Usage",
         defaultSeverity: DiagnosticSeverity.Error,
         isEnabledByDefault: true);
+
+    public static readonly DiagnosticDescriptor StateMachineNotAccessible = new(
+        id: "MJ019",
+        title: "State machine enum is not accessible from top-level transitions class",
+        messageFormat: "[StateMachine] can't generate extension methods for '{0}' because it is private/protected, file-local, or nested in a generic type",
+        category: "Usage",
+        defaultSeverity: DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
 }
 
 /// <summary>Checks every feature applies to its target before extracting anything.</summary>

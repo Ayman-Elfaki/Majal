@@ -160,12 +160,12 @@ internal static class LocalizedTextLocales
     public static string Normalize(string? locale)
     {
         if (string.IsNullOrWhiteSpace(locale)) return "en";
-        if (string.Equals(locale, "en", global::System.StringComparison.OrdinalIgnoreCase) ||
-            locale!.StartsWith("en-", global::System.StringComparison.OrdinalIgnoreCase)) return "en";
-        if (string.Equals(locale, "ar", global::System.StringComparison.OrdinalIgnoreCase) ||
-            locale!.StartsWith("ar-", global::System.StringComparison.OrdinalIgnoreCase)) return "ar";
-        if (string.Equals(locale, "fr", global::System.StringComparison.OrdinalIgnoreCase) ||
-            locale!.StartsWith("fr-", global::System.StringComparison.OrdinalIgnoreCase)) return "fr";
+        if (string.Equals(locale, "en", global::System.StringComparison.OrdinalIgnoreCase)) return "en";
+        if (string.Equals(locale, "ar", global::System.StringComparison.OrdinalIgnoreCase)) return "ar";
+        if (string.Equals(locale, "fr", global::System.StringComparison.OrdinalIgnoreCase)) return "fr";
+        if (locale!.StartsWith("en-", global::System.StringComparison.OrdinalIgnoreCase)) return "en";
+        if (locale!.StartsWith("ar-", global::System.StringComparison.OrdinalIgnoreCase)) return "ar";
+        if (locale!.StartsWith("fr-", global::System.StringComparison.OrdinalIgnoreCase)) return "fr";
         return "en";
     }
 }

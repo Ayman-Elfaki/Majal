@@ -82,4 +82,12 @@ internal static class DtoDiagnostics
         category: Category,
         defaultSeverity: DiagnosticSeverity.Info,
         isEnabledByDefault: true);
+
+    public static readonly DiagnosticDescriptor PolymorphicStructNotSupported = new(
+        id: "MJ109",
+        title: "Polymorphic DTOs cannot be structs",
+        messageFormat: "'{0}' cannot be a struct because '{1}' is abstract and generates an abstract polymorphic base DTO; use a class or record",
+        category: Category,
+        defaultSeverity: DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
 }

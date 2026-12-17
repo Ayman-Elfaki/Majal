@@ -6,7 +6,7 @@ namespace Majal;
 /// An <see cref="IMajalReadOnlyHint"/> for ASP.NET Core: a <c>GET</c>, <c>HEAD</c> or <c>OPTIONS</c> request only reads.
 /// Outside a request (a background job), it says nothing, so the context tracks and saves as usual.
 /// </summary>
-public sealed class MajalReadOnlyRequestHint(global::Microsoft.AspNetCore.Http.IHttpContextAccessor accessor) : IMajalReadOnlyHint
+internal sealed class MajalReadOnlyRequestHint(global::Microsoft.AspNetCore.Http.IHttpContextAccessor accessor) : IMajalReadOnlyHint
 {
     /// <inheritdoc />
     public bool IsReadOnly => accessor.HttpContext?.Request.Method is { } method &&
@@ -16,7 +16,7 @@ public sealed class MajalReadOnlyRequestHint(global::Microsoft.AspNetCore.Http.I
 }
 
 /// <summary>Registers <see cref="MajalReadOnlyRequestHint"/>.</summary>
-public static class MajalReadOnlyRequestsServiceCollectionExtensions
+internal static class MajalReadOnlyRequestsServiceCollectionExtensions
 {
     /// <summary>
     /// Makes every <see cref="MajalDbContext{TLocale}"/> created for a <c>GET</c>, <c>HEAD</c> or <c>OPTIONS</c> request

@@ -154,9 +154,12 @@ public sealed class EntityGenerator : IIncrementalGenerator
         var declaration = (ClassDeclarationSyntax)context.Node;
         if (context.SemanticModel.GetDeclaredSymbol(declaration, ct) is not { } symbol) return null;
 
-        // Process a partial class only once, from its first declaration.
-        var first = symbol.DeclaringSyntaxReferences.FirstOrDefault();
-        if (first is null || first.SyntaxTree != declaration.SyntaxTree || first.Span != declaration.Span)
+        // Process a partial class only once, from its first declaration that declares a base list.
+        var firstWithBase = symbol.DeclaringSyntaxReferences
+            .Select(r => r.GetSyntax(ct))
+            .OfType<ClassDeclarationSyntax>()
+            .FirstOrDefault(c => c.BaseList is { Types.Count: > 0 });
+        if (firstWithBase is null || firstWithBase != declaration)
             return null;
 
         // Types with their own entity attribute are handled by the main pipeline.

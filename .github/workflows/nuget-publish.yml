@@ -48,6 +48,17 @@ jobs:
       - name: Run EntityFrameworkCore tests
         run: dotnet test ./tests/Majal.EntityFrameworkCore.Tests/Majal.EntityFrameworkCore.Tests.csproj -c Release --no-restore
 
+      # Execute the EShop sample E2E tests against the packed packages.
+      - name: Run EShop E2E tests
+        run: dotnet test ./tests/EShop.E2ETests/EShop.E2ETests.csproj -c Release --no-restore
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+
+      - name: Typecheck EShop.Web
+        working-directory: samples/EShop.Web
+        run: bun install --frozen-lockfile && bun run typecheck
+
       # Push the generated NuGet packages to NuGet.org using the API key stored in GitHub Secrets. The command includes the --skip-duplicate flag to avoid errors if the package version already exists on NuGet.org.
       - name: Push packages to NuGet.org
         env:

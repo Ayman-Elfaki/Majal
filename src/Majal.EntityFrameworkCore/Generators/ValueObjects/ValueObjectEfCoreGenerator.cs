@@ -4,7 +4,8 @@ using Microsoft.CodeAnalysis;
 namespace Majal.Generators.ValueObjects;
 
 /// <summary>
-/// Emits an EF Core value converter into each <c>[ValueObject&lt;T&gt;]</c>, and one convention that registers them all.
+/// Emits an EF Core value converter into each <c>[ValueObject&lt;T&gt;]</c>, and one convention that registers them all
+/// (including accessible value objects declared in referenced domain assemblies).
 /// </summary>
 [Generator]
 public sealed class ValueObjectEfCoreGenerator : IIncrementalGenerator
@@ -25,10 +26,43 @@ public sealed class ValueObjectEfCoreGenerator : IIncrementalGenerator
             FeaturePipeline.AddSource(spc, $"{data.Shape.HintName}.ValueObject.EfCore",
                 new ValueObjectEfCoreConverterTemplate { Data = data }.TransformText()));
 
+        var referencedAndRegistry = context.CompilationProvider.Select(static (compilation, ct) =>
+        {
+            var hasRegistry = compilation.GetTypeByMetadataName("Majal.MajalEfCoreRegistry") is not null;
+            var referenced = new List<ValueObjectEfCoreData>();
+
+            foreach (var assembly in compilation.SourceModule.ReferencedAssemblySymbols)
+            {
+                if (!ReferencesMajalTypes(assembly)) continue;
+                CollectReferenced(assembly.GlobalNamespace, compilation, referenced, ct);
+            }
+
+            referenced.Sort(static (a, b) => string.CompareOrdinal(a.Shape.FullyQualifiedName, b.Shape.FullyQualifiedName));
+            return (HasRegistry: hasRegistry, Referenced: new EquatableList<ValueObjectEfCoreData>(referenced));
+        });
+
         // The convention lists every value object, so it is the one output that needs them all.
-        context.RegisterSourceOutput(valueObjects.Collect(), static (spc, all) =>
+        context.RegisterSourceOutput(valueObjects.Collect().Combine(referencedAndRegistry), static (spc, pair) =>
+        {
+            var (local, (hasRegistry, referenced)) = pair;
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            var combined = new List<ValueObjectEfCoreData>();
+
+            foreach (var item in local)
+            {
+                if (seen.Add(item.Shape.FullyQualifiedName))
+                    combined.Add(item);
+            }
+
+            foreach (var item in referenced)
+            {
+                if (seen.Add(item.Shape.FullyQualifiedName))
+                    combined.Add(item);
+            }
+
             FeaturePipeline.AddSource(spc, "ValueObjectExtensions",
-                new ValueObjectEfCoreConfigurationTemplate([.. all]).TransformText()));
+                new ValueObjectEfCoreConfigurationTemplate(combined.ToArray(), hasRegistry).TransformText());
+        });
     }
 
     private static ValueObjectEfCoreData? Extract(GeneratorAttributeSyntaxContext context, CancellationToken ct)
@@ -46,6 +80,64 @@ public sealed class ValueObjectEfCoreGenerator : IIncrementalGenerator
         var maxLength = symbol.GetMembers("MaxLength").OfType<IFieldSymbol>()
             .FirstOrDefault(f => f is { IsConst: true, Type.SpecialType: SpecialType.System_Int32 })?.ConstantValue as int?;
 
-        return new ValueObjectEfCoreData(TypeShape.From(symbol), valueType.ToFullyQualifiedName(), maxLength);
+        return new ValueObjectEfCoreData(TypeShape.From(symbol), valueType.ToFullyQualifiedName(), maxLength, IsLocal: true);
+    }
+
+    private static bool ReferencesMajalTypes(IAssemblySymbol assembly)
+    {
+        foreach (var module in assembly.Modules)
+        {
+            foreach (var referenced in module.ReferencedAssemblies)
+            {
+                if (string.Equals(referenced.Name, "Majal.Types", StringComparison.Ordinal))
+                    return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static void CollectReferenced(
+        INamespaceOrTypeSymbol container,
+        Compilation compilation,
+        List<ValueObjectEfCoreData> results,
+        CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+
+        foreach (var member in container.GetMembers())
+        {
+            switch (member)
+            {
+                case INamespaceSymbol ns:
+                    CollectReferenced(ns, compilation, results, ct);
+                    break;
+                case INamedTypeSymbol type:
+                    if (type.TypeKind is TypeKind.Class or TypeKind.Struct &&
+                        !type.IsRecord &&
+                        !HasGenericInChain(type) &&
+                        compilation.IsSymbolAccessibleWithin(type, compilation.Assembly) &&
+                        DomainTraitReader.GetAttribute(type, DomainTraits.ValueObject) is { } attr &&
+                        DomainTraitReader.TypeArgument(attr) is { } valueType)
+                    {
+                        var maxLength = type.GetMembers("MaxLength").OfType<IFieldSymbol>()
+                            .FirstOrDefault(f => f is { IsConst: true, Type.SpecialType: SpecialType.System_Int32 })?.ConstantValue as int?;
+                        results.Add(new ValueObjectEfCoreData(TypeShape.From(type), valueType.ToFullyQualifiedName(), maxLength, IsLocal: false));
+                    }
+
+                    CollectReferenced(type, compilation, results, ct);
+                    break;
+            }
+        }
+    }
+
+    private static bool HasGenericInChain(INamedTypeSymbol type)
+    {
+        for (var current = type; current is not null; current = current.ContainingType)
+        {
+            if (current.IsGenericType) return true;
+        }
+
+        return false;
     }
 }

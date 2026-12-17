@@ -73,27 +73,27 @@ public sealed class MajalCacheInvalidationInterceptor
 
     /// <inheritdoc />
     public override void SaveChangesFailed(global::Microsoft.EntityFrameworkCore.Diagnostics.DbContextErrorEventData eventData) =>
-        StateOf(eventData.Context)?.Changed.Clear();
+        ClearChanged(eventData.Context);
 
     /// <inheritdoc />
     public override global::System.Threading.Tasks.Task SaveChangesFailedAsync(
         global::Microsoft.EntityFrameworkCore.Diagnostics.DbContextErrorEventData eventData,
         global::System.Threading.CancellationToken cancellationToken = default)
     {
-        StateOf(eventData.Context)?.Changed.Clear();
+        ClearChanged(eventData.Context);
         return global::System.Threading.Tasks.Task.CompletedTask;
     }
 
     /// <inheritdoc />
     public void TransactionCommitted(global::System.Data.Common.DbTransaction transaction, global::Microsoft.EntityFrameworkCore.Diagnostics.TransactionEndEventData eventData) =>
-        InvalidateAsync(eventData.Context, TakePending(eventData.Context), global::System.Threading.CancellationToken.None).GetAwaiter().GetResult();
+        InvalidateAsync(eventData.Context, TakePending(eventData.Context, transaction), global::System.Threading.CancellationToken.None).GetAwaiter().GetResult();
 
     /// <inheritdoc />
     public global::System.Threading.Tasks.Task TransactionCommittedAsync(
         global::System.Data.Common.DbTransaction transaction,
         global::Microsoft.EntityFrameworkCore.Diagnostics.TransactionEndEventData eventData,
         global::System.Threading.CancellationToken cancellationToken = default) =>
-        InvalidateAsync(eventData.Context, TakePending(eventData.Context), cancellationToken);
+        InvalidateAsync(eventData.Context, TakePending(eventData.Context, transaction), cancellationToken);
 
     /// <inheritdoc />
     public void TransactionRolledBack(global::System.Data.Common.DbTransaction transaction, global::Microsoft.EntityFrameworkCore.Diagnostics.TransactionEndEventData eventData) =>
@@ -127,6 +127,7 @@ public sealed class MajalCacheInvalidationInterceptor
     {
         if (context is null) return;
 
+        var state = EnsureCurrent(context, create: false);
         global::System.Collections.Generic.HashSet<string>? changed = null;
         foreach (var entry in context.ChangeTracker.Entries())
         {
@@ -137,18 +138,21 @@ public sealed class MajalCacheInvalidationInterceptor
             var tags = TagsOf(entry.Metadata.ClrType);
             if (tags.Count == 0) continue;
 
-            changed ??= States.GetValue(context, static _ => new State()).Changed;
+            state ??= EnsureCurrent(context, create: true)!;
+            changed ??= state.Changed;
             changed.UnionWith(tags);
         }
     }
 
     private static string[] Saved(global::Microsoft.EntityFrameworkCore.DbContext? context)
     {
-        var state = StateOf(context);
+        if (context is null) return [];
+        var state = EnsureCurrent(context, create: false);
         if (state is null || state.Changed.Count == 0) return [];
 
-        if (context!.Database.CurrentTransaction is not null)
+        if (ActiveTransaction(context) is { } currentTx)
         {
+            state.Transaction = new global::System.WeakReference<global::System.Data.Common.DbTransaction>(currentTx);
             state.Pending.UnionWith(state.Changed);
             state.Changed.Clear();
             return [];
@@ -159,26 +163,74 @@ public sealed class MajalCacheInvalidationInterceptor
         return tags;
     }
 
-    private static string[] TakePending(global::Microsoft.EntityFrameworkCore.DbContext? context)
+    private static string[] TakePending(
+        global::Microsoft.EntityFrameworkCore.DbContext? context,
+        global::System.Data.Common.DbTransaction transaction)
     {
-        var state = StateOf(context);
-        if (state is null || state.Pending.Count == 0) return [];
+        if (context is null || !States.TryGetValue(context, out var state)) return [];
+        if (state.Lease != context.ContextId.Lease ||
+            state.Pending.Count == 0 ||
+            (state.Transaction is not null && !Matches(state.Transaction, transaction)))
+        {
+            state.Changed.Clear();
+            state.Pending.Clear();
+            state.Transaction = null;
+            return [];
+        }
 
         var tags = global::System.Linq.Enumerable.ToArray(state.Pending);
         state.Pending.Clear();
+        state.Transaction = null;
         return tags;
+    }
+
+    private static void ClearChanged(global::Microsoft.EntityFrameworkCore.DbContext? context)
+    {
+        if (context is null || !States.TryGetValue(context, out var state)) return;
+        state.Changed.Clear();
     }
 
     private static void Clear(global::Microsoft.EntityFrameworkCore.DbContext? context)
     {
-        var state = StateOf(context);
-        if (state is null) return;
+        if (context is null || !States.TryGetValue(context, out var state)) return;
         state.Changed.Clear();
         state.Pending.Clear();
+        state.Transaction = null;
     }
 
-    private static State? StateOf(global::Microsoft.EntityFrameworkCore.DbContext? context) =>
-        context is not null && States.TryGetValue(context, out var state) ? state : null;
+    private static State? EnsureCurrent(global::Microsoft.EntityFrameworkCore.DbContext context, bool create)
+    {
+        if (!States.TryGetValue(context, out var state))
+        {
+            if (!create) return null;
+            state = States.GetValue(context, static _ => new State());
+        }
+
+        var currentTx = ActiveTransaction(context);
+        if (state.Lease != context.ContextId.Lease ||
+            (state.Transaction is not null && !Matches(state.Transaction, currentTx)))
+        {
+            state.Changed.Clear();
+            state.Pending.Clear();
+            state.Transaction = null;
+            state.Lease = context.ContextId.Lease;
+        }
+
+        return state;
+    }
+
+    private static global::System.Data.Common.DbTransaction? ActiveTransaction(global::Microsoft.EntityFrameworkCore.DbContext context)
+    {
+        var current = context.Database.CurrentTransaction;
+        return current is null
+            ? null
+            : global::Microsoft.EntityFrameworkCore.Storage.DbContextTransactionExtensions.GetDbTransaction(current);
+    }
+
+    private static bool Matches(
+        global::System.WeakReference<global::System.Data.Common.DbTransaction> reference,
+        global::System.Data.Common.DbTransaction? current) =>
+        current is not null && reference.TryGetTarget(out var target) && ReferenceEquals(target, current);
 
     private global::System.Threading.Tasks.Task InvalidateAsync(
         global::Microsoft.EntityFrameworkCore.DbContext? context,
@@ -218,6 +270,8 @@ public sealed class MajalCacheInvalidationInterceptor
 
     private sealed class State
     {
+        public int Lease { get; set; }
+        public global::System.WeakReference<global::System.Data.Common.DbTransaction>? Transaction { get; set; }
         public global::System.Collections.Generic.HashSet<string> Changed { get; } = new(global::System.StringComparer.Ordinal);
         public global::System.Collections.Generic.HashSet<string> Pending { get; } = new(global::System.StringComparer.Ordinal);
     }

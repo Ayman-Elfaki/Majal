@@ -164,7 +164,7 @@ public class EntityGeneratorUnitTest
         Assert.Contains("public override bool Equals(object? obj)", generated);
         Assert.Contains("if (obj is not EqualsEntity other) return false;", generated);
         Assert.Contains("if (ReferenceEquals(this, other)) return true;", generated);
-        Assert.Contains("return Id.Equals(other.Id);", generated);
+        Assert.Contains("return global::System.Collections.Generic.EqualityComparer<int>.Default.Equals(Id, other.Id);", generated);
     }
 
     [Fact]

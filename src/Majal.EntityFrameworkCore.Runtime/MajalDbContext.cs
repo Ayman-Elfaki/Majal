@@ -15,8 +15,9 @@ public abstract partial class MajalDbContext<TLocale> : Microsoft.EntityFramewor
     protected MajalDbContext(Microsoft.EntityFrameworkCore.DbContextOptions options)
         : base(ReadOnlyAware(options))
     {
+        _defaultTracking = TrackingOf(options);
         _applicationServices = ApplicationServicesOf(options);
-        StartReadOnlyIfHinted(options);
+        StartReadOnlyIfHinted();
         MajalContextGuard.Track(this, _applicationServices);
     }
 
@@ -27,8 +28,9 @@ public abstract partial class MajalDbContext<TLocale> : Microsoft.EntityFramewor
         : base(ReadOnlyAware(options))
     {
         Locale = locale;
+        _defaultTracking = TrackingOf(options);
         _applicationServices = ApplicationServicesOf(options);
-        StartReadOnlyIfHinted(options);
+        StartReadOnlyIfHinted();
         MajalContextGuard.Track(this, _applicationServices);
     }
 
@@ -42,18 +44,22 @@ public abstract partial class MajalDbContext<TLocale> : Microsoft.EntityFramewor
     /// </summary>
     public global::System.IServiceProvider? Services
     {
-        get => _services;
+        get => _servicesLease == ContextId.Lease ? _services : null;
         set
         {
             _services = value;
+            _servicesLease = ContextId.Lease;
             ApplyReadOnlyHint(value);
             MajalContextGuard.Track(this, value);
         }
     }
 
     private global::System.IServiceProvider? _services;
+    private int? _servicesLease;
     private readonly global::System.IServiceProvider? _applicationServices;
     private bool _isReadOnly;
+    private int? _readOnlyLease;
+    private readonly Microsoft.EntityFrameworkCore.QueryTrackingBehavior _defaultTracking = Microsoft.EntityFrameworkCore.QueryTrackingBehavior.TrackAll;
 
     /// <summary>
     /// Gets or sets whether the context only reads: its queries don't track what they load, and <c>SaveChanges</c>
@@ -62,37 +68,27 @@ public abstract partial class MajalDbContext<TLocale> : Microsoft.EntityFramewor
     /// <see langword="false"/> without one.
     /// </summary>
     /// <remarks>
-    /// A pooled context resets its tracking behavior when it goes back to the pool, which also ends its read-only state.
+    /// A pooled context gets a new lease when it leaves the pool, which ends any read-only state from the previous lease.
     /// </remarks>
     public bool IsReadOnly
     {
-        // Pooling resets QueryTrackingBehavior to the options' default, so a read-only state left by the previous lease
-        // shows here as tracking again and no longer counts.
-        get => _isReadOnly && ChangeTracker.QueryTrackingBehavior != _trackingBeforeReadOnly;
+        get => _isReadOnly && _readOnlyLease == ContextId.Lease;
         set
         {
             if (IsReadOnly == value) return;
+            _readOnlyLease = ContextId.Lease;
             if (value)
             {
-                _trackingBeforeReadOnly = ChangeTracker.QueryTrackingBehavior;
-                _isReadOnly = _trackingBeforeReadOnly != Microsoft.EntityFrameworkCore.QueryTrackingBehavior.NoTracking;
-                if (!_isReadOnly)
-                {
-                    // Already untracked by default: mark it read-only against TrackAll instead.
-                    _trackingBeforeReadOnly = Microsoft.EntityFrameworkCore.QueryTrackingBehavior.TrackAll;
-                    _isReadOnly = true;
-                }
+                _isReadOnly = true;
                 ChangeTracker.QueryTrackingBehavior = Microsoft.EntityFrameworkCore.QueryTrackingBehavior.NoTracking;
             }
             else
             {
                 _isReadOnly = false;
-                ChangeTracker.QueryTrackingBehavior = _trackingBeforeReadOnly;
+                ChangeTracker.QueryTrackingBehavior = _defaultTracking;
             }
         }
     }
-
-    private Microsoft.EntityFrameworkCore.QueryTrackingBehavior _trackingBeforeReadOnly = Microsoft.EntityFrameworkCore.QueryTrackingBehavior.TrackAll;
 
     // The constructor can't touch ChangeTracker: that builds the model before the derived constructor's body has run.
     // A read-only scope gets options that don't track by default instead.
@@ -105,15 +101,16 @@ public abstract partial class MajalDbContext<TLocale> : Microsoft.EntityFramewor
         return options.WithExtension(core.WithQueryTrackingBehavior(Microsoft.EntityFrameworkCore.QueryTrackingBehavior.NoTracking));
     }
 
-    private void StartReadOnlyIfHinted(Microsoft.EntityFrameworkCore.DbContextOptions options)
+    private static Microsoft.EntityFrameworkCore.QueryTrackingBehavior TrackingOf(Microsoft.EntityFrameworkCore.DbContextOptions? options) =>
+        options?.FindExtension<Microsoft.EntityFrameworkCore.Infrastructure.CoreOptionsExtension>()?.QueryTrackingBehavior
+        ?? Microsoft.EntityFrameworkCore.QueryTrackingBehavior.TrackAll;
+
+    private void StartReadOnlyIfHinted()
     {
         if (MajalReadOnly.HintFrom(_applicationServices) != true) return;
 
         _isReadOnly = true;
-        var tracking = options.FindExtension<Microsoft.EntityFrameworkCore.Infrastructure.CoreOptionsExtension>()?.QueryTrackingBehavior;
-        _trackingBeforeReadOnly = tracking is null or Microsoft.EntityFrameworkCore.QueryTrackingBehavior.NoTracking
-            ? Microsoft.EntityFrameworkCore.QueryTrackingBehavior.TrackAll
-            : tracking.Value;
+        _readOnlyLease = ContextId.Lease;
     }
 
     private void ApplyReadOnlyHint(global::System.IServiceProvider? services)
@@ -135,11 +132,8 @@ public abstract partial class MajalDbContext<TLocale> : Microsoft.EntityFramewor
     {
         base.ConfigureConventions(configurationBuilder);
         configurationBuilder.UseMajal<TLocale, MajalDbContext<TLocale>>(this);
-        ConfigureOptionalConventions(configurationBuilder);
+        MajalEfCoreRegistry.ApplyConventions(configurationBuilder, Services ?? _applicationServices);
     }
-
-    // Implemented by the optional runtime packs a project gets (Data Protection), and removed when there is none.
-    partial void ConfigureOptionalConventions(Microsoft.EntityFrameworkCore.ModelConfigurationBuilder configurationBuilder);
 
     /// <inheritdoc />
     protected override void OnConfiguring(Microsoft.EntityFrameworkCore.DbContextOptionsBuilder optionsBuilder)
@@ -215,7 +209,7 @@ public static class MajalEfCoreExtensions
         if (dbContext is null)
             throw new System.ArgumentNullException(nameof(dbContext));
 
-        configurationBuilder.RegisterValueObjectsConventions();
+        MajalEfCoreRegistry.ApplyValueObjects(configurationBuilder);
         configurationBuilder.Properties<global::System.Collections.Generic.IReadOnlyList<TimelineEntry>>()
             .HaveConversion<MajalJsonConverter<global::System.Collections.Generic.IReadOnlyList<TimelineEntry>>, MajalJsonComparer<global::System.Collections.Generic.IReadOnlyList<TimelineEntry>>>();
         configurationBuilder.Conventions.Add(_ => new MajalModelConvention());

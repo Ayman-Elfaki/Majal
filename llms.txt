@@ -2,7 +2,7 @@
 
 > C# Roslyn source generator library for Domain-Driven Design (DDD) patterns and zero-overhead compile-time DTO mapping in .NET.
 
-Majal simplifies DDD in .NET applications by automatically generating boilerplate code at compile time using Roslyn source generators. It provides clean entity identity, aggregate root domain events, generic and enum-based value objects with hash caching, time-ordered UUID v7 ids, soft deletion, auditing timestamps, localized multi-language content (translatables), user-defined ordering (sortables), zero-overhead compile-time DTO projections inspired by Mapster, and first-class EF Core interceptor and convention integrations.
+Majal simplifies DDD in .NET applications by automatically generating boilerplate code at compile time using Roslyn source generators. It provides clean entity identity, aggregate root domain events, generic and enum-based value objects with structural equality, time-ordered UUID v7 ids, soft deletion, auditing timestamps, localized multi-language content (translatables), user-defined ordering (sortables), zero-overhead compile-time DTO projections, and first-class EF Core interceptor and convention integrations.
 
 ## Documentation
 
@@ -14,7 +14,7 @@ Majal simplifies DDD in .NET applications by automatically generating boilerplat
 ### Domain-Driven Design Core Generators
 - [Entities Guide](/docs/entities.md): Time-ordered UUID v7 ids assigned in code, identity equality by type and id, IEntity<TId>, and generated foreign keys.
 - [Aggregates Guide](/docs/aggregates.md): Aggregate roots: IDomainEvent, Raise, DequeueDomainEvents, IDomainEventReaction in-save reactions and their generated registration, Touch for child changes, the Version concurrency token, AssertVersion, and publishing after commit.
-- [Value Objects Guide](/docs/value-objects.md): Generic [ValueObject<T>], enum-based value objects, complex multi-property [ValueObject], equality caching, and parsing.
+- [Value Objects Guide](/docs/value-objects.md): Generic [ValueObject<T>], enum-based value objects, complex multi-property [ValueObject], structural equality, and parsing.
 - [Soft Deletes Guide (Soft-Deletion)](/docs/soft-deletes.md): Soft deletion with ISoftDeletable: DeletedAt, Delete(now), Restore(), the named soft-delete query filter, and Remove-to-delete interception.
 - [Auditables Guide (Creation & Update Tracking)](/docs/auditables.md): Creation and update timestamps with IAuditable: CreatedAt and UpdatedAt stamped on save from a TimeProvider.
 - [Translatables Guide (Multi-Language Support)](/docs/translatables.md): Multi-language content: [Translatable<TLocale>] translation rows, [TranslatableOptions], completeness validation, and inline LocalizedText and Localized<T> values.

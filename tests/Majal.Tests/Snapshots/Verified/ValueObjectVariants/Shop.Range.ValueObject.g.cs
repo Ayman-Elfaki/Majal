@@ -102,7 +102,9 @@ partial struct Range : global::System.IEquatable<Range>, global::System.ICompara
     /// <inheritdoc />
     public int CompareTo(object? obj)
     {
-        return obj is Range other ? this.CompareTo(other) : 0;
+        if (obj is null) return 1;
+        if (obj is Range other) return this.CompareTo(other);
+        throw new global::System.ArgumentException($"Object must be of type {nameof(Range)}.", nameof(obj));
     }
 
     /// <inheritdoc />
@@ -111,8 +113,12 @@ partial struct Range : global::System.IEquatable<Range>, global::System.ICompara
         using var thisEnumerator = this.GetEqualityComponents().GetEnumerator();
         using var otherEnumerator = other.GetEqualityComponents().GetEnumerator();
 
-        while (thisEnumerator.MoveNext() && otherEnumerator.MoveNext())
+        while (true)
         {
+            var hasThis = thisEnumerator.MoveNext();
+            var hasOther = otherEnumerator.MoveNext();
+            if (!hasThis || !hasOther) return hasThis == hasOther;
+
             if (thisEnumerator.Current is global::System.Collections.IEnumerable thisEnumerable &&
                 otherEnumerator.Current is global::System.Collections.IEnumerable otherEnumerable &&
                 thisEnumerator.Current is not string)
@@ -127,8 +133,6 @@ partial struct Range : global::System.IEquatable<Range>, global::System.ICompara
                 return false;
             }
         }
-
-        return !thisEnumerator.MoveNext() && !otherEnumerator.MoveNext();
     }
 
     /// <inheritdoc />

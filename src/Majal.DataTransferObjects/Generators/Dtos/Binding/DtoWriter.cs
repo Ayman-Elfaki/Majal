@@ -144,7 +144,7 @@ internal sealed class DtoWriter : BaseTemplate
         WriteLine("{");
         PushIndent();
         foreach (var property in node.Properties.Where(p => p.Forward is not null))
-            WriteLine($"{property.Name} = {Read(property.Forward!, source, projection, depth)},");
+            WriteLine($"{property.Name} = {Read(property.Forward!, source, projection, depth, property.IsNullable)},");
         PopIndent();
         Write("}");
     }
@@ -223,26 +223,36 @@ internal sealed class DtoWriter : BaseTemplate
         var access = $"this.{argument.Property}";
         var call = $"{child.ToName}()";
 
+        var forced = argument.IsNullable && !shape.IsNullable;
         if (!shape.IsCollection)
-            return argument.IsNullable ? $"{access} == null ? null : {access}.{call}" : $"{access}.{call}";
+        {
+            if (forced)
+            {
+                var unwrap = child.Keyword.EndsWith("struct", StringComparison.Ordinal) ? ".Value" : "";
+                return $"{access}!{unwrap}.{call}";
+            }
 
-        var items = $"{Linq}.Select({access}, x => x.{call})";
+            return argument.IsNullable ? $"{access} == null ? null : {access}.{call}" : $"{access}.{call}";
+        }
+
+        var sourceAccess = forced ? $"{access}!" : access;
+        var items = $"{Linq}.Select({sourceAccess}, x => x.{call})";
         var converted = shape.Collection switch
         {
             CollectionKind.Array => $"{Linq}.ToArray({items})",
-            CollectionKind.List => $"{Linq}.ToList({items})",
+            CollectionKind.List or CollectionKind.ReadOnlyList => $"{Linq}.ToList({items})",
             CollectionKind.Set => $"{Linq}.ToHashSet({items})",
             _ => items
         };
 
-        return argument.IsNullable ? $"{access} == null ? null : {converted}" : converted;
+        return argument.IsNullable && !forced ? $"{access} == null ? null : {converted}" : converted;
     }
 
     /// <summary>
     /// How a property is read from <paramref name="source"/>. In a projection, nested DTOs are written out as object
     /// initializers, because EF Core can't translate a call to <c>FromEntity</c>.
     /// </summary>
-    private string Read(ValueMap map, string source, bool projection, int depth)
+    private string Read(ValueMap map, string source, bool projection, int depth, bool targetIsNullable)
     {
         var access = map.Access.Length == 0 ? source : $"{source}.{map.Access}";
 
@@ -279,17 +289,23 @@ internal sealed class DtoWriter : BaseTemplate
             default:
                 var value = map.IsNullableValueType ? $"{access}.Value" : access;
                 expression = map.IsNullable
-                    ? $"{access} == null ? null : ({map.ResultType}?){Element(value)}"
+                    ? $"{access} == null ? null : ({map.ResultType}?)({Element(value)})"
                     : Element(value);
-                return Guarded(map, source, expression);
+                return Guarded(map, source, expression, targetIsNullable);
         }
 
         if (map.IsCollection && map.IsNullable) expression = $"{access} == null ? null : {expression}";
-        return Guarded(map, source, expression);
+        return Guarded(map, source, expression, targetIsNullable);
     }
 
-    private static string Guarded(ValueMap map, string source, string expression) =>
-        map.Guard is null ? expression : $"{source}.{map.Guard} == null ? null : ({map.ResultType}?)({expression})";
+    private static string Guarded(ValueMap map, string source, string expression, bool targetIsNullable)
+    {
+        if (map.Guards is not { Count: > 0 } guards) return expression;
+        var condition = string.Join(" || ", guards.Select(g => $"{source}.{g} == null"));
+        return targetIsNullable
+            ? $"{condition} ? null : ({map.ResultType}?)({expression})"
+            : $"{condition} ? default! : ({expression})";
+    }
 
     /// <summary>A nested DTO as an object initializer over <paramref name="source"/>; a polymorphic one as type tests.</summary>
     private string Inline(DtoNode node, string source, int depth)
@@ -298,7 +314,7 @@ internal sealed class DtoWriter : BaseTemplate
         {
             var assignments = node.Properties
                 .Where(p => p.Forward is not null)
-                .Select(p => $"{p.Name} = {Read(p.Forward!, source, projection: true, depth)}");
+                .Select(p => $"{p.Name} = {Read(p.Forward!, source, projection: true, depth, p.IsNullable)}");
             return $"new {node.Reference} {{ {string.Join(", ", assignments)} }}";
         }
 

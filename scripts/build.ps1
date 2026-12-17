@@ -1,4 +1,5 @@
 $ErrorActionPreference = 'Stop'
+$PSNativeCommandUseErrorActionPreference = $true
 
 $repositoryRoot = Split-Path -Parent $PSScriptRoot
 $packageOutput = Join-Path $repositoryRoot '.artifacts'
@@ -14,7 +15,8 @@ $sampleProjects = @(
 New-Item -ItemType Directory -Force -Path $packageOutput | Out-Null
 
 foreach ($project in $packageProjects) {
-    dotnet pack (Join-Path $repositoryRoot $project) -c Release -o $packageOutput --nologo
+    & dotnet pack (Join-Path $repositoryRoot $project) -c Release -o $packageOutput --nologo
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 }
 
 # NOTE: NuGet's global-packages cache treats a given package id+version as immutable once extracted, so
@@ -27,8 +29,11 @@ foreach ($project in $packageProjects) {
 
 foreach ($project in $sampleProjects) {
     $sampleProject = Join-Path $repositoryRoot $project
-    $restoreArgs = @('restore', $sampleProject, '-s', $packageOutput, '--force', '--no-cache', '--nologo')
+    $nugetConfig = Join-Path $repositoryRoot 'NuGet.config'
+    $restoreArgs = @('restore', $sampleProject, '--configfile', $nugetConfig, '--force', '--no-cache', '--nologo')
     & dotnet @restoreArgs
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     $buildArgs = @('build', $sampleProject, '-c', 'Release', '--no-restore', '--nologo')
     & dotnet @buildArgs
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 }

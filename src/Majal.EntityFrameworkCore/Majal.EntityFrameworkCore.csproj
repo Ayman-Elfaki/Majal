@@ -14,6 +14,7 @@
         <BuildOutputTargetFolder>analyzers</BuildOutputTargetFolder>
         <SuppressPackageTlvFolderCheck>true</SuppressPackageTlvFolderCheck>
         <SuppressDependenciesWhenPacking>true</SuppressDependenciesWhenPacking>
+        <NoWarn>$(NoWarn);NU5128</NoWarn>
     </PropertyGroup>
 
     <PropertyGroup>
@@ -38,10 +39,8 @@
     </ItemGroup>
 
     <ItemGroup>
-        <!-- Runtime sources are emitted into the user's project by StaticArtifactsGenerator, not compiled here. -->
+        <!-- Optional runtime packs are emitted into projects that reference what they need (StaticArtifactsGenerator). -->
         <Compile Remove="Runtime/**" />
-        <EmbeddedResource Include="Runtime/*.cs" LogicalName="Majal.Runtime.%(Filename)%(Extension)" />
-        <!-- Emitted only into projects that reference what they need (StaticArtifactsGenerator.OptionalPacks). -->
         <EmbeddedResource Include="Runtime/AspNetCore/*.cs" LogicalName="Majal.Runtime.Optional.AspNetCore.%(Filename)%(Extension)" />
         <EmbeddedResource Include="Runtime/DataProtection/*.cs" LogicalName="Majal.Runtime.Optional.DataProtection.%(Filename)%(Extension)" />
         <None Include="Runtime/README.md" />
@@ -59,11 +58,14 @@
     <ItemGroup>
         <ProjectReference Include="..\Majal.SourceGeneration.Common\Majal.SourceGeneration.Common.csproj" PrivateAssets="All" />
         <ProjectReference Include="..\Majal.Types\Majal.Types.csproj" PrivateAssets="All" />
+        <ProjectReference Include="..\Majal.EntityFrameworkCore.Runtime\Majal.EntityFrameworkCore.Runtime.csproj" ReferenceOutputAssembly="false" SkipGetTargetFrameworkProperties="true" PrivateAssets="All" />
     </ItemGroup>
 
     <ItemGroup>
         <None Include="$(OutputPath)\$(AssemblyName).dll" Pack="true" PackagePath="analyzers/dotnet/cs" Visible="false" />
         <None Include="$(OutputPath)\Majal.SourceGeneration.Common.dll" Pack="true" PackagePath="analyzers/dotnet/cs" Visible="false" />
+        <None Include="..\Majal.EntityFrameworkCore.Runtime\bin\$(Configuration)\net10.0\Majal.EntityFrameworkCore.Runtime.dll" Pack="true" PackagePath="lib/net10.0" Visible="false" />
+        <None Include="..\Majal.EntityFrameworkCore.Runtime\bin\$(Configuration)\net10.0\Majal.EntityFrameworkCore.Runtime.xml" Pack="true" PackagePath="lib/net10.0" Visible="false" />
     </ItemGroup>
 
 </Project>

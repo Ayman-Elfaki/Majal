@@ -45,7 +45,7 @@ order.ChangeStatus(Status.Delivered);
 
 ### Complex (Non-Generic) Value Objects
 
-For value objects with multiple properties (like `Money` with amount and currency), use the non-generic `[ValueObject]` attribute. You must provide the implementation for the `From` factory method and the `GetEqualityComponents` method.
+For value objects with multiple properties (like `Money` with amount and currency), use the non-generic `[ValueObject]` attribute. Provide a static `Create` factory method and the `GetEqualityComponents` method:
 
 ```csharp
 [ValueObject]
@@ -54,14 +54,13 @@ public readonly partial struct Money
     public required decimal Amount { get; init; }
     public required string Currency { get; init; }
 
-    // Implementation of the factory method
-    public static partial Money From(decimal amount, string currency)
+    public static Money Create(decimal amount, string currency)
     {
         return new Money { Amount = amount, Currency = currency };
     }
 
-    // This method defines which properties are used for equality
-    private partial IEnumerable<object> GetEqualityComponents()
+    // Defines which properties are used for structural equality
+    private IEnumerable<object?> GetEqualityComponents()
     {
         yield return Amount;
         yield return Currency;
@@ -77,7 +76,7 @@ The `[ValueObject]` generator produces a partial class that:
 2.  **Implements Equality**:
     *   Overrides `Equals(object obj)` to compare all components returned by `GetEqualityComponents`.
     *   Implements `==` and `!=` operators.
-    *   Overrides `GetHashCode()` with caching for performance.
+    *   Overrides `GetHashCode()` from the equality components.
 3.  **Implements Comparison**: Implements `IComparable` and `IComparable<TValueObject>` by comparing equality components in sequence.
 4.  **Helper Methods**:
     *   **Generic Variant**: Adds a `Value` property, an implicit conversion operator, and a `ToString()` override that returns the underlying value's string representation.
@@ -86,6 +85,5 @@ The `[ValueObject]` generator produces a partial class that:
 ## Benefits
 
 *   **True Value Equality**: Ensures objects are compared by their content, not by reference.
-*   **Immutability Support**: Works perfectly with `init`-only properties and records.
+*   **Immutability Support**: Works with `init`-only properties on `partial class` and `partial struct` types (records are rejected with `MJ009` because C# records already generate their own equality).
 *   **Reduced Boilerplate**: No need to manually override `Equals`, `GetHashCode`, and operators.
-*   **Performance**: Hash codes are cached after the first calculation to speed up subsequent lookups (e.g., in dictionaries).

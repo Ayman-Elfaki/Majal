@@ -28,17 +28,18 @@ public sealed class MajalModelConvention : global::Microsoft.EntityFrameworkCore
     {
         foreach (var entityType in modelBuilder.Metadata.GetEntityTypes())
         {
-            if (entityType.BaseType is not null || entityType.IsOwned()) continue;
+            if (entityType.IsOwned()) continue;
 
             var clrType = entityType.ClrType;
-            if (typeof(IEntity<global::System.Guid>).IsAssignableFrom(clrType) &&
+            if (entityType.BaseType is null &&
+                typeof(IEntity<global::System.Guid>).IsAssignableFrom(clrType) &&
                 entityType.FindProperty(nameof(IEntity<global::System.Guid>.Id)) is { } id && id.IsPrimaryKey())
             {
                 id.Builder.ValueGenerated(global::Microsoft.EntityFrameworkCore.Metadata.ValueGenerated.Never);
             }
 
             if (typeof(IAggregate).IsAssignableFrom(clrType) &&
-                entityType.FindProperty(nameof(IAggregate.Version)) is { } version)
+                entityType.FindDeclaredProperty(nameof(IAggregate.Version)) is { } version)
             {
                 version.Builder.IsConcurrencyToken(true);
             }

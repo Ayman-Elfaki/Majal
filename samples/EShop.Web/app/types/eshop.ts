@@ -79,7 +79,8 @@ export interface PhysicalProductView {
 
 export interface DigitalProductView {
   sku: string
-  price: Money
+  priceAmount: number
+  priceCurrency: string
   categoryId: string
   tags: string[]
   translations?: ProductTranslation[]
@@ -160,13 +161,20 @@ export interface OrderLineView {
   unitPrice: Money
 }
 
+export interface FlattenedOrderLineView {
+  productId: string
+  quantity: number
+  unitPriceAmount: number
+  unitPriceCurrency: string
+}
+
 export type PaymentMethodView
   = | { $type: 'creditCardPayment', cardholderName: string, last4Digits: string }
     | { $type: 'payPalPayment', payerEmail: string }
 
-export interface OrderView {
+export interface OrderView<TLine = OrderLineView> {
   customerId: string
-  lines: OrderLineView[]
+  lines: TLine[]
   paymentMethod: PaymentMethodView
 }
 
@@ -220,7 +228,7 @@ export interface GetOrderResponse {
   nextStates: OrderStatus[]
   version: number
   timeline: TimelineEntry[]
-  order: OrderView
+  order: OrderView<FlattenedOrderLineView>
 }
 
 /** Item shape for `GET /orders`, newest first. */

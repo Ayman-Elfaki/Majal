@@ -22,7 +22,8 @@ public sealed class DomainEventReactionRegistrationGenerator : IIncrementalGener
     {
         var reactions = context.SyntaxProvider
             .CreateSyntaxProvider(
-                static (node, _) => node is ClassDeclarationSyntax { BaseList.Types.Count: > 0 },
+                static (node, _) => node is ClassDeclarationSyntax { BaseList.Types.Count: > 0 }
+                    or RecordDeclarationSyntax { BaseList.Types.Count: > 0 },
                 static (syntax, ct) => Registrations(syntax.SemanticModel.GetDeclaredSymbol(syntax.Node, ct) as INamedTypeSymbol))
             .Where(static r => r.Count > 0)
             .SelectMany(static (r, _) => r)
@@ -57,12 +58,15 @@ public sealed class DomainEventReactionRegistrationGenerator : IIncrementalGener
             .Select(i => new Registration(reaction, i.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat))));
     }
 
-    // A private or protected nested reaction can't be named from the generated class.
+    // A private, protected, file-local or generic-nested reaction can't be named from the generated class.
     private static bool IsReachable(INamedTypeSymbol type)
     {
         for (var current = type; current is not null; current = current.ContainingType)
+        {
+            if (current.IsFileLocal || current.IsGenericType) return false;
             if (current.DeclaredAccessibility is Accessibility.Private or Accessibility.Protected
                 or Accessibility.ProtectedAndInternal) return false;
+        }
 
         return true;
     }

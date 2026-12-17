@@ -6,7 +6,7 @@ namespace Majal;
 /// Marks a class or record as a DTO for the specified type.
 /// The DTO properties will be generated based on the target type's specified factory method parameters.
 /// </summary>
-[AttributeUsage(AttributeTargets.Class | AttributeTargets.Struct | AttributeTargets.Interface, AllowMultiple = false, Inherited = false)]
+[AttributeUsage(AttributeTargets.Class | AttributeTargets.Struct, AllowMultiple = false, Inherited = false)]
 public sealed class DtoForAttribute<T> : Attribute
 {
     /// <summary>

@@ -48,14 +48,14 @@ public sealed class MajalAfterCommitInterceptor
 
     /// <inheritdoc />
     public void TransactionCommitted(global::System.Data.Common.DbTransaction transaction, global::Microsoft.EntityFrameworkCore.Diagnostics.TransactionEndEventData eventData) =>
-        RunAsync(eventData.Context, global::System.Threading.CancellationToken.None).GetAwaiter().GetResult();
+        RunAsync(eventData.Context, transaction, global::System.Threading.CancellationToken.None).GetAwaiter().GetResult();
 
     /// <inheritdoc />
     public global::System.Threading.Tasks.Task TransactionCommittedAsync(
         global::System.Data.Common.DbTransaction transaction,
         global::Microsoft.EntityFrameworkCore.Diagnostics.TransactionEndEventData eventData,
         global::System.Threading.CancellationToken cancellationToken = default) =>
-        RunAsync(eventData.Context, cancellationToken);
+        RunAsync(eventData.Context, transaction, cancellationToken);
 
     /// <inheritdoc />
     public void TransactionRolledBack(global::System.Data.Common.DbTransaction transaction, global::Microsoft.EntityFrameworkCore.Diagnostics.TransactionEndEventData eventData) =>
@@ -90,39 +90,58 @@ public sealed class MajalAfterCommitInterceptor
         global::System.Func<global::System.Threading.CancellationToken, global::System.Threading.Tasks.Task> action)
     {
         var queue = Queues.GetValue(context, static _ => new Queue());
+        var currentTx = ActiveTransaction(context);
         lock (queue)
         {
-            // A pooled context is reused under a new lease; what an earlier lease queued and never saved is stale.
-            if (queue.Lease != context.ContextId.Lease)
+            // A pooled context is reused under a new lease, or a previous explicit transaction was disposed without
+            // committing/rolling back; discard stale queued actions.
+            if (queue.Lease != context.ContextId.Lease ||
+                (queue.Transaction is not null && !Matches(queue.Transaction, currentTx)))
             {
                 queue.Actions.Clear();
-                queue.Lease = context.ContextId.Lease;
+                queue.Transaction = null;
             }
 
+            queue.Lease = context.ContextId.Lease;
+            if (currentTx is not null) queue.Transaction = new global::System.WeakReference<global::System.Data.Common.DbTransaction>(currentTx);
             queue.Actions.Add(action);
         }
     }
 
     private static global::System.Collections.Generic.List<global::System.Func<global::System.Threading.CancellationToken, global::System.Threading.Tasks.Task>> Take(
-        global::Microsoft.EntityFrameworkCore.DbContext? context)
+        global::Microsoft.EntityFrameworkCore.DbContext? context,
+        global::System.Data.Common.DbTransaction? committedTransaction = null)
     {
         if (context is null || !Queues.TryGetValue(context, out var queue)) return [];
 
+        var activeTx = committedTransaction ?? ActiveTransaction(context);
         lock (queue)
         {
-            if (queue.Lease != context.ContextId.Lease || queue.Actions.Count == 0)
+            if (queue.Lease != context.ContextId.Lease ||
+                queue.Actions.Count == 0 ||
+                (queue.Transaction is not null && !Matches(queue.Transaction, activeTx)))
             {
                 queue.Actions.Clear();
+                queue.Transaction = null;
                 return [];
             }
 
             var actions = new global::System.Collections.Generic.List<global::System.Func<global::System.Threading.CancellationToken, global::System.Threading.Tasks.Task>>(queue.Actions);
             queue.Actions.Clear();
+            queue.Transaction = null;
             return actions;
         }
     }
 
-    private static void Drop(global::Microsoft.EntityFrameworkCore.DbContext? context) => Take(context);
+    private static void Drop(global::Microsoft.EntityFrameworkCore.DbContext? context)
+    {
+        if (context is null || !Queues.TryGetValue(context, out var queue)) return;
+        lock (queue)
+        {
+            queue.Actions.Clear();
+            queue.Transaction = null;
+        }
+    }
 
     // A save inside an explicit transaction can fail and be retried before the commit; keep the actions for the commit
     // unless the transaction ends without one.
@@ -133,10 +152,16 @@ public sealed class MajalAfterCommitInterceptor
 
     private static async global::System.Threading.Tasks.Task RunAsync(
         global::Microsoft.EntityFrameworkCore.DbContext? context,
+        global::System.Threading.CancellationToken cancellationToken) =>
+        await RunAsync(context, null, cancellationToken).ConfigureAwait(false);
+
+    private static async global::System.Threading.Tasks.Task RunAsync(
+        global::Microsoft.EntityFrameworkCore.DbContext? context,
+        global::System.Data.Common.DbTransaction? committedTransaction,
         global::System.Threading.CancellationToken cancellationToken)
     {
         // An action may queue more work (or save again); run until nothing is left.
-        for (var actions = Take(context); actions.Count > 0; actions = Take(context))
+        for (var actions = Take(context, committedTransaction); actions.Count > 0; actions = Take(context))
         {
             foreach (var action in actions)
             {
@@ -152,6 +177,19 @@ public sealed class MajalAfterCommitInterceptor
         }
     }
 
+    private static global::System.Data.Common.DbTransaction? ActiveTransaction(global::Microsoft.EntityFrameworkCore.DbContext context)
+    {
+        var current = context.Database.CurrentTransaction;
+        return current is null
+            ? null
+            : global::Microsoft.EntityFrameworkCore.Storage.DbContextTransactionExtensions.GetDbTransaction(current);
+    }
+
+    private static bool Matches(
+        global::System.WeakReference<global::System.Data.Common.DbTransaction> reference,
+        global::System.Data.Common.DbTransaction? current) =>
+        current is not null && reference.TryGetTarget(out var target) && ReferenceEquals(target, current);
+
     private static void Log(global::Microsoft.EntityFrameworkCore.DbContext context, global::System.Exception exception)
     {
         var loggers = (global::Microsoft.Extensions.Logging.ILoggerFactory?)
@@ -166,6 +204,7 @@ public sealed class MajalAfterCommitInterceptor
     private sealed class Queue
     {
         public int Lease { get; set; }
+        public global::System.WeakReference<global::System.Data.Common.DbTransaction>? Transaction { get; set; }
         public global::System.Collections.Generic.List<global::System.Func<global::System.Threading.CancellationToken, global::System.Threading.Tasks.Task>> Actions { get; } = new();
     }
 }

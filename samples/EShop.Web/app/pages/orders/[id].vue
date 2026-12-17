@@ -23,7 +23,7 @@ const lineRows = computed(() => {
 })
 
 const total = computed(() =>
-  lineRows.value.reduce((sum, l) => sum + l.unitPrice.amount * l.quantity, 0)
+  lineRows.value.reduce((sum, l) => sum + l.unitPriceAmount * l.quantity, 0)
 )
 
 // The buttons come from `nextStates`, which the API reads from the generated OrderStatusTransitions, so the page
@@ -207,7 +207,7 @@ async function move(index: number, direction: -1 | 1) {
           >
             <div>
               <span class="font-medium">Product #{{ line.productId }}</span>
-              <span class="text-muted"> x{{ line.quantity }} @ {{ line.unitPrice.amount }} {{ line.unitPrice.currency }}</span>
+              <span class="text-muted"> x{{ line.quantity }} @ {{ line.unitPriceAmount }} {{ line.unitPriceCurrency }}</span>
             </div>
             <div class="flex items-center gap-1">
               <UButton

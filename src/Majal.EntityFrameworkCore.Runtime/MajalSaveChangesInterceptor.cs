@@ -51,14 +51,19 @@ public sealed class MajalSaveChangesInterceptor : global::Microsoft.EntityFramew
 
         // Changes inside owned and complex (JSON) types are only visible after change detection.
         context.ChangeTracker.DetectChanges();
-        var now = _timeProvider.GetUtcNow();
+        var entries = global::System.Linq.Enumerable.ToList(context.ChangeTracker.Entries());
 
-        foreach (var entry in global::System.Linq.Enumerable.ToList(context.ChangeTracker.Entries()))
-        {
+        // Validate scope rules before mutating any entry so a failure leaves the ChangeTracker untouched.
+        foreach (var entry in entries)
             MajalScopes.EnsureWritable(context, entry);
 
+        var now = _timeProvider.GetUtcNow();
+        var softDeleteVisited = new global::System.Collections.Generic.HashSet<object>(global::System.Collections.Generic.ReferenceEqualityComparer.Instance);
+
+        foreach (var entry in entries)
+        {
             if (entry.State == global::Microsoft.EntityFrameworkCore.EntityState.Deleted && entry.Entity is ISoftDeletable)
-                SoftDelete(entry, now);
+                SoftDelete(entry, now, softDeleteVisited, entries);
 
             var touched = entry.Entity is IAggregate root && root.ConsumeTouched();
             if (entry.State == global::Microsoft.EntityFrameworkCore.EntityState.Added)
@@ -85,11 +90,25 @@ public sealed class MajalSaveChangesInterceptor : global::Microsoft.EntityFramew
     }
 
     // Keeps a removed soft-deletable row, and undoes the cascade EF Core applied to the children it still holds:
-    // soft-deletable children are soft-deleted with it, the others are kept for a later Restore().
-    private static void SoftDelete(global::Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry entry, global::System.DateTimeOffset now)
+    // soft-deletable children are soft-deleted with it, the others are kept (and their own cascaded descendants too)
+    // for a later Restore().
+    private static void SoftDelete(
+        global::Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry entry,
+        global::System.DateTimeOffset now,
+        global::System.Collections.Generic.HashSet<object> visited,
+        global::System.Collections.Generic.List<global::Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry> allEntries)
     {
-        entry.State = global::Microsoft.EntityFrameworkCore.EntityState.Modified;
-        ((ISoftDeletable)entry.Entity).Delete(now);
+        if (!visited.Add(entry.Entity)) return;
+
+        if (entry.Entity is ISoftDeletable softDeletable)
+        {
+            entry.State = global::Microsoft.EntityFrameworkCore.EntityState.Modified;
+            softDeletable.Delete(now);
+        }
+        else if (entry.State == global::Microsoft.EntityFrameworkCore.EntityState.Deleted)
+        {
+            entry.State = global::Microsoft.EntityFrameworkCore.EntityState.Unchanged;
+        }
 
         foreach (var navigation in entry.Navigations)
         {
@@ -106,9 +125,41 @@ public sealed class MajalSaveChangesInterceptor : global::Microsoft.EntityFramew
             {
                 var childEntry = entry.Context.Entry(child);
                 if (childEntry.State != global::Microsoft.EntityFrameworkCore.EntityState.Deleted) continue;
-                if (child is ISoftDeletable) SoftDelete(childEntry, now);
-                else childEntry.State = global::Microsoft.EntityFrameworkCore.EntityState.Unchanged;
+                SoftDelete(childEntry, now, visited, allEntries);
             }
         }
+
+        // Handle cascade-deleted dependents connected only by a unidirectional foreign key (no principal navigation).
+        foreach (var candidate in allEntries)
+        {
+            if (candidate.State != global::Microsoft.EntityFrameworkCore.EntityState.Deleted) continue;
+            foreach (var fk in candidate.Metadata.GetForeignKeys())
+            {
+                if (fk.PrincipalToDependent is not null) continue;
+                if (!fk.PrincipalEntityType.IsAssignableFrom(entry.Metadata)) continue;
+                if (!MatchesPrincipal(entry, candidate, fk)) continue;
+                SoftDelete(candidate, now, visited, allEntries);
+                break;
+            }
+        }
+    }
+
+    private static bool MatchesPrincipal(
+        global::Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry principal,
+        global::Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry dependent,
+        global::Microsoft.EntityFrameworkCore.Metadata.IForeignKey fk)
+    {
+        var pkProps = fk.PrincipalKey.Properties;
+        var fkProps = fk.Properties;
+        if (pkProps.Count != fkProps.Count || pkProps.Count == 0) return false;
+
+        for (var i = 0; i < pkProps.Count; i++)
+        {
+            var pkValue = principal.Property(pkProps[i].Name).CurrentValue ?? principal.Property(pkProps[i].Name).OriginalValue;
+            var fkValue = dependent.Property(fkProps[i].Name).CurrentValue;
+            if (pkValue is null || !object.Equals(pkValue, fkValue)) return false;
+        }
+
+        return true;
     }
 }

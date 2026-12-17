@@ -64,6 +64,7 @@ internal sealed class KeysetKey<TEntity>
     private KeysetKey(
         global::System.Linq.Expressions.LambdaExpression selector,
         bool descending,
+        bool isStringEnum,
         global::System.Func<global::System.Linq.IQueryable<TEntity>, bool, bool, global::System.Linq.IOrderedQueryable<TEntity>> orderBy,
         global::System.Func<object?, global::System.Linq.Expressions.Expression> parameter,
         global::System.Func<object?, object?> encode,
@@ -71,6 +72,7 @@ internal sealed class KeysetKey<TEntity>
     {
         Selector = selector;
         Descending = descending;
+        IsStringEnum = isStringEnum;
         OrderBy = orderBy;
         Parameter = parameter;
         Encode = encode;
@@ -79,6 +81,7 @@ internal sealed class KeysetKey<TEntity>
 
     public global::System.Linq.Expressions.LambdaExpression Selector { get; }
     public bool Descending { get; }
+    public bool IsStringEnum { get; }
     public global::System.Func<global::System.Linq.IQueryable<TEntity>, bool, bool, global::System.Linq.IOrderedQueryable<TEntity>> OrderBy { get; }
     public global::System.Func<object?, global::System.Linq.Expressions.Expression> Parameter { get; }
     public global::System.Func<object?, object?> Encode { get; }
@@ -89,10 +92,12 @@ internal sealed class KeysetKey<TEntity>
         if (key is null) throw new global::System.ArgumentNullException(nameof(key));
         RefuseNullable(key);
 
+        var isStringEnum = IsStringStoredEnum<TKey>(key);
         var (primitive, toPrimitive, fromPrimitive) = Primitive<TKey>();
         return new KeysetKey<TEntity>(
             key,
             descending,
+            isStringEnum,
             (query, first, desc) => first
                 ? (desc ? global::System.Linq.Queryable.OrderByDescending(query, key) : global::System.Linq.Queryable.OrderBy(query, key))
                 : (desc ? global::System.Linq.Queryable.ThenByDescending((global::System.Linq.IOrderedQueryable<TEntity>)query, key)
@@ -116,6 +121,18 @@ internal sealed class KeysetKey<TEntity>
             throw new global::System.ArgumentException(
                 $"The keyset key '{key}' can be null, which would skip or repeat rows. Order by a non-null fallback instead, such as 'x => x.Value ?? 0'.",
                 nameof(key));
+    }
+
+    private static bool IsStringStoredEnum<TKey>(global::System.Linq.Expressions.LambdaExpression selector)
+    {
+        var enumType = typeof(TKey);
+        if (!enumType.IsEnum) return false;
+        if (global::System.Attribute.IsDefined(enumType, typeof(global::System.FlagsAttribute))) return false;
+        if (global::System.Attribute.IsDefined(enumType, typeof(StoredAsNumberAttribute))) return false;
+        if (selector.Body is global::System.Linq.Expressions.MemberExpression { Member: { } member } &&
+            global::System.Attribute.IsDefined(member, typeof(StoredAsNumberAttribute)))
+            return false;
+        return true;
     }
 
     // Cursors store each key as JSON. Majal value objects are stored as their primitive value and rebuilt with Create.
@@ -301,7 +318,7 @@ public static class MajalKeysetExtensions
             var key = keys[i];
             var left = new ParameterSwap(key.Selector.Parameters[0], entity).Visit(key.Selector.Body)!;
             var right = key.Parameter(reference[i]);
-            var beyond = Compare(left, right, greater: key.Descending == backward);
+            var beyond = Compare(left, right, reference[i], greater: key.Descending == backward, isStringEnum: key.IsStringEnum);
             var clause = equalSoFar is null ? beyond : global::System.Linq.Expressions.Expression.AndAlso(equalSoFar, beyond);
             any = any is null ? clause : global::System.Linq.Expressions.Expression.OrElse(any, clause);
 
@@ -313,13 +330,28 @@ public static class MajalKeysetExtensions
     }
 
     private static global::System.Linq.Expressions.Expression Compare(
-        global::System.Linq.Expressions.Expression left, global::System.Linq.Expressions.Expression right, bool greater)
+        global::System.Linq.Expressions.Expression left,
+        global::System.Linq.Expressions.Expression right,
+        object? referenceValue,
+        bool greater,
+        bool isStringEnum)
     {
         if (left.Type.IsEnum)
         {
-            var number = global::System.Enum.GetUnderlyingType(left.Type);
-            left = global::System.Linq.Expressions.Expression.Convert(left, number);
-            right = global::System.Linq.Expressions.Expression.Convert(right, number);
+            if (isStringEnum)
+            {
+                left = global::System.Linq.Expressions.Expression.Call(left, typeof(object).GetMethod(nameof(object.ToString))!);
+                var rightText = referenceValue?.ToString() ?? string.Empty;
+                right = global::System.Linq.Expressions.Expression.Property(
+                    global::System.Linq.Expressions.Expression.Constant(new KeysetValue<string>(rightText)),
+                    nameof(KeysetValue<string>.Value));
+            }
+            else
+            {
+                var number = global::System.Enum.GetUnderlyingType(left.Type);
+                left = global::System.Linq.Expressions.Expression.Convert(left, number);
+                right = global::System.Linq.Expressions.Expression.Convert(right, number);
+            }
         }
 
         if (left.Type == typeof(string))

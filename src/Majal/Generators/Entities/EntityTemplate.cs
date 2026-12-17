@@ -80,13 +80,13 @@ public sealed class EntityTemplate(EntityGenerator.EntityModel data) : EntityTem
                     if (ReferenceEquals(this, other)) return true;
                     if (other.GetType() != GetType()) return false;
                     if (IsTransient() || other.IsTransient()) return false;
-                    return Id.Equals(other.Id);
+                    return global::System.Collections.Generic.EqualityComparer<{{data.IdType}}>.Default.Equals(Id, other.Id);
                 }
 
                 /// <summary>Determines whether this entity is transient (not yet persisted to the data store).</summary>
                 private bool IsTransient()
                 {
-                    return Id.Equals(default({{data.IdType}}));
+                    return global::System.Collections.Generic.EqualityComparer<{{data.IdType}}>.Default.Equals(Id, default);
                 }
 
                 /// <inheritdoc />
@@ -114,7 +114,7 @@ public sealed class EntityTemplate(EntityGenerator.EntityModel data) : EntityTem
                 {
                     if (other is null) return 1;
                     if (ReferenceEquals(this, other)) return 0;
-                    return Id.CompareTo(other.Id);
+                    return global::System.Collections.Generic.Comparer<{{data.IdType}}>.Default.Compare(Id, other.Id);
                 }
 
                 /// <inheritdoc />

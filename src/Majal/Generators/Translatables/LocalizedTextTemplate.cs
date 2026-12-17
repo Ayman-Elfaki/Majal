@@ -148,7 +148,8 @@ public sealed class LocalizedTextTemplate : BaseTemplate
                 public static string Normalize(string? locale)
                 {
                     if (string.IsNullOrWhiteSpace(locale)) return "{{fallback.Locale}}";
-                    {{Each(members, m => $"if (string.Equals(locale, \"{m.Locale}\", global::System.StringComparison.OrdinalIgnoreCase) ||\n    locale!.StartsWith(\"{m.Locale}-\", global::System.StringComparison.OrdinalIgnoreCase)) return \"{m.Locale}\";", 2)}}
+                    {{Each(members, m => $"if (string.Equals(locale, \"{m.Locale}\", global::System.StringComparison.OrdinalIgnoreCase)) return \"{m.Locale}\";", 2)}}
+                    {{Each(members, m => $"if (locale!.StartsWith(\"{m.Locale}-\", global::System.StringComparison.OrdinalIgnoreCase)) return \"{m.Locale}\";", 2)}}
                     return "{{fallback.Locale}}";
                 }
             }

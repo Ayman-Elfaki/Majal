@@ -129,6 +129,8 @@ This keeps the context setup consistent and removes the need to manually registe
 - [Sortables Guide](docs/sortables.md)
 - [DTOs Guide](docs/dtos.md)
 - [Scopes Guide](docs/scopes.md)
+- [State Machines Guide](docs/state-machines.md)
+- [Timelines Guide](docs/timelines.md)
 - [Domain Errors Guide](docs/errors.md)
 - [EF Core Integration](docs/ef-core.md)
 

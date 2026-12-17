@@ -134,7 +134,9 @@ public sealed class ValueObjectTemplate : BaseTemplate
                     var parse = value.IsEnum
                         ? $"global::System.Enum.TryParse<{type}>(s, true, out var value)" +
                           (value.IsFlagsEnum ? "" : $" && global::System.Enum.IsDefined(typeof({type}), value)")
-                        : $"{type}.TryParse(s, provider, out var value)";
+                        : type is "bool" or "char"
+                            ? $"{type}.TryParse(s, out var value)"
+                            : $"{type}.TryParse(s, provider, out var value)";
 
                     WriteLines($$"""
                         if ({{parse}})
@@ -172,7 +174,7 @@ public sealed class ValueObjectTemplate : BaseTemplate
                 public override object? ConvertFrom(global::System.ComponentModel.ITypeDescriptorContext? context, global::System.Globalization.CultureInfo? culture, object value)
                 {
                     return value is string s ?
-                        {{Self}}.Parse(s) : base.ConvertFrom(context, culture, value);
+                        {{Self}}.Parse(s, culture ?? global::System.Globalization.CultureInfo.CurrentCulture) : base.ConvertFrom(context, culture, value);
                 }
             }
 
@@ -182,10 +184,10 @@ public sealed class ValueObjectTemplate : BaseTemplate
                 /// <inheritdoc />
                 public override {{Self}} Read(ref global::System.Text.Json.Utf8JsonReader reader, global::System.Type typeToConvert, global::System.Text.Json.JsonSerializerOptions options)
                 {
-                    var value = reader.TokenType == global::System.Text.Json.JsonTokenType.Number
-                        ? (reader.TryGetInt64(out var intVal) ? intVal.ToString() : reader.GetDecimal().ToString())
-                        : reader.GetString();
                     var culture = global::System.Globalization.CultureInfo.InvariantCulture;
+                    var value = reader.TokenType == global::System.Text.Json.JsonTokenType.Number
+                        ? (reader.TryGetInt64(out var intVal) ? intVal.ToString(culture) : reader.GetDecimal().ToString(culture))
+                        : reader.GetString();
 
                     if ({{Self}}.TryParse(value, culture, out var result))
                         return result;
@@ -197,7 +199,11 @@ public sealed class ValueObjectTemplate : BaseTemplate
                 /// <inheritdoc />
                 public override void Write(global::System.Text.Json.Utf8JsonWriter writer, {{Self}} value, global::System.Text.Json.JsonSerializerOptions options)
                 {
-                    writer.WriteStringValue(value.ToString());
+                    {{(value.GenericType == "string"
+                        ? "writer.WriteStringValue(value.Value);"
+                        : value.IsEnum
+                            ? "writer.WriteStringValue(value.Value.ToString());"
+                            : "var text = ((object)value.Value) is global::System.IFormattable formattable ? formattable.ToString(null, global::System.Globalization.CultureInfo.InvariantCulture) : value.Value.ToString();\n        writer.WriteStringValue(text);")}}
                 }
             }
 
@@ -254,7 +260,7 @@ public sealed class ValueObjectTemplate : BaseTemplate
                         return "[" + string.Join(", ", global::System.Linq.Enumerable.Cast<object>(enumerable)) + "]";
                     }
 
-                    return {{(value.GenericType == "string" ? "Value" : "Value.ToString()")}};
+                    return {{(value.GenericType == "string" ? "Value" : "Value.ToString() ?? string.Empty")}};
                 }
 
                 """);
@@ -275,8 +281,8 @@ public sealed class ValueObjectTemplate : BaseTemplate
         var operatorChecks = Data.IsStruct
             ? ""
             : """
-              if (left is null || right is null) return false;
               if (ReferenceEquals(left, right)) return true;
+              if (left is null || right is null) return false;
 
               """;
 
@@ -313,8 +319,12 @@ public sealed class ValueObjectTemplate : BaseTemplate
             {{Indent(referenceChecks)}}    using var thisEnumerator = this.{{EqualityMethodName}}().GetEnumerator();
                 using var otherEnumerator = other.{{EqualityMethodName}}().GetEnumerator();
 
-                while (thisEnumerator.MoveNext() && otherEnumerator.MoveNext())
+                while (true)
                 {
+                    var hasThis = thisEnumerator.MoveNext();
+                    var hasOther = otherEnumerator.MoveNext();
+                    if (!hasThis || !hasOther) return hasThis == hasOther;
+
                     if (thisEnumerator.Current is global::System.Collections.IEnumerable thisEnumerable &&
                         otherEnumerator.Current is global::System.Collections.IEnumerable otherEnumerable &&
                         thisEnumerator.Current is not string)
@@ -329,8 +339,6 @@ public sealed class ValueObjectTemplate : BaseTemplate
                         return false;
                     }
                 }
-
-                return !thisEnumerator.MoveNext() && !otherEnumerator.MoveNext();
             }
 
             /// <inheritdoc />
@@ -391,7 +399,9 @@ public sealed class ValueObjectTemplate : BaseTemplate
             /// <inheritdoc />
             public int CompareTo(object? obj)
             {
-                return obj is {{self}} other ? this.CompareTo(other) : 0;
+                if (obj is null) return 1;
+                if (obj is {{self}} other) return this.CompareTo(other);
+                throw new global::System.ArgumentException($"Object must be of type {nameof({{self}})}.", nameof(obj));
             }
 
             """);

@@ -5,9 +5,9 @@
 namespace Majal;
 
 /// <summary>Provides EF Core model-configuration extensions for source-generated value objects.</summary>
-public static class ValueObjectExtensions
+internal static class ValueObjectExtensions
 {
-    /// <summary>Registers EF Core scalar-property conventions (conversion and max-length) for all value objects in this assembly.</summary>
+    /// <summary>Registers EF Core scalar-property conventions (conversion and max-length) for all accessible value objects.</summary>
     public static void RegisterValueObjectsConventions(this global::Microsoft.EntityFrameworkCore.ModelConfigurationBuilder config)
     {
         config.Properties<global::Shop.Code>()

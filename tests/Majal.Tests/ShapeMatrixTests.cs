@@ -24,6 +24,7 @@ public sealed class ShapeMatrixTests
         new("Auditable", "[Entity, Auditable]", "", "x.CreatedAt"),
         new("SoftDeletable", "[Entity, SoftDeletable]", "", "x.DeletedAt"),
         new("Sortable", "[Entity, Sortable]", "", "x.SortOrder"),
+        new("Timeline", "[Entity, Timeline]", "", "x.Timeline"),
         new("Translatable", "[Entity, Translatable]", "", "x.Locale"),
         new("ScopeKey", "[Entity]", "[ScopeKey] public int Tenant { get; private set; }",
             "((global::Majal.IScoped<int>)x).ScopeKey"),
@@ -143,5 +144,20 @@ public sealed class ShapeMatrixTests
 
         Assert.Empty(result.CompilationErrors);
         Assert.Equal(["MJ010"], result.GeneratorDiagnostics.Select(d => d.Id));
+    }
+
+    [Theory]
+    [InlineData("namespace N { [StateMachine] public enum S { [TransitionsTo(S.B)] A, B } }", "N.S.A.TransitionTo(N.S.B)", "using N;")]
+    [InlineData("namespace N { [StateMachine] internal enum S { [TransitionsTo(S.B)] A, B } }", "N.S.A.TransitionTo(N.S.B)", "using N;")]
+    [InlineData("[StateMachine] public enum S { [TransitionsTo(S.B)] A, B }", "S.A.TransitionTo(S.B)", "")]
+    [InlineData("namespace N { public partial class Outer { [StateMachine] public enum S { [TransitionsTo(S.B)] A, B } } }", "N.Outer.S.A.TransitionTo(N.Outer.S.B)", "using N;")]
+    public void StateMachine_GeneratesCompilingTransitions_AcrossEnumShapes(string source, string probe, string usings)
+    {
+        var result = GeneratorHarness.Run([
+            "using Majal;\n" + source,
+            $"{usings}\ninternal static class Probe {{ internal static object Call() => {probe}; }}"
+        ]);
+
+        Assert.True(result.GeneratorDiagnostics.IsEmpty && result.CompilationErrors.Count == 0, result.Describe());
     }
 }

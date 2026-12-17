@@ -53,40 +53,72 @@ public static class SortableEfCoreExtensions
             if (!seenIds.Add(id)) throw new global::System.ArgumentException("idsInOrder must not contain duplicate ids.", nameof(idsInOrder));
         }
 
-        var batchSize = idsInOrder.Count > ReorderBatchThreshold ? ReorderBatchSize : idsInOrder.Count;
-        for (var batchStart = 0; batchStart < idsInOrder.Count; batchStart += batchSize)
+        var db = (source as global::Microsoft.EntityFrameworkCore.Infrastructure.IInfrastructure<global::System.IServiceProvider>)
+            ?.Instance.GetService(typeof(global::Microsoft.EntityFrameworkCore.Infrastructure.ICurrentDbContext))
+            is global::Microsoft.EntityFrameworkCore.Infrastructure.ICurrentDbContext current ? current.Context : null;
+
+        global::Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction? transaction = null;
+        if (db is not null && db.Database.CurrentTransaction is null)
+            transaction = await db.Database.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+
+        try
         {
-            var batchCount = global::System.Math.Min(batchSize, idsInOrder.Count - batchStart);
-            var batchIds = new TId[batchCount];
-            for (var i = 0; i < batchCount; i++)
+            var listedCount = idsInOrder.Count;
+            if (listedCount > ReorderBatchThreshold)
             {
-                batchIds[i] = idsInOrder[batchStart + i];
+                // Shift all rows first in one parameter-free statement so large lists don't hit SQL IN limits
+                // when moving unlisted rows after the listed ones.
+                await global::Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions.ExecuteUpdateAsync(
+                    source,
+                    setters => setters.SetProperty(e => e.SortOrder, e => e.SortOrder + listedCount),
+                    cancellationToken).ConfigureAwait(false);
             }
 
-            var sortOrderSelector = BuildSortOrderMappingExpression<TEntity, TId>(batchIds, batchStart);
+            var batchSize = listedCount > ReorderBatchThreshold ? ReorderBatchSize : listedCount;
+            for (var batchStart = 0; batchStart < listedCount; batchStart += batchSize)
+            {
+                var batchCount = global::System.Math.Min(batchSize, listedCount - batchStart);
+                var batchIds = new TId[batchCount];
+                for (var i = 0; i < batchCount; i++)
+                {
+                    batchIds[i] = idsInOrder[batchStart + i];
+                }
 
-            await global::Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions.ExecuteUpdateAsync(
-                global::System.Linq.Queryable.Where(source, e => global::System.Linq.Enumerable.Contains(batchIds, e.Id)),
-                setters => setters.SetProperty(e => e.SortOrder, sortOrderSelector),
-                cancellationToken);
+                var sortOrderSelector = BuildSortOrderMappingExpression<TEntity, TId>(batchIds, batchStart);
+
+                await global::Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions.ExecuteUpdateAsync(
+                    global::System.Linq.Queryable.Where(source, e => global::System.Linq.Enumerable.Contains(batchIds, e.Id)),
+                    setters => setters.SetProperty(e => e.SortOrder, sortOrderSelector),
+                    cancellationToken).ConfigureAwait(false);
+            }
+
+            if (listedCount <= ReorderBatchThreshold)
+            {
+                // Rows of source that idsInOrder leaves out move after the listed ones, keeping their relative order, so no
+                // two rows end up with the same position.
+                var listedIds = global::System.Linq.Enumerable.ToArray(idsInOrder);
+                await global::Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions.ExecuteUpdateAsync(
+                    global::System.Linq.Queryable.Where(source, e => !global::System.Linq.Enumerable.Contains(listedIds, e.Id)),
+                    setters => setters.SetProperty(e => e.SortOrder, e => e.SortOrder + listedCount),
+                    cancellationToken).ConfigureAwait(false);
+            }
+
+            if (transaction is not null)
+                await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
         }
-
-        // Rows of source that idsInOrder leaves out move after the listed ones, keeping their relative order, so no
-        // two rows end up with the same position.
-        var listedIds = global::System.Linq.Enumerable.ToArray(idsInOrder);
-        var listedCount = listedIds.Length;
-        await global::Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions.ExecuteUpdateAsync(
-            global::System.Linq.Queryable.Where(source, e => !global::System.Linq.Enumerable.Contains(listedIds, e.Id)),
-            setters => setters.SetProperty(e => e.SortOrder, e => e.SortOrder + listedCount),
-            cancellationToken);
+        finally
+        {
+            if (transaction is not null)
+                await transaction.DisposeAsync().ConfigureAwait(false);
+        }
     }
 
     /// <summary>
     /// Builds a lambda mapping each entity's id to its absolute sort order within the original
-    /// idsInOrder list, using only the ids in the current batch for equality comparisons.
+    /// idsInOrder list, using parameterized closure captures so EF Core caches one query plan per batch size.
     /// </summary>
     private static global::System.Linq.Expressions.Expression<global::System.Func<TEntity, int>> BuildSortOrderMappingExpression<TEntity, TId>(
-        global::System.Collections.Generic.IReadOnlyList<TId> batchIds, int batchStart)
+        TId[] batchIds, int batchStart)
         where TEntity : global::Majal.IEntity<TId>
     {
         var parameter = global::System.Linq.Expressions.Expression.Parameter(typeof(TEntity), "e");
@@ -95,17 +127,20 @@ public static class SortableEfCoreExtensions
         // Nested Expression.Condition (rather than Expression.Switch) is used because EF Core's SQL
         // translation of Expression.Switch inside SetProperty is not verified across providers;
         // batching already bounds the nesting depth of each generated CASE expression.
-        global::System.Linq.Expressions.Expression body = global::System.Linq.Expressions.Expression.Constant((int)(batchStart + batchIds.Count - 1));
+        var body = Parameter(batchStart + batchIds.Length - 1);
 
-        for (var i = batchIds.Count - 2; i >= 0; i--)
+        for (var i = batchIds.Length - 2; i >= 0; i--)
         {
-            var absoluteSortOrder = batchStart + i;
-            var isMatch = global::System.Linq.Expressions.Expression.Equal(
-                idAccess, global::System.Linq.Expressions.Expression.Constant(batchIds[i], typeof(TId)));
-            body = global::System.Linq.Expressions.Expression.Condition(
-                isMatch, global::System.Linq.Expressions.Expression.Constant((int)absoluteSortOrder), body);
+            var isMatch = global::System.Linq.Expressions.Expression.Equal(idAccess, Parameter(batchIds[i]));
+            body = global::System.Linq.Expressions.Expression.Condition(isMatch, Parameter(batchStart + i), body);
         }
 
         return global::System.Linq.Expressions.Expression.Lambda<global::System.Func<TEntity, int>>(body, parameter);
+    }
+
+    private static global::System.Linq.Expressions.Expression Parameter<T>(T value)
+    {
+        global::System.Linq.Expressions.Expression<global::System.Func<T>> capture = () => value;
+        return capture.Body;
     }
 }

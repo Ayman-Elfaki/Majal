@@ -55,7 +55,7 @@ const docSections = [
         title: 'Value Objects Guide',
         file: 'docs/value-objects.md',
         anchor: 'value-objects-guide',
-        description: 'Generic [ValueObject<T>], enum-based value objects, complex multi-property [ValueObject], equality caching, and parsing.'
+        description: 'Generic [ValueObject<T>], enum-based value objects, complex multi-property [ValueObject], structural equality, and parsing.'
       },
       {
         title: 'Soft Deletes Guide (Soft-Deletion)',
@@ -225,7 +225,7 @@ function generateLlms() {
   lines.push('');
   lines.push('> C# Roslyn source generator library for Domain-Driven Design (DDD) patterns and zero-overhead compile-time DTO mapping in .NET.');
   lines.push('');
-  lines.push('Majal simplifies DDD in .NET applications by automatically generating boilerplate code at compile time using Roslyn source generators. It provides clean entity identity, aggregate root domain events, generic and enum-based value objects with hash caching, time-ordered UUID v7 ids, soft deletion, auditing timestamps, localized multi-language content (translatables), user-defined ordering (sortables), zero-overhead compile-time DTO projections inspired by Mapster, and first-class EF Core interceptor and convention integrations.');
+  lines.push('Majal simplifies DDD in .NET applications by automatically generating boilerplate code at compile time using Roslyn source generators. It provides clean entity identity, aggregate root domain events, generic and enum-based value objects with structural equality, time-ordered UUID v7 ids, soft deletion, auditing timestamps, localized multi-language content (translatables), user-defined ordering (sortables), zero-overhead compile-time DTO projections, and first-class EF Core interceptor and convention integrations.');
   lines.push('');
   lines.push('## Documentation');
   lines.push('');

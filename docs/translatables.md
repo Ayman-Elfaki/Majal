@@ -34,14 +34,14 @@ var desc = new ProductDescription
 
 The `[Translatable]` generator produces a partial class that:
 
-1.  **Implements `ITranslatable`**: An interface for translatable entities.
+1.  **Implements `ITranslatable<string>`** (or `ITranslatable<TLocale>` when using `[Translatable<TLocale>]`): An interface for translatable entities.
 2.  **Adds the `Locale` Property**:
     *   `Locale`: A required `string` property that stores the language and region associated with the content.
 
 ### Example of Generated Code Structure
 
 ```csharp
-partial class ProductDescription : global::Majal.ITranslatable
+partial class ProductDescription : global::Majal.ITranslatable<string>
 {
     public required global::System.String Locale { get; set; }
 }

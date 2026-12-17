@@ -179,6 +179,9 @@ public readonly record struct MajalOptions(
             generateLocalizedText);
 
         static bool HasStringConstructor(INamedTypeSymbol type) => type.Constructors.Any(c =>
-            c.Parameters.Length == 1 && c.Parameters[0].Type.SpecialType == SpecialType.System_String);
+            c.DeclaredAccessibility == Accessibility.Public &&
+            c.Parameters.Length >= 1 &&
+            c.Parameters[0].Type.SpecialType == SpecialType.System_String &&
+            c.Parameters.Skip(1).All(p => p.IsOptional));
     }
 }

@@ -1,3 +1,5 @@
+using Microsoft.EntityFrameworkCore;
+
 namespace Majal;
 
 #nullable enable
@@ -15,23 +17,29 @@ public sealed class SoftDeleteUniqueIndexConvention(global::System.IServiceProvi
     public const string IncludeDeletedAnnotation = "Majal:IncludeDeleted";
 
     private const string FilterAnnotation = "Relational:Filter";
-    private const string ColumnNameAnnotation = "Relational:ColumnName";
 
     /// <inheritdoc />
     public void ProcessModelFinalizing(
         global::Microsoft.EntityFrameworkCore.Metadata.Builders.IConventionModelBuilder modelBuilder,
         global::Microsoft.EntityFrameworkCore.Metadata.Conventions.IConventionContext<global::Microsoft.EntityFrameworkCore.Metadata.Builders.IConventionModelBuilder> context)
     {
-        var delimit = Delimiter();
-        if (delimit is null) return;
+        var helper = services?.GetService(typeof(global::Microsoft.EntityFrameworkCore.Storage.ISqlGenerationHelper))
+            as global::Microsoft.EntityFrameworkCore.Storage.ISqlGenerationHelper;
+        if (helper is null) return;
 
         foreach (var entityType in modelBuilder.Metadata.GetEntityTypes())
         {
             if (!typeof(ISoftDeletable).IsAssignableFrom(entityType.ClrType)) continue;
             if (entityType.FindProperty(nameof(ISoftDeletable.DeletedAt)) is not { } deletedAt) continue;
 
-            var column = deletedAt.FindAnnotation(ColumnNameAnnotation)?.Value as string ?? deletedAt.Name;
-            var filter = delimit(column) + " IS NULL";
+            var table = entityType.GetTableName();
+            var schema = entityType.GetSchema();
+            var column = (table is not null
+                ? deletedAt.GetColumnName(global::Microsoft.EntityFrameworkCore.Metadata.StoreObjectIdentifier.Table(table, schema))
+                : null)
+                ?? deletedAt.GetColumnName()
+                ?? deletedAt.Name;
+            var filter = helper.DelimitIdentifier(column) + " IS NULL";
 
             foreach (var index in entityType.GetDeclaredIndexes())
             {
@@ -41,20 +49,6 @@ public sealed class SoftDeleteUniqueIndexConvention(global::System.IServiceProvi
                 index.Builder.HasAnnotation(FilterAnnotation, filter);
             }
         }
-    }
-
-    // ISqlGenerationHelper lives in Microsoft.EntityFrameworkCore.Relational, which a project on a non-relational
-    // provider does not reference, so it is looked up by name.
-    private global::System.Func<string, string>? Delimiter()
-    {
-        var helperType = global::System.Type.GetType(
-            "Microsoft.EntityFrameworkCore.Storage.ISqlGenerationHelper, Microsoft.EntityFrameworkCore.Relational",
-            throwOnError: false);
-        if (helperType is null || services?.GetService(helperType) is not { } helper) return null;
-
-        var method = helperType.GetMethod("DelimitIdentifier", [typeof(string)]);
-        if (method is null) return null;
-        return name => (string)method.Invoke(helper, [name])!;
     }
 }
 

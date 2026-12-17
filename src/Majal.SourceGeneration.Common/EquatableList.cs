@@ -2,16 +2,16 @@ using System.Collections;
 
 namespace Majal.Common.Abstractions;
 
-public readonly struct EquatableList<T>(IEnumerable<T> list) : IEquatable<EquatableList<T>?>, ICollection<T>
+public readonly struct EquatableList<T>(IEnumerable<T> list) : IEquatable<EquatableList<T>>, ICollection<T>
 {
     private readonly List<T> _internalList = [..list];
 
-    public bool Equals(EquatableList<T>? other)
+    public bool Equals(EquatableList<T> other)
     {
-        if (_internalList is null && other is null) return true;
-        if (_internalList is null || other is null) return false;
+        if (_internalList is null && other._internalList is null) return true;
+        if (_internalList is null || other._internalList is null) return false;
 
-        var otherList = other.Value._internalList;
+        var otherList = other._internalList;
         if (_internalList.Count != otherList.Count) return false;
 
         for (var index = 0; index < _internalList.Count; index++)
@@ -23,7 +23,7 @@ public readonly struct EquatableList<T>(IEnumerable<T> list) : IEquatable<Equata
         return true;
     }
 
-    public T this[int index] => _internalList[index];
+    public T this[int index] => (_internalList ?? throw new ArgumentOutOfRangeException(nameof(index)))[index];
 
     public override bool Equals(object? obj) =>
         obj is EquatableList<T> other && Equals(other);
@@ -52,22 +52,22 @@ public readonly struct EquatableList<T>(IEnumerable<T> list) : IEquatable<Equata
     IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
 
     public void Add(T item) =>
-        _internalList.Add(item);
+        (_internalList ?? throw new InvalidOperationException("Cannot modify a default EquatableList.")).Add(item);
 
     public void Clear() =>
-        _internalList.Clear();
+        _internalList?.Clear();
 
     public bool Contains(T item) =>
-        _internalList.Contains(item);
+        _internalList is not null && _internalList.Contains(item);
 
     public void CopyTo(T[] array, int arrayIndex) =>
-        _internalList.CopyTo(array, arrayIndex);
+        _internalList?.CopyTo(array, arrayIndex);
 
     public bool Remove(T item) =>
-        _internalList.Remove(item);
+        _internalList is not null && _internalList.Remove(item);
 
     public int Count =>
-        _internalList.Count;
+        _internalList?.Count ?? 0;
 
     public bool IsReadOnly => false;
 }

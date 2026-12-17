@@ -106,6 +106,52 @@ public class ValueObjectFunctionalTests
     }
 
     [Fact]
+    public void ReferenceValueObject_NullEqualsNull_AndUnequalLengthComponents_ReturnExpectedResults()
+    {
+        RefMoney? left = null;
+        RefMoney? right = null;
+        Assert.True(left == right);
+        Assert.False(left != right);
+
+        var longer = Bag.Create(["a", "b"]);
+        var shorter = Bag.Create(["a"]);
+        Assert.False(longer.Equals(shorter));
+        Assert.False(shorter.Equals(longer));
+        Assert.True(longer is IValueObject);
+        Assert.True(Status.Active is IValueObject);
+    }
+
+    [Fact]
+    public void BoolAndCharValueObjects_AndCultureInvariantJson_Work()
+    {
+        Assert.True(FlagVo.TryParse("true", null, out var flag) && flag.Value);
+        Assert.True(GradeVo.TryParse("A", null, out var grade) && grade.Value == 'A');
+
+        var originalCulture = System.Globalization.CultureInfo.CurrentCulture;
+        try
+        {
+            System.Globalization.CultureInfo.CurrentCulture = new System.Globalization.CultureInfo("fr-FR");
+            var amount = Amount.Create(12.34m);
+            var json = System.Text.Json.JsonSerializer.Serialize(amount);
+            var roundTripped = System.Text.Json.JsonSerializer.Deserialize<Amount>(json);
+            Assert.Equal(amount, roundTripped);
+        }
+        finally
+        {
+            System.Globalization.CultureInfo.CurrentCulture = originalCulture;
+        }
+    }
+
+    [Fact]
+    public void EntityWithStringId_DoesNotThrowWhenTransient()
+    {
+        var a = StringKeyEntity.Empty();
+        var b = StringKeyEntity.Empty();
+        Assert.False(a.Equals(b));
+        Assert.Equal(0, a.CompareTo(b));
+    }
+
+    [Fact]
     public void EnumBasedValueObject_Comparison_Works()
     {
         Assert.True(Status.Draft < Status.Active);
@@ -217,3 +263,36 @@ public enum ProductStatus
 
 [ValueObject<ProductStatus>]
 public readonly partial struct Status;
+
+[ValueObject]
+public sealed partial class RefMoney
+{
+    public decimal Amount { get; init; }
+    public static RefMoney Zero => new() { Amount = 0m };
+    public int this[int index] => index;
+    public static RefMoney Create(decimal amount) => new() { Amount = amount };
+    private IEnumerable<object?> GetEqualityComponents() { yield return Amount; }
+}
+
+[ValueObject]
+public sealed partial class Bag
+{
+    public List<string> Items { get; init; } = [];
+    public static Bag Create(List<string> items) => new() { Items = items };
+    private IEnumerable<object?> GetEqualityComponents()
+    {
+        foreach (var item in Items) yield return item;
+    }
+}
+
+[ValueObject<bool>]
+public readonly partial struct FlagVo;
+
+[ValueObject<char>]
+public readonly partial struct GradeVo;
+
+[Entity<string>]
+public sealed partial class StringKeyEntity
+{
+    public static StringKeyEntity Empty() => new();
+}

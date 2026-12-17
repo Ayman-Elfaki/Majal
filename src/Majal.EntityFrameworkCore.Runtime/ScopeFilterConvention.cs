@@ -27,20 +27,43 @@ public sealed class ScopeFilterConvention<TKey> : global::Microsoft.EntityFramew
         {
             if (entityType.BaseType is not null || entityType.IsOwned()) continue;
 
-            var key = MajalScopes.FindScopeKey(entityType.ClrType);
-            if (key is null || !key.Filtered) continue;
+            var parameter = global::System.Linq.Expressions.Expression.Parameter(entityType.ClrType, "e");
+            global::System.Linq.Expressions.Expression? filter = null;
 
-            var keyType = key.Property.PropertyType;
-            var isOptional = keyType != typeof(TKey) && global::System.Nullable.GetUnderlyingType(keyType) == typeof(TKey);
-            if (keyType != typeof(TKey) && !isOptional) continue;
+            if (TryBuildClause(parameter, entityType.ClrType, entityType.ClrType) is { } rootClause)
+            {
+                filter = rootClause;
+            }
+            else
+            {
+                foreach (var derived in entityType.GetDerivedTypes())
+                {
+                    if (derived.BaseType is not null && MajalScopes.FindScopeKey(derived.BaseType.ClrType) is { Filtered: true }) continue;
+                    if (TryBuildClause(global::System.Linq.Expressions.Expression.Convert(parameter, derived.ClrType), derived.ClrType, derived.ClrType) is not { } derivedClause)
+                        continue;
 
-            entityType.SetQueryFilter(MajalQueryFilters.Scope, Build(entityType.ClrType, key.Property, isOptional));
+                    var guarded = global::System.Linq.Expressions.Expression.OrElse(
+                        global::System.Linq.Expressions.Expression.Not(global::System.Linq.Expressions.Expression.TypeIs(parameter, derived.ClrType)),
+                        derivedClause);
+                    filter = filter is null ? guarded : global::System.Linq.Expressions.Expression.AndAlso(filter, guarded);
+                }
+            }
+
+            if (filter is not null)
+                entityType.SetQueryFilter(MajalQueryFilters.Scope, global::System.Linq.Expressions.Expression.Lambda(filter, parameter));
         }
     }
 
-    private global::System.Linq.Expressions.LambdaExpression Build(
-        global::System.Type clrType, global::System.Reflection.PropertyInfo keyProperty, bool isOptional)
+    private global::System.Linq.Expressions.Expression? TryBuildClause(
+        global::System.Linq.Expressions.Expression target, global::System.Type targetClrType, global::System.Type scopeOwnerType)
     {
+        var key = MajalScopes.FindScopeKey(scopeOwnerType);
+        if (key is null || !key.Filtered) return null;
+
+        var keyType = key.Property.PropertyType;
+        var isOptional = keyType != typeof(TKey) && global::System.Nullable.GetUnderlyingType(keyType) == typeof(TKey);
+        if (keyType != typeof(TKey) && !isOptional) return null;
+
         // Read through the context so that EF Core evaluates the scope per query, not once at model building.
         var contextType = _context.GetType();
         var scopeProperty = contextType.GetProperty(nameof(IScopedDbContext<TKey>.Scope), typeof(IDataScope<TKey>))
@@ -54,8 +77,7 @@ public sealed class ScopeFilterConvention<TKey> : global::Microsoft.EntityFramew
         var isRestricted = global::System.Linq.Expressions.Expression.Property(scope, nameof(IDataScope<TKey>.IsRestricted));
         var keys = global::System.Linq.Expressions.Expression.Property(scope, nameof(IDataScope<TKey>.Keys));
 
-        var entity = global::System.Linq.Expressions.Expression.Parameter(clrType, "e");
-        global::System.Linq.Expressions.Expression key = global::System.Linq.Expressions.Expression.Property(entity, keyProperty);
+        global::System.Linq.Expressions.Expression keyExpr = global::System.Linq.Expressions.Expression.Property(target, key.Property);
         var contains = global::System.Linq.Enumerable.Single(
                 typeof(global::System.Linq.Enumerable).GetMethods(),
                 m => m.Name == nameof(global::System.Linq.Enumerable.Contains) && m.GetParameters().Length == 2)
@@ -65,18 +87,17 @@ public sealed class ScopeFilterConvention<TKey> : global::Microsoft.EntityFramew
         if (isOptional)
         {
             visible = global::System.Linq.Expressions.Expression.AndAlso(
-                global::System.Linq.Expressions.Expression.NotEqual(key, global::System.Linq.Expressions.Expression.Constant(null, key.Type)),
+                global::System.Linq.Expressions.Expression.NotEqual(keyExpr, global::System.Linq.Expressions.Expression.Constant(null, keyExpr.Type)),
                 global::System.Linq.Expressions.Expression.Call(contains, keys,
-                    global::System.Linq.Expressions.Expression.Property(key, "Value")));
+                    global::System.Linq.Expressions.Expression.Property(keyExpr, "Value")));
         }
         else
         {
-            visible = global::System.Linq.Expressions.Expression.Call(contains, keys, key);
+            visible = global::System.Linq.Expressions.Expression.Call(contains, keys, keyExpr);
         }
 
-        var body = global::System.Linq.Expressions.Expression.OrElse(
+        return global::System.Linq.Expressions.Expression.OrElse(
             global::System.Linq.Expressions.Expression.Not(isRestricted), visible);
-        return global::System.Linq.Expressions.Expression.Lambda(body, entity);
     }
 }
 

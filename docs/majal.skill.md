@@ -31,24 +31,30 @@ public sealed partial class Product
 ### 2. Value Object Generation
 - **Simple (Generic)**: Use `[ValueObject<T>]` for single-value wrappers (primitives or enums). Generates `Value` property and conversion operators. For enum types, also generates `static readonly` fields for each enum member (e.g., `Status.Pending`).
 - **Complex (Non-Generic)**: Use `[ValueObject]` for multi-property objects (e.g., `Money`). 
-- **Rules**: Records or Structs MUST be `partial`. 
-- **User Implementation**: For non-generic VOs, the user MUST implement the `static partial Create(...)` factory and `private partial (...) GetEqualityComponents()` methods.
+- **Rules**: Classes or Structs MUST be `partial` (records are not supported — `MJ009`).
+- **User Implementation**: For non-generic VOs, implement a `static Create(...)` factory method and `private IEnumerable<object?> GetEqualityComponents()` (or `IEnumerable<object?>` components).
 
 ```csharp
 [ValueObject<string>]
-public partial record ProjectName;
+public readonly partial struct ProjectName;
 
 [ValueObject<OrderStatus>]
-public partial struct Status;
+public readonly partial struct Status;
 // Generated: Status.Pending, Status.Shipped, Status.Delivered, etc.
 
 [ValueObject]
-public partial struct Money 
-{ 
-    public decimal Amount { get; init; } 
-    public string Currency { get; init; }
-    public static partial Money Create(decimal amount, string currency) => new() { Amount = amount, Currency = currency };
-    private partial (decimal, string) GetEqualityComponents() => (Amount, Currency);
+public readonly partial struct Money
+{
+    public required decimal Amount { get; init; }
+    public required string Currency { get; init; }
+
+    public static Money Create(decimal amount, string currency) => new() { Amount = amount, Currency = currency };
+
+    private IEnumerable<object?> GetEqualityComponents()
+    {
+        yield return Amount;
+        yield return Currency;
+    }
 }
 ```
 

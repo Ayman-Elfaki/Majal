@@ -88,7 +88,7 @@ partial struct Permissions : global::System.IEquatable<Permissions>, global::Sys
         public override object? ConvertFrom(global::System.ComponentModel.ITypeDescriptorContext? context, global::System.Globalization.CultureInfo? culture, object value)
         {
             return value is string s ?
-                Permissions.Parse(s) : base.ConvertFrom(context, culture, value);
+                Permissions.Parse(s, culture ?? global::System.Globalization.CultureInfo.CurrentCulture) : base.ConvertFrom(context, culture, value);
         }
     }
 
@@ -98,10 +98,10 @@ partial struct Permissions : global::System.IEquatable<Permissions>, global::Sys
         /// <inheritdoc />
         public override Permissions Read(ref global::System.Text.Json.Utf8JsonReader reader, global::System.Type typeToConvert, global::System.Text.Json.JsonSerializerOptions options)
         {
-            var value = reader.TokenType == global::System.Text.Json.JsonTokenType.Number
-                ? (reader.TryGetInt64(out var intVal) ? intVal.ToString() : reader.GetDecimal().ToString())
-                : reader.GetString();
             var culture = global::System.Globalization.CultureInfo.InvariantCulture;
+            var value = reader.TokenType == global::System.Text.Json.JsonTokenType.Number
+                ? (reader.TryGetInt64(out var intVal) ? intVal.ToString(culture) : reader.GetDecimal().ToString(culture))
+                : reader.GetString();
 
             if (Permissions.TryParse(value, culture, out var result))
                 return result;
@@ -113,7 +113,7 @@ partial struct Permissions : global::System.IEquatable<Permissions>, global::Sys
         /// <inheritdoc />
         public override void Write(global::System.Text.Json.Utf8JsonWriter writer, Permissions value, global::System.Text.Json.JsonSerializerOptions options)
         {
-            writer.WriteStringValue(value.ToString());
+            writer.WriteStringValue(value.Value.ToString());
         }
     }
 
@@ -125,7 +125,7 @@ partial struct Permissions : global::System.IEquatable<Permissions>, global::Sys
             return "[" + string.Join(", ", global::System.Linq.Enumerable.Cast<object>(enumerable)) + "]";
         }
 
-        return Value.ToString();
+        return Value.ToString() ?? string.Empty;
     }
 
     /// <inheritdoc />
@@ -174,7 +174,9 @@ partial struct Permissions : global::System.IEquatable<Permissions>, global::Sys
     /// <inheritdoc />
     public int CompareTo(object? obj)
     {
-        return obj is Permissions other ? this.CompareTo(other) : 0;
+        if (obj is null) return 1;
+        if (obj is Permissions other) return this.CompareTo(other);
+        throw new global::System.ArgumentException($"Object must be of type {nameof(Permissions)}.", nameof(obj));
     }
 
     /// <inheritdoc />
@@ -183,8 +185,12 @@ partial struct Permissions : global::System.IEquatable<Permissions>, global::Sys
         using var thisEnumerator = this.GetEqualityComponents().GetEnumerator();
         using var otherEnumerator = other.GetEqualityComponents().GetEnumerator();
 
-        while (thisEnumerator.MoveNext() && otherEnumerator.MoveNext())
+        while (true)
         {
+            var hasThis = thisEnumerator.MoveNext();
+            var hasOther = otherEnumerator.MoveNext();
+            if (!hasThis || !hasOther) return hasThis == hasOther;
+
             if (thisEnumerator.Current is global::System.Collections.IEnumerable thisEnumerable &&
                 otherEnumerator.Current is global::System.Collections.IEnumerable otherEnumerable &&
                 thisEnumerator.Current is not string)
@@ -199,8 +205,6 @@ partial struct Permissions : global::System.IEquatable<Permissions>, global::Sys
                 return false;
             }
         }
-
-        return !thisEnumerator.MoveNext() && !otherEnumerator.MoveNext();
     }
 
     /// <inheritdoc />

@@ -79,7 +79,7 @@ public sealed class EntityEncapsulationAnalyzer : DiagnosticAnalyzer
         var declaration = (ClassDeclarationSyntax)context.Node;
         if (declaration.ParameterList is null) return;
         if (context.SemanticModel.GetDeclaredSymbol(declaration, context.CancellationToken) is not
-            { IsAbstract: false, DeclaredAccessibility: Accessibility.Public } type)
+            { IsAbstract: false } type)
             return;
 
         if (IsEntity(type))

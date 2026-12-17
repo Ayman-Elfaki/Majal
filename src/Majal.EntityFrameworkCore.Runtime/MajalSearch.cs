@@ -38,13 +38,19 @@ public static class MajalSearch
         global::System.Linq.Expressions.Expression? any = null;
         foreach (var property in properties)
         {
-            var value = global::System.Linq.Expressions.Expression.Property(entity, property);
+            global::System.Linq.Expressions.Expression raw = global::System.Linq.Expressions.Expression.Property(entity, property);
+            var value = property.PropertyType == typeof(string)
+                ? raw
+                : global::System.Linq.Expressions.Expression.Convert(raw, typeof(string));
             global::System.Linq.Expressions.Expression match = global::System.Linq.Expressions.Expression.Call(Like,
                 global::System.Linq.Expressions.Expression.Constant(global::Microsoft.EntityFrameworkCore.EF.Functions),
                 value, capture.Body, global::System.Linq.Expressions.Expression.Constant(LikePattern.Escape));
-            match = global::System.Linq.Expressions.Expression.AndAlso(
-                global::System.Linq.Expressions.Expression.NotEqual(value, global::System.Linq.Expressions.Expression.Constant(null, typeof(string))),
-                match);
+            if (!property.PropertyType.IsValueType || global::System.Nullable.GetUnderlyingType(property.PropertyType) is not null)
+            {
+                match = global::System.Linq.Expressions.Expression.AndAlso(
+                    global::System.Linq.Expressions.Expression.NotEqual(raw, global::System.Linq.Expressions.Expression.Constant(null, property.PropertyType)),
+                    match);
+            }
             any = any is null ? match : global::System.Linq.Expressions.Expression.OrElse(any, match);
         }
 
@@ -71,9 +77,9 @@ public static class MajalSearch
             foreach (var property in t.GetProperties(global::System.Reflection.BindingFlags.Public | global::System.Reflection.BindingFlags.NonPublic | global::System.Reflection.BindingFlags.Instance))
             {
                 if (!global::System.Attribute.IsDefined(property, typeof(SearchableAttribute), inherit: true)) continue;
-                if (property.PropertyType != typeof(string))
+                if (property.PropertyType != typeof(string) && !typeof(IValueObject<string>).IsAssignableFrom(property.PropertyType))
                     throw new global::System.InvalidOperationException(
-                        $"{t.Name}.{property.Name} is [Searchable] but is a {property.PropertyType.Name}; only string properties can be searched.");
+                        $"{t.Name}.{property.Name} is [Searchable] but is a {property.PropertyType.Name}; only string or string value-object properties can be searched.");
                 found.Add(property);
             }
 

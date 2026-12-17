@@ -54,6 +54,7 @@ internal sealed class DtoBinder
         foreach (var node in binder._declared.Concat(binder._implicitOrder))
         {
             ct.ThrowIfCancellationRequested();
+            if (node.Source.IsPolymorphic && node.Failed) continue;
             files.Add(new GeneratedFile($"{HintOf(node)}.Dto", DtoWriter.Write(node, reverse)));
         }
 
@@ -154,6 +155,13 @@ internal sealed class DtoBinder
 
     private void BuildPolymorphic(DtoNode node)
     {
+        if (node.Keyword.EndsWith("struct", StringComparison.Ordinal))
+        {
+            node.Failed = true;
+            Report(node, DtoDiagnostics.PolymorphicStructNotSupported, node.Name, node.Source.Name);
+            return;
+        }
+
         foreach (var key in node.Source.Derived)
         {
             if (!_plans.TryGetValue(key, out var derived)) continue;
@@ -183,7 +191,8 @@ internal sealed class DtoBinder
             if (matches.Any(m => m is null)) continue;
 
             foreach (var match in matches) match!.Emit = false;
-            node.Properties.Add(new PropertyMap(property.Name, property.Type, property.IsNullable, property.Doc));
+            var sharedMaxLength = matches.All(m => m!.MaxLength == property.MaxLength) ? property.MaxLength : null;
+            node.Properties.Add(new PropertyMap(property.Name, property.Type, property.IsNullable, property.Doc, sharedMaxLength));
         }
 
         if (node.Scope.Own is { } own && node.Role == DtoRole.Declared)
@@ -239,6 +248,11 @@ internal sealed class DtoBinder
             }
 
             var memberOverride = own?.Overrides.FirstOrDefault(o => string.Equals(o.Name, name, StringComparison.OrdinalIgnoreCase));
+            if (memberOverride is null && shape.Kind == ShapeKind.Reference)
+            {
+                var idName = IdPropertyName(name, shape.IsCollection);
+                memberOverride = own?.Overrides.FirstOrDefault(o => string.Equals(o.Name, idName, StringComparison.OrdinalIgnoreCase));
+            }
 
             switch (shape.Kind)
             {
@@ -302,10 +316,7 @@ internal sealed class DtoBinder
         var shape = parameter.Shape;
         var element = shape.Kind == ShapeKind.Wrapped ? shape.Underlying! : shape.TypeName;
         var nullable = shape.IsNullable || memberOverride is { Nullable: true };
-        var property = new PropertyMap(name, TypeOf(element, shape.IsCollection, nullable), nullable, parameter.Doc)
-        {
-            MaxLength = shape.IsCollection ? null : parameter.MaxLength
-        };
+        var property = new PropertyMap(name, TypeOf(element, shape.IsCollection, nullable), nullable, parameter.Doc, shape.IsCollection ? null : parameter.MaxLength);
         property.Forward = Forward(node, name, (access, member) => Read(access, member, null, element));
         node.Properties.Add(property);
 
@@ -314,16 +325,17 @@ internal sealed class DtoBinder
         string expression;
         if (shape.Kind == ShapeKind.Wrapped)
         {
+            var factory = shape.Factory ?? "Create";
             var value = forced ? NotNull(access, shape.UnderlyingIsValueType) : access;
-            expression = Collection(shape, access, nullable,
-                x => $"{shape.TypeName}.Create({x})",
+            expression = Collection(shape, access, nullable, forced,
+                x => $"{shape.TypeName}.{factory}({x})",
                 () => shape.IsNullable
-                    ? $"{access} == null ? null : ({shape.TypeName}?){shape.TypeName}.Create({(shape.UnderlyingIsValueType ? access + ".Value" : access)})"
-                    : $"{shape.TypeName}.Create({value})");
+                    ? $"{access} == null ? null : ({shape.TypeName}?){shape.TypeName}.{factory}({(shape.UnderlyingIsValueType ? access + ".Value" : access)})"
+                    : $"{shape.TypeName}.{factory}({value})");
         }
         else
         {
-            expression = Collection(shape, access, nullable, null,
+            expression = Collection(shape, access, nullable, forced, null,
                 () => forced ? NotNull(access, shape.IsValueType) : access);
         }
 
@@ -334,8 +346,9 @@ internal sealed class DtoBinder
         MemberOverride? memberOverride)
     {
         var name = Pascal(parameter.Name);
-        var propertyName = shape.IsCollection ? $"{(name.EndsWith("s", StringComparison.Ordinal) ? name.Substring(0, name.Length - 1) : name)}Ids" : $"{name}Id";
-        var nullable = shape.IsNullable || memberOverride is { Nullable: true };
+        var propertyName = IdPropertyName(name, shape.IsCollection);
+        var idOverride = node.Scope.Own?.Overrides.FirstOrDefault(o => string.Equals(o.Name, propertyName, StringComparison.OrdinalIgnoreCase)) ?? memberOverride;
+        var nullable = shape.IsNullable || idOverride is { Nullable: true };
         var property = new PropertyMap(propertyName, TypeOf(idType, shape.IsCollection, nullable), nullable, parameter.Doc);
 
         // CustomerId reads source.CustomerId when the source has it, else source.Customer.Id.
@@ -356,6 +369,8 @@ internal sealed class DtoBinder
     {
         var member = Match(node.Source.Members, name, node.Scope.Settings.NameMatching);
         var arguments = new List<string>();
+        var nonNullChecks = new List<string>();
+        var allNullChecks = new List<string>();
         var complete = true;
 
         foreach (var part in valueObject.Parameters)
@@ -371,7 +386,7 @@ internal sealed class DtoBinder
             var nullable = shape.IsNullable || parameter.Shape.IsNullable;
             var element = shape.Kind == ShapeKind.Wrapped ? shape.Underlying! : shape.TypeName;
             var property = new PropertyMap(partName, TypeOf(element, shape.IsCollection, nullable), nullable,
-                part.Doc ?? parameter.Doc);
+                part.Doc ?? parameter.Doc, part.MaxLength);
 
             property.Forward = ForwardOf(node, partName, (access, m) => Read(access, m, null, element));
             if (property.Forward is null &&
@@ -383,8 +398,9 @@ internal sealed class DtoBinder
                     ? new ValueMap
                     {
                         Kind = read.Kind, Access = read.Access, Accessor = read.Accessor, IsCollection = read.IsCollection,
-                        IsNullable = read.IsNullable, IsNullableValueType = read.IsNullableValueType, Guard = vo.Name,
-                        ResultType = element
+                        IsNullable = read.IsNullable, IsNullableValueType = read.IsNullableValueType,
+                        Guards = new EquatableList<string>([vo.Name]),
+                        ResultType = TypeOf(element, read.IsCollection, nullable: false)
                     }
                     : read;
             }
@@ -397,15 +413,56 @@ internal sealed class DtoBinder
 
             node.Properties.Add(property);
             var access = $"this.{partName}";
-            arguments.Add($"{Escape(part.Name)}: " + (shape.Kind == ShapeKind.Wrapped
-                ? $"{shape.TypeName}.Create({access})"
-                : access));
+            allNullChecks.Add($"{access} == null");
+            if (parameter.Shape.IsNullable && !shape.IsNullable)
+                nonNullChecks.Add($"{access} == null");
+
+            var factory = shape.Factory ?? "Create";
+            string partArg;
+            if (shape.IsCollection)
+            {
+                var collectionAccess = parameter.Shape.IsNullable && !shape.IsNullable ? $"{access}!" : access;
+                partArg = Collection(shape, collectionAccess, shape.IsNullable, forced: false,
+                    shape.Kind == ShapeKind.Wrapped ? x => $"{shape.TypeName}.{factory}({x})" : null,
+                    () => "");
+            }
+            else if (shape.Kind == ShapeKind.Wrapped)
+            {
+                if (shape.IsNullable)
+                {
+                    var unwrapped = shape.UnderlyingIsValueType ? $"{access}.Value" : access;
+                    partArg = $"{access} == null ? null : ({shape.TypeName}?){shape.TypeName}.{factory}({unwrapped})";
+                }
+                else
+                {
+                    var value = parameter.Shape.IsNullable ? NotNull(access, shape.UnderlyingIsValueType) : access;
+                    partArg = $"{shape.TypeName}.{factory}({value})";
+                }
+            }
+            else
+            {
+                partArg = parameter.Shape.IsNullable && !shape.IsNullable ? NotNull(access, shape.IsValueType) : access;
+            }
+
+            arguments.Add($"{Escape(part.Name)}: {partArg}");
+        }
+
+        string reverseExpression;
+        var call = $"{valueObject.TypeName}.{valueObject.FactoryName}({string.Join(", ", arguments)})";
+        if (parameter.Shape.IsNullable)
+        {
+            var guard = nonNullChecks.Count > 0 ? string.Join(" || ", nonNullChecks) : string.Join(" && ", allNullChecks);
+            reverseExpression = $"{guard} ? ({valueObject.TypeName}?)null : {call}";
+        }
+        else
+        {
+            reverseExpression = call;
         }
 
         node.Arguments.Add(complete
             ? new ReverseArg(parameter, ArgKind.Expression)
             {
-                Expression = $"{valueObject.TypeName}.{valueObject.FactoryName}({string.Join(", ", arguments)})"
+                Expression = reverseExpression
             }
             : new ReverseArg(parameter, ArgKind.Parameter));
     }
@@ -491,7 +548,7 @@ internal sealed class DtoBinder
             }
 
             node.Properties.Add(new PropertyMap(member.Name, TypeOf(element, shape.IsCollection, shape.IsNullable),
-                shape.IsNullable, null)
+                shape.IsNullable, null, member.MaxLength)
             {
                 Forward = Read(member.Name, shape, accessor, element)
             });
@@ -529,7 +586,25 @@ internal sealed class DtoBinder
 
         if (memberOverride?.Dto is { } named)
         {
-            if (_declared.FirstOrDefault(d => d.Reference == named) is { } chosen) return chosen;
+            if (_declared.FirstOrDefault(d => d.Reference == named) is { } chosen)
+            {
+                if (chosen.Source.TypeName != target.TypeName)
+                {
+                    Report(parent, DtoDiagnostics.UnknownConfigurationMember, "DtoMember", parent.Owner.Shape.Name, named,
+                        $"maps '{Short(chosen.Source.TypeName)}', not '{target.Name}'");
+                    return null;
+                }
+
+                if ((chosen.Directions & needs) != needs)
+                {
+                    Report(parent, DtoDiagnostics.UnknownConfigurationMember, "DtoMember", parent.Owner.Shape.Name, named,
+                        $"doesn't generate {needs}");
+                    return null;
+                }
+
+                return chosen;
+            }
+
             Report(parent, DtoDiagnostics.UnknownConfigurationMember, "DtoMember", parent.Owner.Shape.Name, named,
                 "isn't a [DtoFor] DTO");
         }
@@ -614,11 +689,12 @@ internal sealed class DtoBinder
     private void FindCycles()
     {
         var done = new HashSet<DtoNode>();
+        var visiting = new HashSet<DtoNode>();
         var path = new List<(DtoNode Node, string Property)>();
 
         void Visit(DtoNode node)
         {
-            if (done.Contains(node)) return;
+            if (done.Contains(node) || !visiting.Add(node)) return;
 
             foreach (var derived in node.DerivedDtos) Visit(derived);
 
@@ -628,7 +704,7 @@ internal sealed class DtoBinder
 
                 var target = child;
                 var start = path.FindIndex(p => p.Node == target);
-                if (target == node || start >= 0)
+                if (target == node || start >= 0 || visiting.Contains(target))
                 {
                     var cycle = path.Skip(start < 0 ? path.Count : start).Select(p => $"{p.Node.Name}.{p.Property}")
                         .Append($"{node.Name}.{property.Name}")
@@ -642,13 +718,14 @@ internal sealed class DtoBinder
                 Visit(child);
                 foreach (var derived in child.DerivedDtos)
                 {
-                    if (path.Any(p => p.Node == derived)) continue;
+                    if (path.Any(p => p.Node == derived) || visiting.Contains(derived)) continue;
                     Visit(derived);
                 }
 
                 path.RemoveAt(path.Count - 1);
             }
 
+            visiting.Remove(node);
             done.Add(node);
         }
 
@@ -680,7 +757,12 @@ internal sealed class DtoBinder
         if (memberOverride?.Using is { } converter)
             return new ValueMap { Kind = MapKind.Convert, Converter = converter, Access = path?.Access ?? member?.Name ?? "" };
 
-        if (path is not null) return read(path.Access, path.Shape);
+        if (path is not null)
+        {
+            var mapped = read(path.Access, path.Shape);
+            if (path.Guards is { Count: > 0 }) mapped.Guards = path.Guards;
+            return mapped;
+        }
         return member is null ? null : read(member.Name, member.Shape);
     }
 
@@ -737,22 +819,27 @@ internal sealed class DtoBinder
         new(descriptor, owner.Location, new EquatableList<string>(arguments));
 
     /// <summary>The expression for a DTO collection property passed back to a factory parameter.</summary>
-    private static string Collection(ValueShape shape, string access, bool nullable, Func<string, string>? element,
+    private static string Collection(ValueShape shape, string access, bool nullable, bool forced, Func<string, string>? element,
         Func<string> single)
     {
         if (!shape.IsCollection) return single();
 
-        var items = element is null ? access : $"{Linq}.Select({access}, x => {element("x")})";
+        var sourceAccess = forced ? $"{access}!" : access;
+        var items = element is null ? sourceAccess : $"{Linq}.Select({sourceAccess}, x => {element("x")})";
         var converted = shape.Collection switch
         {
             CollectionKind.Array => $"{Linq}.ToArray({items})",
             CollectionKind.List => $"{Linq}.ToList({items})",
+            CollectionKind.ReadOnlyList when element is not null => $"{Linq}.ToList({items})",
             CollectionKind.Set => $"{Linq}.ToHashSet({items})",
             _ => items
         };
 
-        return nullable ? $"{access} == null ? null : {converted}" : converted;
+        return nullable && !forced ? $"{access} == null ? null : {converted}" : converted;
     }
+
+    private static string IdPropertyName(string name, bool isCollection) =>
+        isCollection ? $"{(name.EndsWith("s", StringComparison.Ordinal) ? name.Substring(0, name.Length - 1) : name)}Ids" : $"{name}Id";
 
     private static string NotNull(string access, bool isValueType) =>
         isValueType ? $"{access}.GetValueOrDefault()" : $"{access}!";

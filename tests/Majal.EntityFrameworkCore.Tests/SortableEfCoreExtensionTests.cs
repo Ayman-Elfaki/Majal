@@ -136,18 +136,18 @@ public class SortableEfCoreExtensionTests
         await context.Todos.ReorderAsync([thirdId, firstId, secondId], TestContext.Current.CancellationToken);
 
         var expectedSql =
-            $"""
-             UPDATE "Todos" AS "t"
-             SET "SortOrder" = CASE
-                 WHEN "t"."Id" = {thirdId} THEN 0
-                 WHEN "t"."Id" = {firstId} THEN 1
-                 ELSE 2
-             END
-             WHERE "t"."Id" IN (@batchIds1, @batchIds2, @batchIds3)
-             """;
+            """
+            UPDATE "Todos" AS "t"
+            SET "SortOrder" = CASE
+                WHEN "t"."Id" = @value THEN @value5
+                WHEN "t"."Id" = @value2 THEN @value3
+                ELSE @value4
+            END
+            WHERE "t"."Id" IN (@batchIds1, @batchIds2, @batchIds3)
+            """;
 
         Assert.Equal(NormalizeLineEndings(expectedSql), NormalizeLineEndings(capture.CommandText!));
-        Assert.Equal([thirdId, firstId, secondId], capture.ParameterValues);
+        Assert.Equal([thirdId, 0, firstId, 1, 2, thirdId, firstId, secondId], capture.ParameterValues);
 
         static string NormalizeLineEndings(string text) => text.Replace("\r\n", "\n");
     }

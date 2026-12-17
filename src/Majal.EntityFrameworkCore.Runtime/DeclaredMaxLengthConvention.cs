@@ -54,6 +54,8 @@ public sealed class DeclaredMaxLengthConvention : global::Microsoft.EntityFramew
     private static void Apply(global::System.Type declaringType, global::Microsoft.EntityFrameworkCore.Metadata.IConventionProperty property)
     {
         if (property.ClrType != typeof(string)) return;
+        if (property.PropertyInfo is { } info && global::System.Attribute.IsDefined(info, typeof(ProtectedAttribute), inherit: true)) return;
+        if (property.FieldInfo is { } field && global::System.Attribute.IsDefined(field, typeof(ProtectedAttribute), inherit: true)) return;
         if (DeclaredMaxLength(declaringType, property.Name) is { } maxLength)
             property.Builder.HasMaxLength(maxLength);
     }

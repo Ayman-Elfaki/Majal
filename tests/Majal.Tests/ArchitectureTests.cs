@@ -11,6 +11,12 @@ public sealed class ArchitectureTests
 {
     private static readonly Assembly _types = typeof(EntityAttribute).Assembly;
 
+    private static readonly Assembly[] _publicAssemblies =
+    [
+        typeof(EntityAttribute).Assembly,
+        typeof(DtoForAttribute<>).Assembly,
+    ];
+
     private static readonly Assembly[] _generators =
     [
         typeof(Generators.Entities.EntityGenerator).Assembly,
@@ -29,7 +35,9 @@ public sealed class ArchitectureTests
     [Fact]
     public void PublicTypes_LiveInTheMajalNamespace()
     {
-        var outside = _types.GetExportedTypes().Where(t => t.Namespace != "Majal").Select(t => t.FullName);
+        var outside = _publicAssemblies.SelectMany(a => a.GetExportedTypes())
+            .Where(t => t.Namespace != "Majal")
+            .Select(t => t.FullName);
 
         Assert.Empty(outside);
     }
@@ -37,7 +45,7 @@ public sealed class ArchitectureTests
     [Fact]
     public void Attributes_AreSealed()
     {
-        var unsealed = _types.GetExportedTypes()
+        var unsealed = _publicAssemblies.SelectMany(a => a.GetExportedTypes())
             .Where(t => typeof(Attribute).IsAssignableFrom(t) && !t.IsSealed)
             .Select(t => t.FullName);
 

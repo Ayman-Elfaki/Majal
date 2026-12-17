@@ -88,10 +88,16 @@ public sealed class IncrementalityTests
 
         var modelTypes = typeof(Majal.Generators.Entities.EntityGenerator).Assembly.GetTypes()
             .Concat(typeof(TypeShape).Assembly.GetTypes())
+            .Concat(typeof(Majal.Generators.Dtos.DtoForGenerator).Assembly.GetTypes())
+            .Concat(typeof(Majal.EntityFrameworkCore.Generators.StaticArtifactsGenerator).Assembly.GetTypes())
             .Where(t => t.Name.EndsWith("Facts", StringComparison.Ordinal) ||
                         t.Name.EndsWith("Model", StringComparison.Ordinal) ||
                         t.Name.EndsWith("Data", StringComparison.Ordinal) ||
                         t.Name.EndsWith("Options", StringComparison.Ordinal) ||
+                        t.Name.EndsWith("Plan", StringComparison.Ordinal) ||
+                        t.Name.EndsWith("Declaration", StringComparison.Ordinal) ||
+                        t.Name.EndsWith("Unit", StringComparison.Ordinal) ||
+                        t.Name.EndsWith("Result", StringComparison.Ordinal) ||
                         t == typeof(TypeShape) || t == typeof(DiagnosticInfo))
             .Where(t => t.IsValueType || t.GetCustomAttribute<CompilerGeneratedAttribute>() is null);
 

@@ -25,7 +25,13 @@ internal sealed record MemberOverride(
 /// <summary>A <c>MapFrom</c> path resolved against one source type of the DTO's family.</summary>
 /// <param name="Access">The path as written in C#, relative to <c>source</c> (<c>Address.City</c>).</param>
 /// <param name="Shape">The shape of the path's last member.</param>
-internal sealed record ResolvedPath(string SourceKey, string Property, string Access, ValueShape Shape);
+/// <param name="Guards">Intermediate nullable segments relative to <c>source</c> that must be null-checked.</param>
+internal sealed record ResolvedPath(
+    string SourceKey,
+    string Property,
+    string Access,
+    ValueShape Shape,
+    EquatableList<string>? Guards = null);
 
 /// <summary><c>[DtoFlatten&lt;T&gt;]</c>.</summary>
 internal sealed record FlattenRule(string TypeName, bool IsReversed);

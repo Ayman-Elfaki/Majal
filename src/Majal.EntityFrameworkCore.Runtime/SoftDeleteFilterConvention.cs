@@ -13,20 +13,35 @@ public class SoftDeleteFilterConvention()
     {
         foreach (var entityType in modelBuilder.Metadata.GetEntityTypes())
         {
-            // Check if the entity implements ISoftDeletable
-            if (!typeof(global::Majal.ISoftDeletable).IsAssignableFrom(entityType.ClrType)) continue;
+            // EF Core only allows query filters on root non-owned entity types.
+            if (entityType.BaseType is not null || entityType.IsOwned()) continue;
 
-            // If it's a derived type and its base type also implements ISoftDeletable, skip it
-            // because the filter should be applied to the root of the hierarchy.
-            if (entityType.BaseType != null && typeof(global::Majal.ISoftDeletable).IsAssignableFrom(entityType.BaseType.ClrType)) continue;
-
-            // t => t.DeletedAt == null
             var parameter = global::System.Linq.Expressions.Expression.Parameter(entityType.ClrType, "t");
-            var deletedAt = global::System.Linq.Expressions.Expression.Property(parameter, nameof(global::Majal.ISoftDeletable.DeletedAt));
-            var body = global::System.Linq.Expressions.Expression.Equal(deletedAt, global::System.Linq.Expressions.Expression.Constant(null, typeof(global::System.DateTimeOffset?)));
-            var lambda = global::System.Linq.Expressions.Expression.Lambda(body, parameter);
+            global::System.Linq.Expressions.Expression? filter = null;
 
-            entityType.SetQueryFilter(MajalQueryFilters.SoftDelete, lambda);
+            if (typeof(global::Majal.ISoftDeletable).IsAssignableFrom(entityType.ClrType))
+            {
+                var deletedAt = global::System.Linq.Expressions.Expression.Property(parameter, nameof(global::Majal.ISoftDeletable.DeletedAt));
+                filter = global::System.Linq.Expressions.Expression.Equal(deletedAt, global::System.Linq.Expressions.Expression.Constant(null, typeof(global::System.DateTimeOffset?)));
+            }
+            else
+            {
+                foreach (var derived in entityType.GetDerivedTypes())
+                {
+                    if (!typeof(global::Majal.ISoftDeletable).IsAssignableFrom(derived.ClrType)) continue;
+                    if (derived.BaseType is not null && typeof(global::Majal.ISoftDeletable).IsAssignableFrom(derived.BaseType.ClrType)) continue;
+
+                    var cast = global::System.Linq.Expressions.Expression.Convert(parameter, derived.ClrType);
+                    var deletedAt = global::System.Linq.Expressions.Expression.Property(cast, nameof(global::Majal.ISoftDeletable.DeletedAt));
+                    var clause = global::System.Linq.Expressions.Expression.OrElse(
+                        global::System.Linq.Expressions.Expression.Not(global::System.Linq.Expressions.Expression.TypeIs(parameter, derived.ClrType)),
+                        global::System.Linq.Expressions.Expression.Equal(deletedAt, global::System.Linq.Expressions.Expression.Constant(null, typeof(global::System.DateTimeOffset?))));
+                    filter = filter is null ? clause : global::System.Linq.Expressions.Expression.AndAlso(filter, clause);
+                }
+            }
+
+            if (filter is not null)
+                entityType.SetQueryFilter(MajalQueryFilters.SoftDelete, global::System.Linq.Expressions.Expression.Lambda(filter, parameter));
         }
     }
 }

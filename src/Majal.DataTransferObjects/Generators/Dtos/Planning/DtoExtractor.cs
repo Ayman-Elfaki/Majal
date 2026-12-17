@@ -85,7 +85,7 @@ internal static class DtoExtractor
                 if (planner.SymbolOf(key) is not { } symbol) continue;
                 if (ResolvePath(planner, symbol, mapFrom.MapFrom!) is not { } path) continue;
 
-                paths.Add(new ResolvedPath(key, mapFrom.Name, path.Access, path.Shape));
+                paths.Add(new ResolvedPath(key, mapFrom.Name, path.Access, path.Shape, path.Guards));
                 resolved++;
             }
 
@@ -123,27 +123,44 @@ internal static class DtoExtractor
             new EquatableList<DiagnosticInfo>(diagnostics));
     }
 
-    private static (string Access, ValueShape Shape)? ResolvePath(SourcePlanner planner, ITypeSymbol type, string path)
+    private static (string Access, ValueShape Shape, EquatableList<string>? Guards)? ResolvePath(SourcePlanner planner, ITypeSymbol type, string path)
     {
+        var segments = path.Split('.');
         var access = new List<string>();
+        var guardPath = new List<string>();
+        List<string>? guards = null;
         ValueShape? shape = null;
         ITypeSymbol? current = type;
 
-        foreach (var segment in path.Split('.'))
+        for (var i = 0; i < segments.Length; i++)
         {
             if (current is null) return null;
 
-            var member = planner.MembersOf(current).FirstOrDefault(m => m.Name == segment);
+            var member = planner.MembersOf(current).FirstOrDefault(m => m.Name == segments[i]);
             if (member.Name is null) return null;
 
-            access.Add(member.Name);
+            var isIntermediate = i < segments.Length - 1;
+            if (isIntermediate && member.Shape.IsNullable)
+            {
+                guards ??= [];
+                guards.Add(string.Join(".", guardPath.Append(member.Name)));
+                access.Add(member.Shape.IsValueType ? $"{member.Name}.Value" : member.Name);
+                guardPath.Add(member.Shape.IsValueType ? $"{member.Name}.Value" : member.Name);
+            }
+            else
+            {
+                access.Add(member.Name);
+                guardPath.Add(member.Name);
+            }
+
             shape = member.Shape;
             current = member.Type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } n
                 ? n.TypeArguments[0]
                 : member.Type;
         }
 
-        return shape is null ? null : (string.Join(".", access), shape);
+        if (shape is null) return null;
+        return (string.Join(".", access), shape, guards is null ? null : new EquatableList<string>(guards));
     }
 
     private static DtoSettings ReadSettings(AttributeData attribute, INamedTypeSymbol dto, Compilation compilation)

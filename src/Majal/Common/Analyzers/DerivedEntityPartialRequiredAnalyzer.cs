@@ -44,24 +44,18 @@ public sealed class DerivedEntityPartialRequiredAnalyzer : DiagnosticAnalyzer
         if (namedType.HasAnyMajaAttribute(EntityGenerator.EntityAttributeName)) return;
 
         // must derive from an entity
-        if (namedType.BaseType?.FindAttributedTypeInHierarchy(EntityGenerator.EntityAttributeName) is null) return;
+        if (!IsEntityType(namedType.BaseType)) return;
 
-        // already partial: nothing to report
-        if (namedType.DeclaringSyntaxReferences.Any(IsPartial)) return;
+        // check partial on both this type and containing types
+        if (PartialDeclarations.FindNonPartial(namedType, context.CancellationToken) is not { } nonPartial) return;
 
-        if (!namedType.GetMembers().OfType<IPropertySymbol>().Any(IsNavigationProperty)) return;
+        if (!namedType.GetMembers().OfType<IPropertySymbol>().Any(p => IsNavigationProperty(p, namedType))) return;
 
-        if (namedType.Locations.FirstOrDefault() is not { IsInSource: true } location) return;
-        context.ReportDiagnostic(Diagnostic.Create(Rule, location, namedType.Name));
+        if (nonPartial.Locations.FirstOrDefault() is not { IsInSource: true } location) return;
+        context.ReportDiagnostic(Diagnostic.Create(Rule, location, nonPartial.Name));
     }
 
-    private static bool IsPartial(SyntaxReference reference)
-    {
-        return reference.GetSyntax() is Microsoft.CodeAnalysis.CSharp.Syntax.ClassDeclarationSyntax declaration &&
-               declaration.Modifiers.Any(Microsoft.CodeAnalysis.CSharp.SyntaxKind.PartialKeyword);
-    }
-
-    private static bool IsNavigationProperty(IPropertySymbol property)
+    private static bool IsNavigationProperty(IPropertySymbol property, INamedTypeSymbol owner)
     {
         if (property.IsStatic || property.IsIndexer) return false;
         if (property.DeclaredAccessibility != Accessibility.Public) return false;
@@ -69,11 +63,32 @@ public sealed class DerivedEntityPartialRequiredAnalyzer : DiagnosticAnalyzer
         if (property.GetAttributes().Any(a => a.AttributeClass?.Name is "NotMappedAttribute" or "NotMapped"))
             return false;
         if (property.Type.GetCollectionInfo().IsCollection) return false;
+        if (HasMemberInHierarchy(owner, $"{property.Name}Id")) return false;
 
         var (unwrapped, _) = property.Type.UnwrapNullable();
         if (unwrapped is not INamedTypeSymbol target) return false;
 
-        return target.FindAttributedTypeInHierarchy(EntityGenerator.EntityAttributeName) is not null ||
-               target.HasAnyMajaAttribute("AggregateAttribute");
+        return IsEntityType(target) || target.HasAnyMajaAttribute("AggregateAttribute") ||
+               ImplementsMajalContract(target, "IAggregate", "IAggregate`1");
+    }
+
+    private static bool IsEntityType(INamedTypeSymbol? type) =>
+        type is not null &&
+        (type.FindAttributedTypeInHierarchy(EntityGenerator.EntityAttributeName) is not null ||
+         ImplementsMajalContract(type, "IEntity", "IEntity`1"));
+
+    private static bool ImplementsMajalContract(INamedTypeSymbol type, string name, string genericName) =>
+        type.AllInterfaces.Any(i =>
+            (i.MetadataName == name || i.MetadataName == genericName) &&
+            i.ContainingNamespace is { Name: KnownAttributes.Namespace, ContainingNamespace.IsGlobalNamespace: true });
+
+    private static bool HasMemberInHierarchy(INamedTypeSymbol type, string memberName)
+    {
+        for (var current = type; current is not null; current = current.BaseType)
+        {
+            if (!current.GetMembers(memberName).IsEmpty) return true;
+        }
+
+        return false;
     }
 }

@@ -23,8 +23,8 @@ const productOptions = computed(() =>
   (products.value ?? []).map(p => ({
     label: `#${p.id} ${p.product.sku}`,
     value: p.id,
-    amount: isDigitalProduct(p.product) ? p.product.price.amount : p.product.priceAmount,
-    currency: isDigitalProduct(p.product) ? p.product.price.currency : p.product.priceCurrency
+    amount: p.product.priceAmount,
+    currency: p.product.priceCurrency
   }))
 )
 

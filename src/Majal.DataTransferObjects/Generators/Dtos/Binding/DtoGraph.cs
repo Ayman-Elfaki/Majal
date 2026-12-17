@@ -112,14 +112,14 @@ internal sealed class ValueMap
     /// <summary>The DTO property's element type, for the cast in a null check (<c>(int?)</c>).</summary>
     public string? ResultType { get; init; }
 
-    /// <summary>A member path that may be null and must be checked first (a nullable flattened value object).</summary>
-    public string? Guard { get; init; }
+    /// <summary>Member paths that may be null and must be checked first (nullable flattened VO or MapFrom intermediates).</summary>
+    public EquatableList<string>? Guards { get; set; }
 
     public static ValueMap Default => new() { Kind = MapKind.Default };
 }
 
 /// <summary>One DTO property.</summary>
-internal sealed class PropertyMap(string name, string type, bool isNullable, string? doc)
+internal sealed class PropertyMap(string name, string type, bool isNullable, string? doc, int? maxLength = null)
 {
     public string Name { get; } = name;
     public string Type { get; } = type;
@@ -127,7 +127,7 @@ internal sealed class PropertyMap(string name, string type, bool isNullable, str
     public string? Doc { get; } = doc;
 
     /// <summary>Emitted as <c>[StringLength]</c>: the length the source type declares for a string member.</summary>
-    public int? MaxLength { get; init; }
+    public int? MaxLength { get; } = maxLength;
 
     /// <summary>False when the user declared the property, or a polymorphic base declares it.</summary>
     public bool Emit { get; set; } = true;

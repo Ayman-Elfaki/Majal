@@ -81,7 +81,7 @@ public sealed class ValueObjectGenerator : IIncrementalGenerator
         }
 
         var properties = symbol.GetMembers().OfType<IPropertySymbol>()
-            .Where(p => p.GetMethod?.DeclaredAccessibility is Accessibility.Public)
+            .Where(p => !p.IsStatic && !p.IsIndexer && p.GetMethod?.DeclaredAccessibility is Accessibility.Public)
             .Select(p => new PropertyData(p.Name, p.Type.ToFullyQualifiedName()));
 
         var maxLength = symbol.GetMembers("MaxLength").OfType<IFieldSymbol>()

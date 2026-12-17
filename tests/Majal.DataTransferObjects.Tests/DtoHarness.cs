@@ -6,6 +6,8 @@ using Majal.Generators.Entities;
 using Majal.Generators.Scopes;
 using Majal.Generators.SoftDeletables;
 using Majal.Generators.Sortables;
+using Majal.Generators.StateMachines;
+using Majal.Generators.Timelines;
 using Majal.Generators.Translatables;
 using Majal.Generators.ValueObjects;
 using Microsoft.CodeAnalysis;
@@ -39,8 +41,8 @@ internal static class DtoHarness
     public static IIncrementalGenerator[] Generators() =>
     [
         new EntityGenerator(), new AggregateGenerator(), new AuditableGenerator(), new SoftDeletableGenerator(),
-        new SortableGenerator(), new TranslatableGenerator(), new ValueObjectGenerator(), new ScopeKeyGenerator(),
-        new DtoForGenerator()
+        new SortableGenerator(), new StateMachineGenerator(), new TimelineGenerator(), new TranslatableGenerator(),
+        new ValueObjectGenerator(), new ScopeKeyGenerator(), new DtoForGenerator()
     ];
 
     public static CSharpCompilation Compile(params string[] sources) =>

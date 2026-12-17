@@ -47,10 +47,7 @@ const columns: TableColumn<DeletedProductItem>[] = [
       </template>
 
       <template #price-cell="{ row }">
-        <span v-if="isDigitalProduct(row.original)">
-          {{ row.original.price.amount }} {{ row.original.price.currency }}
-        </span>
-        <span v-else>
+        <span>
           {{ row.original.priceAmount }} {{ row.original.priceCurrency }}
         </span>
       </template>

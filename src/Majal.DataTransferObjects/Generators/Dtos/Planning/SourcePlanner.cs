@@ -59,12 +59,13 @@ internal sealed class SourcePlanner(Compilation compilation, string factoryName)
 
         foreach (var parameter in factory?.Parameters ?? ImmutableArray<IParameterSymbol>.Empty)
         {
+            var shape = Classify(parameter.Type, parameter.NullableAnnotation, request: true);
             parameters.Add(new ParamPlan(
                 parameter.Name,
                 parameter.Type.ToFullyQualifiedName(),
-                Classify(parameter.Type, parameter.NullableAnnotation, request: true),
+                shape,
                 Docs.Param(factoryXml, parameter.Name),
-                parameter.Type.SpecialType == SpecialType.System_String ? DeclaredMaxLength(type, parameter.Name) : null));
+                MaxLengthOf(type, parameter.Name, shape)));
         }
 
         var derived = new List<string>();
@@ -88,49 +89,13 @@ internal sealed class SourcePlanner(Compilation compilation, string factoryName)
             factoryName,
             factory is not null,
             new EquatableList<ParamPlan>(parameters),
-            new EquatableList<SourceMember>(MembersOf(type).Select(m => new SourceMember(m.Name, m.Shape))),
+            new EquatableList<SourceMember>(MembersOf(type).Select(m =>
+                new SourceMember(m.Name, m.Shape, MaxLengthOf(type, m.Name, m.Shape)))),
             new EquatableList<string>(derived),
             LocaleTypeOf(type),
             kind == SourceKind.Entity ? IdTypeOf(type).Name : null,
             Docs.Summary(factoryXml) ?? Docs.Format(type.GetDocumentationCommentXml()),
             new EquatableList<string>(IgnoredMembersOf(type)));
-    }
-
-    /// <summary>
-    /// The length a string member is limited to in the source type: a <c>const int Max{Name}Length</c> on the type (or a
-    /// base type), or <c>[MaxLength]</c>/<c>[StringLength]</c> on the property of the same name.
-    /// </summary>
-    private static int? DeclaredMaxLength(INamedTypeSymbol type, string parameterName)
-    {
-        var name = string.IsNullOrEmpty(parameterName)
-            ? parameterName
-            : char.ToUpperInvariant(parameterName[0]) + parameterName.Substring(1);
-
-        for (var current = type; current is not null; current = current.BaseType)
-        {
-            foreach (var member in current.GetMembers($"Max{name}Length"))
-            {
-                if (member is IFieldSymbol { IsConst: true, Type.SpecialType: SpecialType.System_Int32, ConstantValue: int max })
-                    return max;
-            }
-
-            foreach (var member in current.GetMembers(name))
-            {
-                if (member is not IPropertySymbol property) continue;
-                foreach (var attribute in property.GetAttributes())
-                {
-                    if (attribute.AttributeClass is not { } attributeClass ||
-                        attributeClass.ContainingNamespace?.ToDisplayString() != "System.ComponentModel.DataAnnotations" ||
-                        attributeClass.Name is not ("MaxLengthAttribute" or "StringLengthAttribute") ||
-                        attribute.ConstructorArguments.Length != 1 ||
-                        attribute.ConstructorArguments[0].Value is not int length)
-                        continue;
-                    return length;
-                }
-            }
-        }
-
-        return null;
     }
 
     private static IEnumerable<string> IgnoredMembersOf(INamedTypeSymbol type)
@@ -205,6 +170,12 @@ internal sealed class SourcePlanner(Compilation compilation, string factoryName)
         if (DomainTraitReader.FindInHierarchy(named, DomainTraits.Sortable) is not null)
             Add("SortOrder", null, new ValueShape(ShapeKind.Scalar, "int", false, true, CollectionKind.None));
 
+        if (DomainTraitReader.FindInHierarchy(named, DomainTraits.Aggregate) is not null)
+            Add("Version", null, new ValueShape(ShapeKind.Scalar, "uint", false, true, CollectionKind.None));
+
+        if (HasTimeline(named))
+            Add("Timeline", null, new ValueShape(ShapeKind.Scalar, "global::Majal.TimelineEntry", false, false, CollectionKind.ReadOnlyList));
+
         if (LocaleTypeOf(named) is { } locale)
             Add("Locale", null, new ValueShape(ShapeKind.Scalar, locale, false, false, CollectionKind.None));
 
@@ -227,25 +198,31 @@ internal sealed class SourcePlanner(Compilation compilation, string factoryName)
         var (element, collection) = CollectionOf(type);
         if (collection == null) return Element(type, request) with { IsNullable = nullable, Collection = CollectionKind.None };
 
-        // An element type that is Nullable<T> is carried as T?; the DTO keeps the annotation in the type name.
-        var shape = Element(element!, request);
+        // An element type that is Nullable<T> (or annotated reference type) keeps ? in the DTO element type.
+        var shape = Element(element!, element!.NullableAnnotation, request);
         return shape with { IsNullable = nullable, Collection = collection.Value };
     }
 
-    private ValueShape Element(ITypeSymbol type, bool request)
+    private ValueShape Element(ITypeSymbol type, bool request) => Element(type, NullableAnnotation.NotAnnotated, request);
+
+    private ValueShape Element(ITypeSymbol type, NullableAnnotation annotation, bool request)
     {
         if (type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } wrapper)
         {
             // Only inside a collection: List<int?> is carried as IReadOnlyList<int?>.
-            var inner = Element(wrapper.TypeArguments[0], request);
+            var inner = Element(wrapper.TypeArguments[0], NullableAnnotation.NotAnnotated, request);
             return inner.Kind == ShapeKind.Scalar ? inner with { TypeName = inner.TypeName + "?" } : inner with { Kind = ShapeKind.Unsupported };
         }
 
         var name = NameOf(type);
         var shape = new ValueShape(ShapeKind.Unsupported, name, false, type.IsValueType, CollectionKind.None);
 
-        if (type is ITypeParameterSymbol) return shape with { Kind = ShapeKind.Scalar };
-        if (type is not INamedTypeSymbol named) return IsScalar(type) ? shape with { Kind = ShapeKind.Scalar } : shape;
+        if (type is ITypeParameterSymbol)
+            return shape with { Kind = ShapeKind.Scalar, TypeName = annotation == NullableAnnotation.Annotated && !type.IsValueType ? name + "?" : name };
+        if (type is not INamedTypeSymbol named)
+            return IsScalar(type)
+                ? shape with { Kind = ShapeKind.Scalar, TypeName = annotation == NullableAnnotation.Annotated && !type.IsValueType ? name + "?" : name }
+                : shape;
 
         if (IsValueObject(named))
         {
@@ -253,7 +230,7 @@ internal sealed class SourcePlanner(Compilation compilation, string factoryName)
                 return shape with
                 {
                     Kind = ShapeKind.Wrapped, Underlying = single.Type, Accessor = single.Accessor,
-                    UnderlyingIsValueType = single.IsValueType
+                    UnderlyingIsValueType = single.IsValueType, Factory = single.Factory
                 };
 
             return shape with { Kind = ShapeKind.Nested, Target = TargetOf(named, request) };
@@ -275,7 +252,9 @@ internal sealed class SourcePlanner(Compilation compilation, string factoryName)
             };
         }
 
-        return IsScalar(named) ? shape with { Kind = ShapeKind.Scalar } : shape;
+        return IsScalar(named)
+            ? shape with { Kind = ShapeKind.Scalar, TypeName = annotation == NullableAnnotation.Annotated && !named.IsValueType ? name + "?" : name }
+            : shape;
     }
 
     private string TargetOf(INamedTypeSymbol type, bool request) =>
@@ -290,8 +269,8 @@ internal sealed class SourcePlanner(Compilation compilation, string factoryName)
         var kind = named.OriginalDefinition.ToDisplayString() switch
         {
             "System.Collections.Generic.IEnumerable<T>" => CollectionKind.Enumerable,
-            "System.Collections.Generic.IReadOnlyCollection<T>" => CollectionKind.Enumerable,
-            "System.Collections.Generic.IReadOnlyList<T>" => CollectionKind.Enumerable,
+            "System.Collections.Generic.IReadOnlyCollection<T>" => CollectionKind.ReadOnlyList,
+            "System.Collections.Generic.IReadOnlyList<T>" => CollectionKind.ReadOnlyList,
             "System.Collections.Generic.ICollection<T>" => CollectionKind.List,
             "System.Collections.Generic.IList<T>" => CollectionKind.List,
             "System.Collections.Generic.List<T>" => CollectionKind.List,
@@ -308,6 +287,8 @@ internal sealed class SourcePlanner(Compilation compilation, string factoryName)
     {
         if (type.SpecialType is not (SpecialType.None or SpecialType.System_Object)) return true;
         if (type.TypeKind == TypeKind.Enum) return true;
+
+        if (type is INamedTypeSymbol { Name: "TimelineEntry" } named && IsMajal(named)) return true;
 
         return type.AllInterfaces.Any(i => i.MetadataName is "IParsable`1" or "IDictionary`2" or "IReadOnlyDictionary`2") ||
                type.MetadataName is "IDictionary`2" or "IReadOnlyDictionary`2";
@@ -328,14 +309,25 @@ internal sealed class SourcePlanner(Compilation compilation, string factoryName)
     private static bool IsMajal(INamedTypeSymbol type) =>
         type.ContainingNamespace is { Name: KnownAttributes.Namespace, ContainingNamespace.IsGlobalNamespace: true };
 
+    private static bool HasTimeline(INamedTypeSymbol type)
+    {
+        for (var current = type; current is not null; current = current.BaseType)
+        {
+            if (current.GetAttributes().Any(a => a.AttributeClass is { Name: "TimelineAttribute" } attr && IsMajal(attr)))
+                return true;
+        }
+
+        return false;
+    }
+
     /// <summary>A single-value object's carried type and the member that holds it.</summary>
-    private (string Type, string? Accessor, bool IsValueType)? SingleValueOf(INamedTypeSymbol type)
+    private (string Type, string? Accessor, bool IsValueType, string Factory)? SingleValueOf(INamedTypeSymbol type)
     {
         if (DomainTraitReader.TypeArgument(DomainTraitReader.GetAttribute(type, DomainTraits.ValueObject)) is { } value)
-            return (NameOf(value), "Value", value.IsValueType);
+            return (NameOf(value), "Value", value.IsValueType, "Create");
 
         if (type.AllInterfaces.FirstOrDefault(i => i.MetadataName == "IValueObject`1" && IsMajal(i)) is { } generic)
-            return (NameOf(generic.TypeArguments[0]), "Value", generic.TypeArguments[0].IsValueType);
+            return (NameOf(generic.TypeArguments[0]), "Value", generic.TypeArguments[0].IsValueType, "Create");
 
         if (FindFactory(type) is not { Parameters.Length: 1 } factory) return null;
 
@@ -344,7 +336,7 @@ internal sealed class SourcePlanner(Compilation compilation, string factoryName)
         var accessor = properties.FirstOrDefault(m => string.Equals(m.Name, parameter.Name, StringComparison.OrdinalIgnoreCase)).Name ??
                        properties.FirstOrDefault(m => m.Name is "Value" or "Amount" or "Content").Name;
 
-        return (NameOf(parameter.Type), accessor, parameter.Type.IsValueType);
+        return (NameOf(parameter.Type), accessor, parameter.Type.IsValueType, factory.Name);
     }
 
     private (string Name, ITypeSymbol? Symbol, bool IsValueType) IdTypeOf(INamedTypeSymbol type)
@@ -369,7 +361,7 @@ internal sealed class SourcePlanner(Compilation compilation, string factoryName)
             : _options.Translatable.DefaultLocaleType ?? "string";
     }
 
-    /// <summary>The static factory method that returns <paramref name="type"/>, declared on it or a base type.</summary>
+    /// <summary>The accessible static factory method that returns <paramref name="type"/>, declared on it or a base type.</summary>
     public IMethodSymbol? FindFactory(INamedTypeSymbol type)
     {
         for (var current = type; current is not null; current = current.BaseType)
@@ -377,8 +369,48 @@ internal sealed class SourcePlanner(Compilation compilation, string factoryName)
             foreach (var member in current.GetMembers(factoryName))
             {
                 if (member is IMethodSymbol { IsStatic: true } method &&
+                    compilation.IsSymbolAccessibleWithin(method, compilation.Assembly) &&
                     SymbolEqualityComparer.Default.Equals(method.ReturnType, type))
                     return method;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Returns the declared maximum length for a string (or string-wrapped value object) member from a
+    /// <c>const int Max{Name}Length</c> field or a <c>[MaxLength]</c>/<c>[StringLength]</c> attribute on the property.
+    /// </summary>
+    private static int? MaxLengthOf(INamedTypeSymbol sourceSymbol, string memberName, ValueShape shape)
+    {
+        if (shape.IsCollection) return null;
+        var isString = (shape.Kind == ShapeKind.Scalar && shape.TypeName == "string") ||
+                       (shape.Kind == ShapeKind.Wrapped && shape.Underlying == "string");
+        if (!isString || string.IsNullOrEmpty(memberName)) return null;
+
+        var pascalName = char.ToUpperInvariant(memberName[0]) + memberName.Substring(1);
+        for (var type = sourceSymbol; type is not null; type = type.BaseType)
+        {
+            foreach (var member in type.GetMembers($"Max{pascalName}Length"))
+            {
+                if (member is IFieldSymbol { IsConst: true, Type.SpecialType: SpecialType.System_Int32, ConstantValue: int max })
+                    return max;
+            }
+
+            foreach (var member in type.GetMembers(pascalName))
+            {
+                if (member is not IPropertySymbol property) continue;
+                foreach (var attribute in property.GetAttributes())
+                {
+                    if (attribute.AttributeClass is not { } attributeClass ||
+                        attributeClass.ContainingNamespace?.ToDisplayString() != "System.ComponentModel.DataAnnotations" ||
+                        attributeClass.Name is not ("MaxLengthAttribute" or "StringLengthAttribute") ||
+                        attribute.ConstructorArguments.Length != 1 ||
+                        attribute.ConstructorArguments[0].Value is not int length)
+                        continue;
+                    return length;
+                }
             }
         }
 
@@ -404,8 +436,18 @@ internal sealed class DerivedTypeIndex
         var types = new List<INamedTypeSymbol>();
         Collect(compilation.Assembly.GlobalNamespace, types);
 
-        foreach (var type in types.Where(t => t is { TypeKind: TypeKind.Class, IsAbstract: false }))
+        foreach (var referenced in compilation.SourceModule.ReferencedAssemblySymbols)
         {
+            if (IsFrameworkAssembly(referenced.Name)) continue;
+            Collect(referenced.GlobalNamespace, types);
+        }
+
+        var seen = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
+        foreach (var type in types)
+        {
+            if (type is not { TypeKind: TypeKind.Class, IsAbstract: false }) continue;
+            if (!seen.Add(type) || !compilation.IsSymbolAccessibleWithin(type, compilation.Assembly)) continue;
+
             for (var current = type.BaseType; current is not null; current = current.BaseType)
             {
                 if (!current.IsAbstract) continue;
@@ -415,8 +457,33 @@ internal sealed class DerivedTypeIndex
             }
         }
 
+        // Order most-derived types first so switch expressions (FromEntity) and is-chains (Projection) never hit CS8510
+        // or misclassify deeper subclasses under intermediate concrete bases.
+        foreach (var list in index._derived.Values)
+        {
+            list.Sort((a, b) =>
+            {
+                var depthCompare = Depth(b).CompareTo(Depth(a));
+                return depthCompare != 0 ? depthCompare : string.CompareOrdinal(a.ToDisplayString(), b.ToDisplayString());
+            });
+        }
+
         return index;
     }
+
+    private static int Depth(INamedTypeSymbol type)
+    {
+        var depth = 0;
+        for (var current = type.BaseType; current is not null; current = current.BaseType)
+            depth++;
+        return depth;
+    }
+
+    private static bool IsFrameworkAssembly(string name) =>
+        name is "mscorlib" or "netstandard" ||
+        name.StartsWith("System.", StringComparison.Ordinal) ||
+        string.Equals(name, "System", StringComparison.Ordinal) ||
+        name.StartsWith("Microsoft.", StringComparison.Ordinal);
 
     private static void Collect(INamespaceOrTypeSymbol container, List<INamedTypeSymbol> types)
     {

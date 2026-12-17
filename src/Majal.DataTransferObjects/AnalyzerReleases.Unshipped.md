@@ -14,3 +14,4 @@ MJ105 | Majal.Dto | Error | DtoDiagnostics
 MJ106 | Majal.Dto | Warning | DtoDiagnostics
 MJ107 | Majal.Dto | Warning | DtoDiagnostics
 MJ108 | Majal.Dto | Info | DtoDiagnostics
+MJ109 | Majal.Dto | Error | DtoDiagnostics

@@ -92,7 +92,9 @@ partial class Money : global::System.IEquatable<Money>, global::System.IComparab
     /// <inheritdoc />
     public int CompareTo(object? obj)
     {
-        return obj is Money other ? this.CompareTo(other) : 0;
+        if (obj is null) return 1;
+        if (obj is Money other) return this.CompareTo(other);
+        throw new global::System.ArgumentException($"Object must be of type {nameof(Money)}.", nameof(obj));
     }
 
     /// <inheritdoc />
@@ -104,8 +106,12 @@ partial class Money : global::System.IEquatable<Money>, global::System.IComparab
         using var thisEnumerator = this.GetEqualityComponents().GetEnumerator();
         using var otherEnumerator = other.GetEqualityComponents().GetEnumerator();
 
-        while (thisEnumerator.MoveNext() && otherEnumerator.MoveNext())
+        while (true)
         {
+            var hasThis = thisEnumerator.MoveNext();
+            var hasOther = otherEnumerator.MoveNext();
+            if (!hasThis || !hasOther) return hasThis == hasOther;
+
             if (thisEnumerator.Current is global::System.Collections.IEnumerable thisEnumerable &&
                 otherEnumerator.Current is global::System.Collections.IEnumerable otherEnumerable &&
                 thisEnumerator.Current is not string)
@@ -120,8 +126,6 @@ partial class Money : global::System.IEquatable<Money>, global::System.IComparab
                 return false;
             }
         }
-
-        return !thisEnumerator.MoveNext() && !otherEnumerator.MoveNext();
     }
 
     /// <inheritdoc />
@@ -133,8 +137,8 @@ partial class Money : global::System.IEquatable<Money>, global::System.IComparab
     /// <inheritdoc />
     public static bool operator ==(Money? left, Money? right)
     {
-        if (left is null || right is null) return false;
         if (ReferenceEquals(left, right)) return true;
+        if (left is null || right is null) return false;
 
         return left.Equals(right);
     }
