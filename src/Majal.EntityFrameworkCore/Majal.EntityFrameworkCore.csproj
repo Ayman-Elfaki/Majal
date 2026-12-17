@@ -38,6 +38,13 @@
     </ItemGroup>
 
     <ItemGroup>
+        <!-- Runtime sources are emitted into the user's project by StaticArtifactsGenerator, not compiled here. -->
+        <Compile Remove="Runtime/**" />
+        <EmbeddedResource Include="Runtime/*.cs" LogicalName="Majal.Runtime.%(Filename)%(Extension)" />
+        <None Include="Runtime/README.md" />
+    </ItemGroup>
+
+    <ItemGroup>
         <PackageReference Include="Microsoft.CodeAnalysis.CSharp" PrivateAssets="All" />
     </ItemGroup>
 
