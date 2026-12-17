@@ -56,6 +56,49 @@ Every method takes an optional `code` to use instead (for `MaxLength`, only for 
 `invalid_<enum>_transition`) for a move it doesn't declare. On save, a write outside the data scope throws `ScopeViolationException` (code
 `out_of_scope`).
 
+## The error code catalog
+
+Front ends translate the codes, so the codes are part of the API. Each project that references Majal gets a generated
+`<Assembly>ErrorCodes` class (internal, in the `Majal` namespace; `Hotel.Sales` gives `HotelSalesErrorCodes`) with:
+
+- a constant for every **constant** `code` the project passes to `Guard.*`, `DomainException`, `ConflictException`,
+  `ForbiddenException` or a type derived from `DomainException` (including a base constructor call);
+- the `invalid_<enum>_transition` code of each `[StateMachine]` enum;
+- Majal's own codes (`required`, `too_long`, `not_unique`, `out_of_scope`, ...);
+- `All`, every code in ordinal order.
+
+```csharp
+Guard.Against(order.Lines.Count == 0, "An order needs a line.", "order_empty");
+
+// generated
+internal static class ShopErrorCodes
+{
+    public const string OrderEmpty = "order_empty";
+    ...
+    public static readonly IReadOnlyList<string> All = new string[] { ..., "order_empty", ... };
+}
+```
+
+A test can then check that a front end has a translation for every code:
+
+```csharp
+[Fact]
+public void EveryErrorCodeIsTranslated()
+{
+    var en = JsonNode.Parse(File.ReadAllText("../web/i18n/en.json"))!["errorCodes"]!.AsObject();
+    Assert.Empty(ShopErrorCodes.All.Where(code => !en.ContainsKey(code)));
+}
+```
+
+Codes built at run time (`$"{kind}_missing"`) can't be listed; keep them constant where you can.
+
+Two analyzers check the codes:
+
+| Rule | Severity | Reports |
+| --- | --- | --- |
+| MJ015 | Warning | A code that is not snake_case (`OrderEmpty`, `order-empty`): front ends use it as a translation key. |
+| MJ016 | Info | One code passed with different constant messages: a front end translating it shows only one text. |
+
 ## Mapping to HTTP
 
 Majal has no web dependency; map the exceptions once in your host. With ASP.NET Core:
