@@ -342,3 +342,96 @@ public sealed class ReadOnlyContextTests : IDisposable
         Assert.Throws<MajalReadOnlyException>(() => db.SaveChanges());
     }
 }
+
+[Entity, ScopeRoot, SoftDeletable]
+public sealed partial class Depot
+{
+    public string Name { get; private set; } = string.Empty;
+
+    public static Depot Create(string name) => new() { Name = name };
+
+    public void Rename(string name) => Name = name;
+}
+
+[Entity]
+public sealed partial class Van
+{
+    [ScopeKey] public Guid DepotId { get; private set; }
+
+    public static Van At(Guid depot) => new() { DepotId = depot };
+}
+
+public sealed class DepotContext(DbContextOptions<DepotContext> options, IDataScope<Guid> scope)
+    : MajalDbContext(options), IScopedDbContext<Guid>
+{
+    public DbSet<Depot> Depots => Set<Depot>();
+
+    public DbSet<Van> Vans => Set<Van>();
+
+    public IDataScope<Guid> Scope { get; } = scope;
+}
+
+public sealed class ScopeRootTests : IDisposable
+{
+    private readonly SqliteConnection _connection = new("Data Source=:memory:");
+    private readonly DbContextOptions<DepotContext> _options;
+    private readonly Guid _north;
+    private readonly Guid _south;
+
+    public ScopeRootTests()
+    {
+        _connection.Open();
+        _options = new DbContextOptionsBuilder<DepotContext>().UseSqlite(_connection).Options;
+        using var setup = Context(DataScope<Guid>.Unrestricted);
+        setup.Database.EnsureCreated();
+        var north = Depot.Create("North");
+        var south = Depot.Create("South");
+        setup.Depots.AddRange(north, south);
+        setup.Vans.AddRange(Van.At(north.Id), Van.At(south.Id));
+        setup.SaveChanges();
+        (_north, _south) = (north.Id, south.Id);
+    }
+
+    public void Dispose() => _connection.Dispose();
+
+    private DepotContext Context(IDataScope<Guid> scope) => new(_options, scope);
+
+    [Fact]
+    public void ARestrictedScope_SeesOnlyItsOwnRoots()
+    {
+        using var north = Context(DataScope<Guid>.To(_north));
+        using var everyone = Context(DataScope<Guid>.Unrestricted);
+
+        Assert.Equal(["North"], north.Depots.Select(d => d.Name).ToList());
+        Assert.Equal(2, everyone.Depots.Count());
+        Assert.Single(north.Vans);
+    }
+
+    [Fact]
+    public void ARestrictedScope_ChangesOnlyItsOwnRoot_AndAddsNone()
+    {
+        using var north = Context(DataScope<Guid>.To(_north));
+        north.Depots.Single().Rename("North Yard");
+        north.SaveChanges();
+
+        north.Depots.Add(Depot.Create("East"));
+        Assert.Throws<ScopeViolationException>(() => north.SaveChanges());
+    }
+
+    [Fact]
+    public async Task AllVisibleAsync_ChecksEveryIdIsVisible()
+    {
+        await using var north = Context(DataScope<Guid>.To(_north));
+        await using var everyone = Context(DataScope<Guid>.Unrestricted);
+
+        Assert.True(await north.Depots.AllVisibleAsync([_north, _north], TestContext.Current.CancellationToken));
+        Assert.True(await north.Depots.AllVisibleAsync(Array.Empty<Guid>(), TestContext.Current.CancellationToken));
+        Assert.False(await north.Depots.AllVisibleAsync([_north, _south], TestContext.Current.CancellationToken));
+        Assert.True(await everyone.Depots.AllVisibleAsync([_north, _south], TestContext.Current.CancellationToken));
+        Assert.False(await everyone.Depots.AllVisibleAsync([_north, Guid.NewGuid()], TestContext.Current.CancellationToken));
+
+        everyone.Depots.Remove(everyone.Depots.Single(d => d.Id == _south));
+        await everyone.SaveChangesAsync(TestContext.Current.CancellationToken);
+        Assert.False(await everyone.Depots.AllVisibleAsync([_south], TestContext.Current.CancellationToken)); // soft-deleted
+    }
+}
