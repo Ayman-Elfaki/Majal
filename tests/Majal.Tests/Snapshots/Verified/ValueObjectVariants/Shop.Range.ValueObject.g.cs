@@ -10,41 +10,41 @@ namespace Shop;
 partial struct Range : global::System.IEquatable<Range>, global::System.IComparable, global::System.IComparable<Range>, global::Majal.IValueObject
 {
     /// <inheritdoc />
-    public override global::System.String ToString()
+    public override string ToString()
     {
         var sb = new global::System.Text.StringBuilder();
         sb.Append("{ ");
         sb.Append("From = ");
-        if ((global::System.Object?)From is global::System.Collections.IEnumerable enumerable0 && (global::System.Object)From is not global::System.String)
+        if ((object?)From is global::System.Collections.IEnumerable enumerable0 && (object)From is not string)
         {
             sb.Append("[");
-            sb.Append(global::System.String.Join(", ", global::System.Linq.Enumerable.Cast<global::System.Object>(enumerable0)));
+            sb.Append(string.Join(", ", global::System.Linq.Enumerable.Cast<object>(enumerable0)));
             sb.Append("]");
         }
         else
         {
             sb.Append(From);
         }
-         sb.Append(", "); 
+        sb.Append(", ");
 
         sb.Append("To = ");
-        if ((global::System.Object?)To is global::System.Collections.IEnumerable enumerable1 && (global::System.Object)To is not global::System.String)
+        if ((object?)To is global::System.Collections.IEnumerable enumerable1 && (object)To is not string)
         {
             sb.Append("[");
-            sb.Append(global::System.String.Join(", ", global::System.Linq.Enumerable.Cast<global::System.Object>(enumerable1)));
+            sb.Append(string.Join(", ", global::System.Linq.Enumerable.Cast<object>(enumerable1)));
             sb.Append("]");
         }
         else
         {
             sb.Append(To);
         }
-         sb.Append(", "); 
+        sb.Append(", ");
 
         sb.Append("Steps = ");
-        if ((global::System.Object?)Steps is global::System.Collections.IEnumerable enumerable2 && (global::System.Object)Steps is not global::System.String)
+        if ((object?)Steps is global::System.Collections.IEnumerable enumerable2 && (object)Steps is not string)
         {
             sb.Append("[");
-            sb.Append(global::System.String.Join(", ", global::System.Linq.Enumerable.Cast<global::System.Object>(enumerable2)));
+            sb.Append(string.Join(", ", global::System.Linq.Enumerable.Cast<object>(enumerable2)));
             sb.Append("]");
         }
         else
@@ -56,14 +56,13 @@ partial struct Range : global::System.IEquatable<Range>, global::System.ICompara
         return sb.ToString();
     }
 
-
     /// <inheritdoc />
-    public override global::System.Int32 GetHashCode()
+    public override int GetHashCode()
     {
         var hashCode = new global::System.HashCode();
         foreach (var obj in GetEqualityComponents())
         {
-            if (obj is global::System.Collections.IEnumerable enumerable && obj is not global::System.String)
+            if (obj is global::System.Collections.IEnumerable enumerable && obj is not string)
             {
                 foreach (var item in enumerable)
                 {
@@ -79,7 +78,7 @@ partial struct Range : global::System.IEquatable<Range>, global::System.ICompara
     }
 
     /// <inheritdoc />
-    public global::System.Int32 CompareTo(Range other)
+    public int CompareTo(Range other)
     {
         using var thisEnumerator = GetEqualityComponents().GetEnumerator();
         using var otherEnumerator = other.GetEqualityComponents().GetEnumerator();
@@ -101,13 +100,13 @@ partial struct Range : global::System.IEquatable<Range>, global::System.ICompara
     }
 
     /// <inheritdoc />
-    public global::System.Int32 CompareTo(global::System.Object? obj)
+    public int CompareTo(object? obj)
     {
         return obj is Range other ? this.CompareTo(other) : 0;
     }
 
     /// <inheritdoc />
-    public global::System.Boolean Equals(Range other)
+    public bool Equals(Range other)
     {
         using var thisEnumerator = this.GetEqualityComponents().GetEnumerator();
         using var otherEnumerator = other.GetEqualityComponents().GetEnumerator();
@@ -116,14 +115,14 @@ partial struct Range : global::System.IEquatable<Range>, global::System.ICompara
         {
             if (thisEnumerator.Current is global::System.Collections.IEnumerable thisEnumerable &&
                 otherEnumerator.Current is global::System.Collections.IEnumerable otherEnumerable &&
-                thisEnumerator.Current is not global::System.String)
+                thisEnumerator.Current is not string)
             {
                 if (!global::System.Linq.Enumerable.SequenceEqual(
-                    global::System.Linq.Enumerable.Cast<global::System.Object>(thisEnumerable),
-                    global::System.Linq.Enumerable.Cast<global::System.Object>(otherEnumerable)))
+                        global::System.Linq.Enumerable.Cast<object>(thisEnumerable),
+                        global::System.Linq.Enumerable.Cast<object>(otherEnumerable)))
                     return false;
             }
-            else if (!global::System.Object.Equals(thisEnumerator.Current, otherEnumerator.Current))
+            else if (!object.Equals(thisEnumerator.Current, otherEnumerator.Current))
             {
                 return false;
             }
@@ -133,33 +132,32 @@ partial struct Range : global::System.IEquatable<Range>, global::System.ICompara
     }
 
     /// <inheritdoc />
-    public override global::System.Boolean Equals(global::System.Object? obj)
+    public override bool Equals(object? obj)
     {
         return obj is Range other && Equals(other);
     }
 
     /// <inheritdoc />
-    public static global::System.Boolean operator ==(Range left, Range right)
+    public static bool operator ==(Range left, Range right)
     {
         return left.Equals(right);
     }
 
     /// <inheritdoc />
-    public static global::System.Boolean operator !=(Range left, Range right)
+    public static bool operator !=(Range left, Range right)
     {
         return !(left == right);
     }
 
     /// <inheritdoc />
-    public static global::System.Boolean operator <(Range left, Range right)
+    public static bool operator <(Range left, Range right)
     {
         return left.CompareTo(right) < 0;
     }
 
     /// <inheritdoc />
-    public static global::System.Boolean operator >(Range left, Range right)
+    public static bool operator >(Range left, Range right)
     {
         return left.CompareTo(right) > 0;
     }
-
 }

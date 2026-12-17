@@ -10,28 +10,28 @@ namespace Shop;
 partial class Money : global::System.IEquatable<Money>, global::System.IComparable, global::System.IComparable<Money>, global::Majal.IValueObject
 {
     /// <inheritdoc />
-    public override global::System.String ToString()
+    public override string ToString()
     {
         var sb = new global::System.Text.StringBuilder();
         sb.Append("{ ");
         sb.Append("Amount = ");
-        if ((global::System.Object?)Amount is global::System.Collections.IEnumerable enumerable0 && (global::System.Object)Amount is not global::System.String)
+        if ((object?)Amount is global::System.Collections.IEnumerable enumerable0 && (object)Amount is not string)
         {
             sb.Append("[");
-            sb.Append(global::System.String.Join(", ", global::System.Linq.Enumerable.Cast<global::System.Object>(enumerable0)));
+            sb.Append(string.Join(", ", global::System.Linq.Enumerable.Cast<object>(enumerable0)));
             sb.Append("]");
         }
         else
         {
             sb.Append(Amount);
         }
-         sb.Append(", "); 
+        sb.Append(", ");
 
         sb.Append("Currency = ");
-        if ((global::System.Object?)Currency is global::System.Collections.IEnumerable enumerable1 && (global::System.Object)Currency is not global::System.String)
+        if ((object?)Currency is global::System.Collections.IEnumerable enumerable1 && (object)Currency is not string)
         {
             sb.Append("[");
-            sb.Append(global::System.String.Join(", ", global::System.Linq.Enumerable.Cast<global::System.Object>(enumerable1)));
+            sb.Append(string.Join(", ", global::System.Linq.Enumerable.Cast<object>(enumerable1)));
             sb.Append("]");
         }
         else
@@ -43,14 +43,13 @@ partial class Money : global::System.IEquatable<Money>, global::System.IComparab
         return sb.ToString();
     }
 
-
     /// <inheritdoc />
-    public override global::System.Int32 GetHashCode()
+    public override int GetHashCode()
     {
         var hashCode = new global::System.HashCode();
         foreach (var obj in GetEqualityComponents())
         {
-            if (obj is global::System.Collections.IEnumerable enumerable && obj is not global::System.String)
+            if (obj is global::System.Collections.IEnumerable enumerable && obj is not string)
             {
                 foreach (var item in enumerable)
                 {
@@ -66,10 +65,11 @@ partial class Money : global::System.IEquatable<Money>, global::System.IComparab
     }
 
     /// <inheritdoc />
-    public global::System.Int32 CompareTo(Money? other)
+    public int CompareTo(Money? other)
     {
         if (other is null) return 1;
         if (ReferenceEquals(this, other)) return 0;
+
         using var thisEnumerator = GetEqualityComponents().GetEnumerator();
         using var otherEnumerator = other.GetEqualityComponents().GetEnumerator();
 
@@ -90,16 +90,17 @@ partial class Money : global::System.IEquatable<Money>, global::System.IComparab
     }
 
     /// <inheritdoc />
-    public global::System.Int32 CompareTo(global::System.Object? obj)
+    public int CompareTo(object? obj)
     {
         return obj is Money other ? this.CompareTo(other) : 0;
     }
 
     /// <inheritdoc />
-    public global::System.Boolean Equals(Money? other)
+    public bool Equals(Money? other)
     {
         if (other is null) return false;
         if (ReferenceEquals(this, other)) return true;
+
         using var thisEnumerator = this.GetEqualityComponents().GetEnumerator();
         using var otherEnumerator = other.GetEqualityComponents().GetEnumerator();
 
@@ -107,14 +108,14 @@ partial class Money : global::System.IEquatable<Money>, global::System.IComparab
         {
             if (thisEnumerator.Current is global::System.Collections.IEnumerable thisEnumerable &&
                 otherEnumerator.Current is global::System.Collections.IEnumerable otherEnumerable &&
-                thisEnumerator.Current is not global::System.String)
+                thisEnumerator.Current is not string)
             {
                 if (!global::System.Linq.Enumerable.SequenceEqual(
-                    global::System.Linq.Enumerable.Cast<global::System.Object>(thisEnumerable),
-                    global::System.Linq.Enumerable.Cast<global::System.Object>(otherEnumerable)))
+                        global::System.Linq.Enumerable.Cast<object>(thisEnumerable),
+                        global::System.Linq.Enumerable.Cast<object>(otherEnumerable)))
                     return false;
             }
-            else if (!global::System.Object.Equals(thisEnumerator.Current, otherEnumerator.Current))
+            else if (!object.Equals(thisEnumerator.Current, otherEnumerator.Current))
             {
                 return false;
             }
@@ -124,35 +125,35 @@ partial class Money : global::System.IEquatable<Money>, global::System.IComparab
     }
 
     /// <inheritdoc />
-    public override global::System.Boolean Equals(global::System.Object? obj)
+    public override bool Equals(object? obj)
     {
         return obj is Money other && Equals(other);
     }
 
     /// <inheritdoc />
-    public static global::System.Boolean operator ==(Money? left, Money? right)
+    public static bool operator ==(Money? left, Money? right)
     {
         if (left is null || right is null) return false;
         if (ReferenceEquals(left, right)) return true;
+
         return left.Equals(right);
     }
 
     /// <inheritdoc />
-    public static global::System.Boolean operator !=(Money? left, Money? right)
+    public static bool operator !=(Money? left, Money? right)
     {
         return !(left == right);
     }
 
     /// <inheritdoc />
-    public static global::System.Boolean operator <(Money left, Money right)
+    public static bool operator <(Money left, Money right)
     {
         return left.CompareTo(right) < 0;
     }
 
     /// <inheritdoc />
-    public static global::System.Boolean operator >(Money left, Money right)
+    public static bool operator >(Money left, Money right)
     {
         return left.CompareTo(right) > 0;
     }
-
 }

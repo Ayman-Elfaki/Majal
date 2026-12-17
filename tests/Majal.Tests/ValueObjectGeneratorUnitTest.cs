@@ -35,7 +35,7 @@ public class ValueObjectGeneratorUnitTest
             .ToString();
 
         Assert.NotNull(generated);
-        Assert.Contains("public override global::System.Boolean Equals(global::System.Object? obj)", generated);
+        Assert.Contains("public override bool Equals(object? obj)", generated);
     }
 
     [Fact]
@@ -99,8 +99,8 @@ public class ValueObjectGeneratorUnitTest
             .ToString();
 
         Assert.NotNull(generated);
-        Assert.Contains("public static global::System.Boolean operator ==(UserId left, UserId right)", generated);
-        Assert.Contains("public static global::System.Boolean operator !=(UserId left, UserId right)", generated);
+        Assert.Contains("public static bool operator ==(UserId left, UserId right)", generated);
+        Assert.Contains("public static bool operator !=(UserId left, UserId right)", generated);
     }
 
     [Fact]
@@ -159,7 +159,7 @@ public class ValueObjectGeneratorUnitTest
             .ToString();
 
         Assert.NotNull(generated);
-        Assert.Contains("public override global::System.String ToString()", generated);
+        Assert.Contains("public override string ToString()", generated);
         Assert.Contains("Street", generated);
         Assert.Contains("City", generated);
     }
@@ -314,8 +314,8 @@ public class ValueObjectGeneratorUnitTest
             .ToString();
 
         Assert.NotNull(generated);
-        Assert.Contains("public global::System.Int32 CompareTo(Quantity other)", generated);
-        Assert.Contains("public global::System.Int32 CompareTo(global::System.Object? obj)", generated);
+        Assert.Contains("public int CompareTo(Quantity other)", generated);
+        Assert.Contains("public int CompareTo(object? obj)", generated);
     }
 
     [Fact]
@@ -394,7 +394,7 @@ public class ValueObjectGeneratorUnitTest
             ?.ToString();
 
         Assert.NotNull(generated);
-        Assert.Contains("public override global::System.String ToString()", generated);
+        Assert.Contains("public override string ToString()", generated);
         Assert.Contains("Value.ToString()", generated);
     }
 
@@ -453,8 +453,8 @@ public class ValueObjectGeneratorUnitTest
             .ToString();
 
         Assert.NotNull(generated);
-        Assert.Contains("public global::System.Int32 CompareTo(Rating other)", generated);
-        Assert.Contains("public global::System.Int32 CompareTo(global::System.Object? obj)", generated);
+        Assert.Contains("public int CompareTo(Rating other)", generated);
+        Assert.Contains("public int CompareTo(object? obj)", generated);
     }
 
     [Fact]

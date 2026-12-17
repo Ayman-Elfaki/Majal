@@ -22,7 +22,7 @@ partial struct Quantity : global::System.IEquatable<Quantity>, global::System.IC
     public static Quantity Create(int value) => new() { Value = value };
 
     /// <summary>Returns the sequence of components used for structural equality comparisons.</summary>
-    private global::System.Collections.Generic.IEnumerable<global::System.Object?> GetEqualityComponents() { yield return Value; }
+    private global::System.Collections.Generic.IEnumerable<object?> GetEqualityComponents() { yield return Value; }
 
     /// <summary>Implicitly converts a <see cref="Value"/> to its underlying primitive type.</summary>
     public static implicit operator int(Quantity valueObject) => valueObject.Value;
@@ -31,7 +31,7 @@ partial struct Quantity : global::System.IEquatable<Quantity>, global::System.IC
     public static explicit operator Quantity(int value) => Create(value);
 
     /// <inheritdoc />
-    public static Quantity Parse(global::System.String s, global::System.IFormatProvider? provider)
+    public static Quantity Parse(string s, global::System.IFormatProvider? provider)
     {
         if (TryParse(s, provider, out var result)) return result;
 
@@ -40,10 +40,10 @@ partial struct Quantity : global::System.IEquatable<Quantity>, global::System.IC
     }
 
     /// <inheritdoc />
-    public static global::System.Boolean TryParse([global::System.Diagnostics.CodeAnalysis.NotNullWhen(true)] global::System.String? s, global::System.IFormatProvider? provider, [global::System.Diagnostics.CodeAnalysis.MaybeNullWhen(false)] out Quantity result)
+    public static bool TryParse([global::System.Diagnostics.CodeAnalysis.NotNullWhen(true)] string? s, global::System.IFormatProvider? provider, [global::System.Diagnostics.CodeAnalysis.MaybeNullWhen(false)] out Quantity result)
     {
         result = default;
-        if (global::System.String.IsNullOrWhiteSpace(s)) return false;
+        if (string.IsNullOrWhiteSpace(s)) return false;
         if (int.TryParse(s, provider, out var value))
         {
             result = Create(value);
@@ -53,33 +53,32 @@ partial struct Quantity : global::System.IEquatable<Quantity>, global::System.IC
     }
 
     /// <inheritdoc />
-    public static Quantity Parse(global::System.String s) => 
+    public static Quantity Parse(string s) =>
         Parse(s, global::System.Globalization.CultureInfo.CurrentCulture);
 
     /// <inheritdoc />
-    public static global::System.Boolean TryParse([global::System.Diagnostics.CodeAnalysis.NotNullWhen(true)] global::System.String? s, [global::System.Diagnostics.CodeAnalysis.MaybeNullWhen(false)] out Quantity result) =>
+    public static bool TryParse([global::System.Diagnostics.CodeAnalysis.NotNullWhen(true)] string? s, [global::System.Diagnostics.CodeAnalysis.MaybeNullWhen(false)] out Quantity result) =>
         TryParse(s, global::System.Globalization.CultureInfo.CurrentCulture, out result);
 
     /// <summary>A <see cref="global::System.ComponentModel.TypeConverter"/> that converts string values to this value object and back.</summary>
-    public sealed class ValueObjectTypeConverter : global::System.ComponentModel.TypeConverter 
+    public sealed class ValueObjectTypeConverter : global::System.ComponentModel.TypeConverter
     {
         /// <inheritdoc />
-        public override global::System.Boolean CanConvertFrom(global::System.ComponentModel.ITypeDescriptorContext? context, global::System.Type sourceType)
+        public override bool CanConvertFrom(global::System.ComponentModel.ITypeDescriptorContext? context, global::System.Type sourceType)
         {
             return sourceType == typeof(string) || base.CanConvertFrom(context, sourceType);
         }
 
         /// <inheritdoc />
-        public override global::System.Object? ConvertFrom(global::System.ComponentModel.ITypeDescriptorContext? context, global::System.Globalization.CultureInfo? culture, global::System.Object value)
+        public override object? ConvertFrom(global::System.ComponentModel.ITypeDescriptorContext? context, global::System.Globalization.CultureInfo? culture, object value)
         {
-            return value is string s ? 
+            return value is string s ?
                 Quantity.Parse(s) : base.ConvertFrom(context, culture, value);
         }
-
     }
 
     /// <summary>A <see cref="global::System.Text.Json.Serialization.JsonConverter"/> for serializing this value object as a JSON string.</summary>
-    public sealed class JsonValueObjectConverter : global::System.Text.Json.Serialization.JsonConverter<Quantity> 
+    public sealed class JsonValueObjectConverter : global::System.Text.Json.Serialization.JsonConverter<Quantity>
     {
         /// <inheritdoc />
         public override Quantity Read(ref global::System.Text.Json.Utf8JsonReader reader, global::System.Type typeToConvert, global::System.Text.Json.JsonSerializerOptions options)
@@ -87,12 +86,12 @@ partial struct Quantity : global::System.IEquatable<Quantity>, global::System.IC
             var value = reader.TokenType == global::System.Text.Json.JsonTokenType.Number
                 ? (reader.TryGetInt64(out var intVal) ? intVal.ToString() : reader.GetDecimal().ToString())
                 : reader.GetString();
-            var culture =  global::System.Globalization.CultureInfo.InvariantCulture;
+            var culture = global::System.Globalization.CultureInfo.InvariantCulture;
 
             if (Quantity.TryParse(value, culture, out var result))
                 return result;
 
-            var errorMessage = $"Unable to parse '{value}' as Quantity."; 
+            var errorMessage = $"Unable to parse '{value}' as Quantity.";
             throw new global::System.Text.Json.JsonException(errorMessage);
         }
 
@@ -101,29 +100,26 @@ partial struct Quantity : global::System.IEquatable<Quantity>, global::System.IC
         {
             writer.WriteStringValue(value.ToString());
         }
-
     }
 
-
     /// <inheritdoc />
-    public override global::System.String ToString()
+    public override string ToString()
     {
-        if (((global::System.Object)Value) is global::System.Collections.IEnumerable enumerable && ((global::System.Object)Value) is not global::System.String)
+        if (((object)Value) is global::System.Collections.IEnumerable enumerable && ((object)Value) is not string)
         {
-            return "[" + global::System.String.Join(", ", global::System.Linq.Enumerable.Cast<global::System.Object>(enumerable)) + "]"; 
+            return "[" + string.Join(", ", global::System.Linq.Enumerable.Cast<object>(enumerable)) + "]";
         }
 
         return Value.ToString();
     }
 
-
     /// <inheritdoc />
-    public override global::System.Int32 GetHashCode()
+    public override int GetHashCode()
     {
         var hashCode = new global::System.HashCode();
         foreach (var obj in GetEqualityComponents())
         {
-            if (obj is global::System.Collections.IEnumerable enumerable && obj is not global::System.String)
+            if (obj is global::System.Collections.IEnumerable enumerable && obj is not string)
             {
                 foreach (var item in enumerable)
                 {
@@ -139,7 +135,7 @@ partial struct Quantity : global::System.IEquatable<Quantity>, global::System.IC
     }
 
     /// <inheritdoc />
-    public global::System.Int32 CompareTo(Quantity other)
+    public int CompareTo(Quantity other)
     {
         using var thisEnumerator = GetEqualityComponents().GetEnumerator();
         using var otherEnumerator = other.GetEqualityComponents().GetEnumerator();
@@ -161,13 +157,13 @@ partial struct Quantity : global::System.IEquatable<Quantity>, global::System.IC
     }
 
     /// <inheritdoc />
-    public global::System.Int32 CompareTo(global::System.Object? obj)
+    public int CompareTo(object? obj)
     {
         return obj is Quantity other ? this.CompareTo(other) : 0;
     }
 
     /// <inheritdoc />
-    public global::System.Boolean Equals(Quantity other)
+    public bool Equals(Quantity other)
     {
         using var thisEnumerator = this.GetEqualityComponents().GetEnumerator();
         using var otherEnumerator = other.GetEqualityComponents().GetEnumerator();
@@ -176,14 +172,14 @@ partial struct Quantity : global::System.IEquatable<Quantity>, global::System.IC
         {
             if (thisEnumerator.Current is global::System.Collections.IEnumerable thisEnumerable &&
                 otherEnumerator.Current is global::System.Collections.IEnumerable otherEnumerable &&
-                thisEnumerator.Current is not global::System.String)
+                thisEnumerator.Current is not string)
             {
                 if (!global::System.Linq.Enumerable.SequenceEqual(
-                    global::System.Linq.Enumerable.Cast<global::System.Object>(thisEnumerable),
-                    global::System.Linq.Enumerable.Cast<global::System.Object>(otherEnumerable)))
+                        global::System.Linq.Enumerable.Cast<object>(thisEnumerable),
+                        global::System.Linq.Enumerable.Cast<object>(otherEnumerable)))
                     return false;
             }
-            else if (!global::System.Object.Equals(thisEnumerator.Current, otherEnumerator.Current))
+            else if (!object.Equals(thisEnumerator.Current, otherEnumerator.Current))
             {
                 return false;
             }
@@ -193,33 +189,32 @@ partial struct Quantity : global::System.IEquatable<Quantity>, global::System.IC
     }
 
     /// <inheritdoc />
-    public override global::System.Boolean Equals(global::System.Object? obj)
+    public override bool Equals(object? obj)
     {
         return obj is Quantity other && Equals(other);
     }
 
     /// <inheritdoc />
-    public static global::System.Boolean operator ==(Quantity left, Quantity right)
+    public static bool operator ==(Quantity left, Quantity right)
     {
         return left.Equals(right);
     }
 
     /// <inheritdoc />
-    public static global::System.Boolean operator !=(Quantity left, Quantity right)
+    public static bool operator !=(Quantity left, Quantity right)
     {
         return !(left == right);
     }
 
     /// <inheritdoc />
-    public static global::System.Boolean operator <(Quantity left, Quantity right)
+    public static bool operator <(Quantity left, Quantity right)
     {
         return left.CompareTo(right) < 0;
     }
 
     /// <inheritdoc />
-    public static global::System.Boolean operator >(Quantity left, Quantity right)
+    public static bool operator >(Quantity left, Quantity right)
     {
         return left.CompareTo(right) > 0;
     }
-
 }
