@@ -95,6 +95,42 @@ public class DtoForGeneratorUnitTest
     // ---------------------------------------------------------------- basics
 
     [Fact]
+    public void StringMembers_CarryTheSourceDeclaredLength()
+    {
+        var dto = DtoHarness.Run(
+            """
+            using Majal;
+            using System.ComponentModel.DataAnnotations;
+
+            public abstract class Named
+            {
+                protected const int MaxNameLength = 120;
+            }
+
+            [Entity]
+            public partial class Branch : Named
+            {
+                public const int MaxSlugLength = 80;
+                public string Name { get; private set; } = string.Empty;
+                public string Slug { get; private set; } = string.Empty;
+                [StringLength(256)] public string? Email { get; private set; }
+                public string Notes { get; private set; } = string.Empty;
+                public int MaxGuests { get; private set; }
+
+                public static Branch Create(string name, string slug, string? email, string notes, int maxGuests) => new Branch();
+            }
+
+            [DtoFor<Branch>]
+            public partial record BranchDto;
+            """).Clean().Dto("BranchDto");
+
+        Assert.Contains("[System.ComponentModel.DataAnnotations.StringLength(120)]\n    public required string Name", dto);
+        Assert.Contains("[System.ComponentModel.DataAnnotations.StringLength(80)]\n    public required string Slug", dto);
+        Assert.Contains("[System.ComponentModel.DataAnnotations.StringLength(256)]", dto);
+        Assert.Equal(3, dto.Split("StringLength(").Length - 1);
+    }
+
+    [Fact]
     public void SimpleEntity_GeneratesPropertiesAndAllMappings()
     {
         var dto = DtoHarness.Run(
@@ -1222,6 +1258,96 @@ public class DtoForGeneratorUnitTest
             """);
 
         Assert.Single(run.Reported("MJ008"));
+    }
+
+    [Fact]
+    public void PolymorphicBase_GeneratesProjectionExpression()
+    {
+        var dto = DtoHarness.Run(
+            """
+            using System.Collections.Generic;
+            using Majal;
+
+            namespace Test;
+
+            public abstract class Vehicle
+            {
+                public string Make { get; init; } = "";
+            }
+
+            public class Car : Vehicle
+            {
+                public int Doors { get; init; }
+                public static Car Create(string make, int doors) => new() { Make = make, Doors = doors };
+            }
+
+            public class Motorcycle : Vehicle
+            {
+                public bool HasSidecar { get; init; }
+                public static Motorcycle Create(string make, bool hasSidecar) => new() { Make = make, HasSidecar = hasSidecar };
+            }
+
+            [DtoFor<Vehicle>]
+            public abstract partial class VehicleDto;
+            """).Clean().Dto("VehicleDto");
+
+        Assert.Contains("Expression<global::System.Func<global::Test.Vehicle, VehicleDto>> Projection", dto);
+        Assert.Contains("source is global::Test.Car", dto);
+        Assert.Contains("source is global::Test.Motorcycle", dto);
+    }
+
+    [Fact]
+    public void DtoInclude_GeneratesPropertiesAndForwardMappings()
+    {
+        var dto = DtoHarness.Run(
+            """
+            using Majal;
+
+            namespace Test;
+
+            public class Item
+            {
+                public int Id { get; init; }
+                public string Name { get; init; } = "";
+
+                public static Item Create(string name) => new() { Name = name };
+            }
+
+            [DtoFor<Item>]
+            [DtoInclude(nameof(Item.Id))]
+            public partial class ItemDto;
+            """).Clean().Dto("ItemDto");
+
+        Assert.Contains("Id { get; init; }", dto);
+        Assert.Contains("Id = source.Id,", dto);
+    }
+
+    [Fact]
+    public void PartialDto_UserDeclaredProperty_AutoMappedInFromAndProjection()
+    {
+        var dto = DtoHarness.Run(
+            """
+            using Majal;
+
+            namespace Test;
+
+            public class Person
+            {
+                public int Id { get; init; }
+                public string Name { get; init; } = "";
+
+                public static Person Create(string name) => new() { Name = name };
+            }
+
+            [DtoFor<Person>]
+            public partial class PersonDto
+            {
+                public int Id { get; set; }
+            }
+            """).Clean().Dto("PersonDto");
+
+        Assert.DoesNotContain("public required global::System.Int32 Id { get; init; }", dto);
+        Assert.Contains("Id = source.Id,", dto);
     }
 
     // ---------------------------------------------------------------- incrementality

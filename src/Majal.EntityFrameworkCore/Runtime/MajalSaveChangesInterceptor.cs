@@ -47,6 +47,7 @@ public sealed class MajalSaveChangesInterceptor : global::Microsoft.EntityFramew
     private void Apply(global::Microsoft.EntityFrameworkCore.DbContext? context)
     {
         if (context is null) return;
+        MajalReadOnly.EnsureWritable(context);
 
         // Changes inside owned and complex (JSON) types are only visible after change detection.
         context.ChangeTracker.DetectChanges();

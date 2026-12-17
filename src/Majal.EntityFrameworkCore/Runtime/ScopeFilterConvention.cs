@@ -83,7 +83,10 @@ public sealed class ScopeFilterConvention<TKey> : global::Microsoft.EntityFramew
 /// <summary>Finds the scope keys of entities and the scopes of contexts.</summary>
 public static class MajalScopes
 {
-    /// <summary>The <see cref="ScopeKeyAttribute"/> property of <paramref name="entityType"/> or one of its base types.</summary>
+    /// <summary>
+    /// The <see cref="ScopeKeyAttribute"/> property of <paramref name="entityType"/> or one of its base types, or the
+    /// <c>Id</c> of a <see cref="ScopeRootAttribute"/> entity.
+    /// </summary>
     public static ScopeKey? FindScopeKey(global::System.Type entityType)
     {
         for (var type = entityType; type is not null; type = type.BaseType)
@@ -95,6 +98,12 @@ public static class MajalScopes
                 var attribute = (ScopeKeyAttribute?)global::System.Attribute.GetCustomAttribute(property, typeof(ScopeKeyAttribute));
                 if (attribute is not null) return new ScopeKey(property, attribute.Filtered);
             }
+
+            var root = (ScopeRootAttribute?)global::System.Attribute.GetCustomAttribute(type, typeof(ScopeRootAttribute), inherit: false);
+            if (root is not null && entityType.GetProperty("Id",
+                    global::System.Reflection.BindingFlags.Instance | global::System.Reflection.BindingFlags.Public |
+                    global::System.Reflection.BindingFlags.NonPublic) is { } id)
+                return new ScopeKey(id, root.Filtered);
         }
 
         return null;

@@ -18,7 +18,10 @@ public sealed class TimelineEntry : IEquatable<TimelineEntry>
     /// <param name="event">What happened, as a stable name such as <c>confirmed</c>.</param>
     /// <param name="note">An optional free-text note, such as a cancellation reason.</param>
     /// <param name="actor">An optional name of who did it.</param>
-    public TimelineEntry(DateTimeOffset at, string @event, string? note = null, string? actor = null)
+    /// <param name="actorId">The id of who did it, as text, when known.</param>
+    /// <param name="isSystem">Whether the system did it rather than a person or service.</param>
+    public TimelineEntry(DateTimeOffset at, string @event, string? note = null, string? actor = null, string? actorId = null,
+        bool isSystem = false)
     {
         if (string.IsNullOrWhiteSpace(@event)) throw new DomainException("A timeline event needs a name.", "required");
 
@@ -26,6 +29,16 @@ public sealed class TimelineEntry : IEquatable<TimelineEntry>
         Event = @event;
         Note = note;
         Actor = actor;
+        ActorId = actorId;
+        IsSystem = isSystem;
+    }
+
+    /// <summary>Creates the entry for a step done by <paramref name="actor"/>.</summary>
+    public static TimelineEntry By<TId>(DateTimeOffset at, string @event, Actor<TId> actor, string? note = null)
+        where TId : struct, IEquatable<TId>
+    {
+        if (actor is null) throw new ArgumentNullException(nameof(actor));
+        return new TimelineEntry(at, @event, note, actor.Name, actor.IdText, actor.IsSystem);
     }
 
     /// <summary>Gets when the step happened.</summary>
@@ -40,9 +53,16 @@ public sealed class TimelineEntry : IEquatable<TimelineEntry>
     /// <summary>Gets who did it, when known.</summary>
     public string? Actor { get; }
 
+    /// <summary>Gets the id of who did it, as text, when known.</summary>
+    public string? ActorId { get; }
+
+    /// <summary>Gets whether the system did it rather than a person or service.</summary>
+    public bool IsSystem { get; }
+
     /// <inheritdoc />
     public bool Equals(TimelineEntry? other) =>
-        other is not null && At == other.At && Event == other.Event && Note == other.Note && Actor == other.Actor;
+        other is not null && At == other.At && Event == other.Event && Note == other.Note && Actor == other.Actor &&
+        ActorId == other.ActorId && IsSystem == other.IsSystem;
 
     /// <inheritdoc />
     public override bool Equals(object? obj) => Equals(obj as TimelineEntry);
@@ -55,7 +75,9 @@ public sealed class TimelineEntry : IEquatable<TimelineEntry>
             var hash = At.GetHashCode();
             hash = (hash * 397) ^ Event.GetHashCode();
             hash = (hash * 397) ^ (Note?.GetHashCode() ?? 0);
-            return (hash * 397) ^ (Actor?.GetHashCode() ?? 0);
+            hash = (hash * 397) ^ (Actor?.GetHashCode() ?? 0);
+            hash = (hash * 397) ^ (ActorId?.GetHashCode() ?? 0);
+            return (hash * 397) ^ IsSystem.GetHashCode();
         }
     }
 
