@@ -58,7 +58,19 @@ public sealed class LocalizedValueConvention :
     {
         foreach (var entityType in modelBuilder.Metadata.GetEntityTypes())
         foreach (var complex in entityType.GetDeclaredComplexProperties())
+        {
             StoreAsJson(complex);
+            Unmark(complex);
+        }
+    }
+
+    // The marker only tells this convention which complex properties it added. Removed once used, so it never reaches
+    // the model that migrations snapshot (it would show up as a model change in the next migration).
+    private static void Unmark(global::Microsoft.EntityFrameworkCore.Metadata.IConventionComplexProperty complex)
+    {
+        complex.RemoveAnnotation(ByConvention);
+        foreach (var nested in complex.ComplexType.GetDeclaredComplexProperties())
+            Unmark(nested);
     }
 
     private static void MapMembers(

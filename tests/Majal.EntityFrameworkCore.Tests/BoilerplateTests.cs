@@ -1,5 +1,6 @@
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
 
 namespace Majal.EntityFrameworkCore.Tests;
 
@@ -176,6 +177,28 @@ public sealed class BoilerplateTests : IDisposable
         Assert.Null(route.FindComplexProperty(nameof(Route.Banner))!.ComplexType.GetContainerColumnName());
         Assert.Null(route.FindComplexProperty(nameof(Route.Hidden)));
         Assert.Null(db.Model.FindEntityType(typeof(LocalizedText)));
+    }
+
+    [Fact]
+    public void LocalizedValues_LeaveNoMarkerInTheModelMigrationsSnapshot()
+    {
+        using var db = Routes();
+        var model = db.GetService<Microsoft.EntityFrameworkCore.Metadata.IDesignTimeModel>().Model;
+
+        var annotations = model.GetEntityTypes()
+            .SelectMany(e => e.GetComplexProperties())
+            .SelectMany(Annotations)
+            .Select(a => a.Name)
+            .ToList();
+
+        Assert.NotEmpty(annotations);
+        Assert.DoesNotContain(annotations, name => name.StartsWith("Majal:", StringComparison.Ordinal));
+
+        static IEnumerable<Microsoft.EntityFrameworkCore.Infrastructure.IAnnotation> Annotations(
+            Microsoft.EntityFrameworkCore.Metadata.IComplexProperty complex) =>
+            complex.GetAnnotations()
+                .Concat(complex.ComplexType.GetAnnotations())
+                .Concat(complex.ComplexType.GetComplexProperties().SelectMany(Annotations));
     }
 
     [Fact]
