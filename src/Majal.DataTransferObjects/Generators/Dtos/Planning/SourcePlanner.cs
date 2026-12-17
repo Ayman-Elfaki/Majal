@@ -63,7 +63,8 @@ internal sealed class SourcePlanner(Compilation compilation, string factoryName)
                 parameter.Name,
                 parameter.Type.ToFullyQualifiedName(),
                 Classify(parameter.Type, parameter.NullableAnnotation, request: true),
-                Docs.Param(factoryXml, parameter.Name)));
+                Docs.Param(factoryXml, parameter.Name),
+                parameter.Type.SpecialType == SpecialType.System_String ? DeclaredMaxLength(type, parameter.Name) : null));
         }
 
         var derived = new List<string>();
@@ -93,6 +94,43 @@ internal sealed class SourcePlanner(Compilation compilation, string factoryName)
             kind == SourceKind.Entity ? IdTypeOf(type).Name : null,
             Docs.Summary(factoryXml) ?? Docs.Format(type.GetDocumentationCommentXml()),
             new EquatableList<string>(IgnoredMembersOf(type)));
+    }
+
+    /// <summary>
+    /// The length a string member is limited to in the source type: a <c>const int Max{Name}Length</c> on the type (or a
+    /// base type), or <c>[MaxLength]</c>/<c>[StringLength]</c> on the property of the same name.
+    /// </summary>
+    private static int? DeclaredMaxLength(INamedTypeSymbol type, string parameterName)
+    {
+        var name = string.IsNullOrEmpty(parameterName)
+            ? parameterName
+            : char.ToUpperInvariant(parameterName[0]) + parameterName.Substring(1);
+
+        for (var current = type; current is not null; current = current.BaseType)
+        {
+            foreach (var member in current.GetMembers($"Max{name}Length"))
+            {
+                if (member is IFieldSymbol { IsConst: true, Type.SpecialType: SpecialType.System_Int32, ConstantValue: int max })
+                    return max;
+            }
+
+            foreach (var member in current.GetMembers(name))
+            {
+                if (member is not IPropertySymbol property) continue;
+                foreach (var attribute in property.GetAttributes())
+                {
+                    if (attribute.AttributeClass is not { } attributeClass ||
+                        attributeClass.ContainingNamespace?.ToDisplayString() != "System.ComponentModel.DataAnnotations" ||
+                        attributeClass.Name is not ("MaxLengthAttribute" or "StringLengthAttribute") ||
+                        attribute.ConstructorArguments.Length != 1 ||
+                        attribute.ConstructorArguments[0].Value is not int length)
+                        continue;
+                    return length;
+                }
+            }
+        }
+
+        return null;
     }
 
     private static IEnumerable<string> IgnoredMembersOf(INamedTypeSymbol type)
