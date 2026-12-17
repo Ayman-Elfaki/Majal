@@ -36,4 +36,10 @@ public sealed class DtoForAttribute<T> : Attribute
     /// Defaults to <see cref="MapDirection.TwoWay"/>.
     /// </summary>
     public MapDirection Directions { get; set; } = MapDirection.TwoWay;
+
+    /// <summary>
+    /// Where nested DTOs that nobody declared are generated for this DTO. Defaults to the assembly's
+    /// <see cref="DtoConfigAttribute.NestedDtos"/>, which defaults to <see cref="NestedDtoMode.Shared"/>.
+    /// </summary>
+    public NestedDtoMode NestedDtos { get; set; } = NestedDtoMode.Shared;
 }

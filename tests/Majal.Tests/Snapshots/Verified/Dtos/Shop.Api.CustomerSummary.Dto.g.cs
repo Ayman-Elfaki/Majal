@@ -4,12 +4,12 @@
 
 namespace Shop;
 
-public static partial class Api
+partial class Api
 {
-    public partial record CustomerSummary
+    partial record CustomerSummary
     {
-        public required global::System.String Name { get; init; }
-        public required global::System.String Email { get; init; }
+        public required string Name { get; init; }
+        public required string Email { get; init; }
 
         public static CustomerSummary FromEntity(global::Shop.Customer source) =>
             new()

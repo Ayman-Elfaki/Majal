@@ -4,10 +4,10 @@
 
 namespace Shop;
 
-public partial record CustomerDto
+partial record CustomerDto
 {
-    public required global::System.String Name { get; init; }
-    public required global::System.String Email { get; init; }
+    public required string Name { get; init; }
+    public required string Email { get; init; }
 
     public static CustomerDto FromEntity(global::Shop.Customer source) =>
         new()
