@@ -41,7 +41,17 @@ public sealed class StaticArtifactsGenerator : IIncrementalGenerator
             if (compilation.GetTypeByMetadataName(RuntimeMarkerType) is null)
                 return new EquatableList<string>([]);
 
+            // A referenced assembly that already emitted the pack and shares its internals (InternalsVisibleTo) makes
+            // the same types visible here, so emitting them again would be ambiguous (CS0436, CS0121).
+            var visibleElsewhere = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var (name, pack, text) in RuntimeSources.Value)
+            {
+                if (TopLevelTypeNames(text).Any(typeName => IsDeclaredInReference(compilation, "Majal." + typeName)))
+                    visibleElsewhere.Add(pack);
+            }
+
             return new EquatableList<string>(OptionalPacks
+                .Where(pack => !visibleElsewhere.Contains(pack.Key))
                 .Where(pack => pack.Value.All(type => compilation.GetTypeByMetadataName(type) is not null))
                 .Select(pack => pack.Key)
                 .OrderBy(pack => pack, StringComparer.Ordinal)
@@ -59,6 +69,17 @@ public sealed class StaticArtifactsGenerator : IIncrementalGenerator
             }
         });
     }
+
+    private static bool IsDeclaredInReference(Compilation compilation, string metadataName) =>
+        compilation.GetTypesByMetadataName(metadataName)
+            .Any(type => !SymbolEqualityComparer.Default.Equals(type.ContainingAssembly, compilation.Assembly));
+
+    private static IEnumerable<string> TopLevelTypeNames(string source) =>
+        System.Text.RegularExpressions.Regex
+            .Matches(source, @"^(?:public|internal)\s+(?:static\s+|sealed\s+|abstract\s+)*(?:class|struct|interface|record)\s+(\w+)",
+                System.Text.RegularExpressions.RegexOptions.Multiline)
+            .Cast<System.Text.RegularExpressions.Match>()
+            .Select(m => m.Groups[1].Value);
 
     /// <summary>Every optional runtime source: its file name, its optional pack, and its text.</summary>
     private static readonly Lazy<IReadOnlyList<(string Name, string Pack, string Source)>> RuntimeSources = new(() =>

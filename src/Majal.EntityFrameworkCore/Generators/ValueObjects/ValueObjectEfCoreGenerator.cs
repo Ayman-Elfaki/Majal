@@ -29,6 +29,12 @@ public sealed class ValueObjectEfCoreGenerator : IIncrementalGenerator
         var referencedAndRegistry = context.CompilationProvider.Select(static (compilation, ct) =>
         {
             var hasRegistry = compilation.GetTypeByMetadataName("Majal.MajalEfCoreRegistry") is not null;
+            // A referenced assembly that shares its internals already exposes Majal.ValueObjectExtensions here.
+            var shadowed = compilation.GetTypesByMetadataName("Majal.ValueObjectExtensions")
+                .Any(type => !SymbolEqualityComparer.Default.Equals(type.ContainingAssembly, compilation.Assembly));
+            var shadowSuffix = shadowed
+                ? new string((compilation.AssemblyName ?? "Assembly").Select(c => char.IsLetterOrDigit(c) ? c : '_').ToArray())
+                : null;
             var referenced = new List<ValueObjectEfCoreData>();
 
             foreach (var assembly in compilation.SourceModule.ReferencedAssemblySymbols)
@@ -38,13 +44,13 @@ public sealed class ValueObjectEfCoreGenerator : IIncrementalGenerator
             }
 
             referenced.Sort(static (a, b) => string.CompareOrdinal(a.Shape.FullyQualifiedName, b.Shape.FullyQualifiedName));
-            return (HasRegistry: hasRegistry, Referenced: new EquatableList<ValueObjectEfCoreData>(referenced));
+            return (HasRegistry: hasRegistry, ShadowSuffix: shadowSuffix, Referenced: new EquatableList<ValueObjectEfCoreData>(referenced));
         });
 
         // The convention lists every value object, so it is the one output that needs them all.
         context.RegisterSourceOutput(valueObjects.Collect().Combine(referencedAndRegistry), static (spc, pair) =>
         {
-            var (local, (hasRegistry, referenced)) = pair;
+            var (local, (hasRegistry, shadowSuffix, referenced)) = pair;
             var seen = new HashSet<string>(StringComparer.Ordinal);
             var combined = new List<ValueObjectEfCoreData>();
 
@@ -61,7 +67,7 @@ public sealed class ValueObjectEfCoreGenerator : IIncrementalGenerator
             }
 
             FeaturePipeline.AddSource(spc, "ValueObjectExtensions",
-                new ValueObjectEfCoreConfigurationTemplate(combined.ToArray(), hasRegistry).TransformText());
+                new ValueObjectEfCoreConfigurationTemplate(combined.ToArray(), hasRegistry, shadowSuffix).TransformText());
         });
     }
 
