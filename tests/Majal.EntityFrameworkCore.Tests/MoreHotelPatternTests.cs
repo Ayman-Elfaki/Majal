@@ -435,3 +435,92 @@ public sealed class ScopeRootTests : IDisposable
         Assert.False(await everyone.Depots.AllVisibleAsync([_south], TestContext.Current.CancellationToken)); // soft-deleted
     }
 }
+
+[Entity]
+public sealed partial class Gateway
+{
+    public string Name { get; private set; } = string.Empty;
+
+    [Protected] public string ApiKey { get; private set; } = string.Empty;
+
+    [Protected(Purpose = "gateway-webhook")] public string? WebhookSecret { get; private set; }
+
+    public static Gateway Create(string name, string apiKey, string? webhookSecret) =>
+        new() { Name = name, ApiKey = apiKey, WebhookSecret = webhookSecret };
+}
+
+public sealed class GatewayContext(DbContextOptions<GatewayContext> options) : MajalDbContext(options)
+{
+    public DbSet<Gateway> Gateways => Set<Gateway>();
+}
+
+public sealed class ProtectedColumnTests : IDisposable
+{
+    private readonly SqliteConnection _connection = new("Data Source=:memory:");
+    private readonly Microsoft.AspNetCore.DataProtection.IDataProtectionProvider _protection =
+        new Microsoft.AspNetCore.DataProtection.EphemeralDataProtectionProvider();
+
+    public ProtectedColumnTests() => _connection.Open();
+
+    public void Dispose() => _connection.Dispose();
+
+    private Microsoft.Extensions.DependencyInjection.ServiceProvider Services()
+    {
+        var services = new Microsoft.Extensions.DependencyInjection.ServiceCollection();
+        Microsoft.Extensions.DependencyInjection.EntityFrameworkServiceCollectionExtensions.AddDbContext<GatewayContext>(
+            services, o => o.UseSqlite(_connection));
+        Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddSingleton(services, _protection);
+        return Microsoft.Extensions.DependencyInjection.ServiceCollectionContainerBuilderExtensions.BuildServiceProvider(services);
+    }
+
+    private static GatewayContext Resolve(IServiceProvider root) =>
+        (GatewayContext)Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions
+            .CreateScope(root).ServiceProvider.GetService(typeof(GatewayContext))!;
+
+    [Fact]
+    public void ProtectedProperties_AreStoredEncrypted_AndReadAsPlainText()
+    {
+        using var services = Services();
+        using (var db = Resolve(services))
+        {
+            db.Database.EnsureCreated();
+            db.Gateways.Add(Gateway.Create("Pay", "sk_live_123", "whsec_456"));
+            db.SaveChanges();
+        }
+
+        using var read = Resolve(services);
+        var stored = read.Database.SqlQueryRaw<string>("SELECT \"ApiKey\" AS \"Value\" FROM \"Gateways\"").Single();
+        var storedSecret = read.Database.SqlQueryRaw<string>("SELECT \"WebhookSecret\" AS \"Value\" FROM \"Gateways\"").Single();
+        Assert.DoesNotContain("sk_live_123", stored);
+
+        var gateway = read.Gateways.Single();
+        Assert.Equal("sk_live_123", gateway.ApiKey);
+        Assert.Equal("whsec_456", gateway.WebhookSecret);
+
+        // Each property has its own purpose, so one ciphertext doesn't open as the other.
+        Assert.Equal("sk_live_123", Unprotect(stored, "Gateway.ApiKey"));
+        Assert.Equal("whsec_456", Unprotect(storedSecret, "gateway-webhook"));
+        Assert.ThrowsAny<System.Security.Cryptography.CryptographicException>(() => Unprotect(stored, "gateway-webhook"));
+    }
+
+    [Fact]
+    public void AProtectedProperty_WithoutDataProtection_FailsAtModelBuilding()
+    {
+        using var db = new GatewayContext(new DbContextOptionsBuilder<GatewayContext>().UseSqlite(_connection)
+            .ReplaceService<Microsoft.EntityFrameworkCore.Infrastructure.IModelCacheKeyFactory, NoModelCache>().Options);
+
+        var error = Assert.Throws<InvalidOperationException>(() => db.Model);
+        Assert.Contains("IDataProtectionProvider", error.Message);
+    }
+
+    private string Unprotect(string stored, string purpose) =>
+        Microsoft.AspNetCore.DataProtection.DataProtectionCommonExtensions.Unprotect(
+            Microsoft.AspNetCore.DataProtection.DataProtectionCommonExtensions.CreateProtector(_protection, MajalDataProtection.RootPurpose, purpose),
+            stored);
+
+    // A model of its own, so this context isn't handed the model the other tests built with a provider.
+    private sealed class NoModelCache : Microsoft.EntityFrameworkCore.Infrastructure.IModelCacheKeyFactory
+    {
+        public object Create(DbContext context, bool designTime) => new object();
+    }
+}

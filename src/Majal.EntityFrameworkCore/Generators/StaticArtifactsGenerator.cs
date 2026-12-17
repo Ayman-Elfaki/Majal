@@ -27,6 +27,11 @@ public sealed class StaticArtifactsGenerator : IIncrementalGenerator
             "Microsoft.AspNetCore.Http.HttpMethods",
             "Microsoft.Extensions.DependencyInjection.Extensions.ServiceCollectionDescriptorExtensions"
         ],
+        ["DataProtection"] =
+        [
+            "Microsoft.AspNetCore.DataProtection.IDataProtectionProvider",
+            "Microsoft.AspNetCore.DataProtection.DataProtectionCommonExtensions"
+        ],
     };
 
     public void Initialize(IncrementalGeneratorInitializationContext context)

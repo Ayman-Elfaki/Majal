@@ -45,6 +45,23 @@ public sealed class StaticArtifactsGeneratorTests
     }
 
     [Fact]
+    public void EmitsTheDataProtectionPack_OnlyWhenTheProjectReferencesDataProtection()
+    {
+        const string context = "using Majal; namespace App; public class AppDb : MajalDbContext<string>;";
+        const string dataProtection =
+            """
+            namespace Microsoft.AspNetCore.DataProtection { public interface IDataProtectionProvider; public static class DataProtectionCommonExtensions; }
+            """;
+
+        var without = GeneratorHarness.Run(context, new StaticArtifactsGenerator());
+        var with = GeneratorHarness.Run([context, dataProtection], new StaticArtifactsGenerator());
+
+        Assert.DoesNotContain(without.GeneratedTrees, t => t.FilePath.EndsWith("MajalDataProtection.g.cs", StringComparison.Ordinal));
+        Assert.Contains(with.GeneratedTrees, t => t.FilePath.EndsWith("MajalDataProtection.g.cs", StringComparison.Ordinal));
+        Assert.DoesNotContain(with.GeneratedTrees, t => t.FilePath.EndsWith("MajalReadOnlyRequests.g.cs", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void EmitsNothing_WithoutAMajalDbContext()
     {
         var result = GeneratorHarness.Run("namespace App; public class Other : System.Exception;",

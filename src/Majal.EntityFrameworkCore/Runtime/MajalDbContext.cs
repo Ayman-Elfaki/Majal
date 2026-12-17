@@ -15,7 +15,8 @@ public abstract partial class MajalDbContext<TLocale> : Microsoft.EntityFramewor
     protected MajalDbContext(Microsoft.EntityFrameworkCore.DbContextOptions options)
         : base(options)
     {
-        ApplyReadOnlyHint(ApplicationServicesOf(options));
+        _applicationServices = ApplicationServicesOf(options);
+        ApplyReadOnlyHint(_applicationServices);
     }
 
     /// <summary>Initializes a new instance of the <see cref="MajalDbContext{TLocale}"/> class.</summary>
@@ -25,7 +26,8 @@ public abstract partial class MajalDbContext<TLocale> : Microsoft.EntityFramewor
         : base(options)
     {
         Locale = locale;
-        ApplyReadOnlyHint(ApplicationServicesOf(options));
+        _applicationServices = ApplicationServicesOf(options);
+        ApplyReadOnlyHint(_applicationServices);
     }
 
     /// <summary>Gets or sets the current locale used when applying translatable query filters.</summary>
@@ -47,6 +49,7 @@ public abstract partial class MajalDbContext<TLocale> : Microsoft.EntityFramewor
     }
 
     private global::System.IServiceProvider? _services;
+    private readonly global::System.IServiceProvider? _applicationServices;
     private bool _isReadOnly;
 
     /// <summary>
@@ -107,7 +110,11 @@ public abstract partial class MajalDbContext<TLocale> : Microsoft.EntityFramewor
     {
         base.ConfigureConventions(configurationBuilder);
         configurationBuilder.UseMajal<TLocale, MajalDbContext<TLocale>>(this);
+        ConfigureOptionalConventions(configurationBuilder);
     }
+
+    // Implemented by the optional runtime packs a project gets (Data Protection), and removed when there is none.
+    partial void ConfigureOptionalConventions(Microsoft.EntityFrameworkCore.ModelConfigurationBuilder configurationBuilder);
 
     /// <inheritdoc />
     protected override void OnConfiguring(Microsoft.EntityFrameworkCore.DbContextOptionsBuilder optionsBuilder)

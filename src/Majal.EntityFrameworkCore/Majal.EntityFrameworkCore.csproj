@@ -43,6 +43,7 @@
         <EmbeddedResource Include="Runtime/*.cs" LogicalName="Majal.Runtime.%(Filename)%(Extension)" />
         <!-- Emitted only into projects that reference what they need (StaticArtifactsGenerator.OptionalPacks). -->
         <EmbeddedResource Include="Runtime/AspNetCore/*.cs" LogicalName="Majal.Runtime.Optional.AspNetCore.%(Filename)%(Extension)" />
+        <EmbeddedResource Include="Runtime/DataProtection/*.cs" LogicalName="Majal.Runtime.Optional.DataProtection.%(Filename)%(Extension)" />
         <None Include="Runtime/README.md" />
     </ItemGroup>
 

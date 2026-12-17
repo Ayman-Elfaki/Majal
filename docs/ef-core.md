@@ -216,6 +216,37 @@ entries an expiry so they recover on their own. Majal ships no cache, so
 the invalidator decides what a tag means. Bulk `ExecuteUpdate` and `ExecuteDelete` calls (such as `ReorderAsync`)
 bypass interceptors, so invalidate after those yourself.
 
+## Encrypted columns (`[Protected]`)
+
+A `[Protected]` string property is stored encrypted with ASP.NET Core Data Protection, and reads as plain text:
+
+```csharp
+[Entity]
+public partial class PaymentGateway
+{
+    [Protected] public string ApiKey { get; private set; } = "";
+    [Protected(Purpose = "webhook-secret")] public string? WebhookSecret { get; private set; }
+}
+
+builder.Services.AddDataProtection();          // persist the keys (PersistKeysTo...) in production
+builder.Services.AddDbContext<AppDbContext>(...);
+```
+
+Each property is protected with its own purpose (`Majal.Protected` + `<Entity>.<Property>`, or the `Purpose` you give),
+so a ciphertext copied to another column doesn't open there. Set `Purpose` before renaming the entity or the property,
+or the values stored so far no longer open.
+
+- The context takes the `IDataProtectionProvider` of its application services (`AddDbContext`, or `Services` for pooled
+  contexts and `new`); without one, building the model throws. Another context calls
+  `configurationBuilder.UseMajalDataProtection(provider)` in `ConfigureConventions`.
+- The model is built once per context type, with the provider of the first context: use the application's singleton
+  provider, not one per scope.
+- A value that no longer opens (its key was lost) throws a `CryptographicException` when the row loads.
+- The ciphertext changes on every save, so the column can't be searched, compared or uniquely indexed by its value.
+
+This support is emitted only into projects that reference Data Protection (`Microsoft.AspNetCore.App`, or the
+`Microsoft.AspNetCore.DataProtection` package), so `Majal.EntityFrameworkCore` itself does not depend on it.
+
 ## Value Objects
 
 Majal generates EF Core value converters for all your `[ValueObject]` types and registers them through `UseMajal(...)`.
