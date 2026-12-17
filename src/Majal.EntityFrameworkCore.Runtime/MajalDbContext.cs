@@ -214,7 +214,9 @@ public static class MajalEfCoreExtensions
             .HaveConversion<MajalJsonConverter<global::System.Collections.Generic.IReadOnlyList<TimelineEntry>>, MajalJsonComparer<global::System.Collections.Generic.IReadOnlyList<TimelineEntry>>>();
         configurationBuilder.Conventions.Add(_ => new MajalModelConvention());
         configurationBuilder.Conventions.Add(_ => new EnumStorageConvention());
+        configurationBuilder.Conventions.Add(_ => new LocalizedValueConvention());
         configurationBuilder.Conventions.Add(_ => new DeclaredMaxLengthConvention());
+        configurationBuilder.Conventions.Add(_ => new InferredIndexConvention());
         configurationBuilder.Conventions.Add(_ => new SoftDeleteFilterConvention());
         configurationBuilder.Conventions.Add(services => new SoftDeleteUniqueIndexConvention(services));
         foreach (var scopeConvention in MajalScopes.ConventionsFor(dbContext))

@@ -1,0 +1,209 @@
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+
+namespace Majal.EntityFrameworkCore.Tests;
+
+[Entity, SoftDeletable]
+public sealed partial class Hub
+{
+    public string Name { get; private set; } = string.Empty;
+
+    public static Hub Named(string name) => new() { Name = name };
+}
+
+[Entity]
+public sealed partial class Dock
+{
+    public string Code { get; private set; } = string.Empty;
+
+    public static Dock Coded(string code) => new() { Code = code };
+}
+
+[Entity, Sortable]
+public sealed partial class Route
+{
+    [ScopeKey] public Guid RegionId { get; private set; }
+
+    [References<Hub>] public Guid HubId { get; private set; }
+
+    [References<Hub>] public Guid? BackupHubId { get; private set; }
+
+    [References(typeof(Dock), Indexed = false)] public Guid? DockId { get; private set; }
+
+    [References<Dock>] public List<Guid> StopIds { get; private set; } = [];
+
+    public LocalizedText Title { get; private set; } = null!;
+
+    public OptionalLocalizedText Notes { get; private set; } = OptionalLocalizedText.Empty;
+
+    public LocalizedText Banner { get; private set; } = null!;
+
+    public LocalizedText? Hidden { get; private set; }
+
+    public static Route Plan(Guid region, Guid hub, LocalizedText title, Guid? backup = null, Guid? dock = null, params Guid[] stops) =>
+        new()
+        {
+            RegionId = region, HubId = hub, BackupHubId = backup, DockId = dock, StopIds = [.. stops], Title = title,
+            Banner = title,
+        };
+}
+
+public sealed class RouteContext(DbContextOptions<RouteContext> options, IDataScope<Guid> scope)
+    : MajalDbContext(options), IScopedDbContext<Guid>
+{
+    public DbSet<Route> Routes => Set<Route>();
+
+    public DbSet<Hub> Hubs => Set<Hub>();
+
+    public DbSet<Dock> Docks => Set<Dock>();
+
+    public IDataScope<Guid> Scope { get; } = scope;
+
+    protected override void OnModelCreating(ModelBuilder builder)
+    {
+        builder.Entity<Route>(route =>
+        {
+            route.Property(r => r.StopIds).HasJsonConversion();
+            route.HasIndex(r => new { r.BackupHubId, r.RegionId });          // already starts with BackupHubId
+            route.ComplexProperty(r => r.Banner);                              // explicit: separate columns
+            route.Ignore(r => r.Hidden);
+        });
+    }
+}
+
+public sealed class BoilerplateTests : IDisposable
+{
+    private static readonly Guid North = Guid.CreateVersion7();
+
+    private readonly SqliteConnection _connection = new("Data Source=:memory:");
+
+    public BoilerplateTests() => _connection.Open();
+
+    public void Dispose() => _connection.Dispose();
+
+    private RouteContext Routes(IDataScope<Guid>? scope = null)
+    {
+        var db = new RouteContext(
+            new DbContextOptionsBuilder<RouteContext>().UseSqlite(_connection).Options, scope ?? DataScope<Guid>.Unrestricted);
+        db.Database.EnsureCreated();
+        return db;
+    }
+
+    // LocalizedText mapped as JSON by convention
+
+    [Fact]
+    public void LocalizedValues_AreJsonColumnsNamedAfterTheProperty_UnlessConfigured()
+    {
+        using var db = Routes();
+        var route = db.Model.FindEntityType(typeof(Route))!;
+
+        Assert.Equal("Title", route.FindComplexProperty(nameof(Route.Title))!.ComplexType.GetContainerColumnName());
+        Assert.Equal("Notes", route.FindComplexProperty(nameof(Route.Notes))!.ComplexType.GetContainerColumnName());
+        Assert.Null(route.FindComplexProperty(nameof(Route.Banner))!.ComplexType.GetContainerColumnName());
+        Assert.Null(route.FindComplexProperty(nameof(Route.Hidden)));
+        Assert.Null(db.Model.FindEntityType(typeof(LocalizedText)));
+    }
+
+    [Fact]
+    public void LocalizedValues_RoundTrip()
+    {
+        var hub = Hub.Named("Main");
+        using (var db = Routes())
+        {
+            db.Hubs.Add(hub);
+            db.Routes.Add(Route.Plan(North, hub.Id, new LocalizedText("Coast", "الساحل")));
+            db.SaveChanges();
+        }
+
+        using var read = Routes();
+        var route = read.Routes.Single();
+        Assert.Equal("الساحل", route.Title.Ar);
+        Assert.Equal("Coast", route.Banner.En);
+        var json = read.Database.SqlQueryRaw<string>("SELECT Title AS Value FROM Routes").Single();
+        Assert.Contains("\"En\":\"Coast\"", json);
+    }
+
+    // Inferred indexes
+
+    [Fact]
+    public void ScopeKeys_References_AndSortOrder_AreIndexed()
+    {
+        using var db = Routes();
+        var route = db.Model.FindEntityType(typeof(Route))!;
+        var indexes = route.GetIndexes().Select(i => string.Join(",", i.Properties.Select(p => p.Name))).ToList();
+
+        Assert.Contains("RegionId", indexes);
+        Assert.Contains("HubId", indexes);
+        Assert.Contains("SortOrder,Id", indexes);
+        Assert.Contains("BackupHubId,RegionId", indexes);
+        Assert.DoesNotContain("BackupHubId", indexes);     // the declared composite index already starts with it
+        Assert.DoesNotContain("DockId", indexes);            // Indexed = false
+        Assert.DoesNotContain("StopIds", indexes);           // a list of ids is not indexed
+        Assert.Empty(route.GetForeignKeys());                // and no foreign key constraint is added
+    }
+
+    // EnsureReferencesExistAsync
+
+    [Fact]
+    public async Task EnsureReferencesExist_PassesWhenEveryIdResolves_AndSkipsEmptyIds()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var hub = Hub.Named("Main");
+        var dock = Dock.Coded("D1");
+        using var db = Routes();
+        db.AddRange(hub, dock);
+        await db.SaveChangesAsync(ct);
+
+        await db.EnsureReferencesExistAsync(Route.Plan(North, hub.Id, new LocalizedText("a", "b"), dock: dock.Id, stops: [dock.Id, dock.Id]), ct);
+        await db.EnsureReferencesExistAsync(Route.Plan(North, hub.Id, new LocalizedText("a", "b")), ct);
+    }
+
+    [Fact]
+    public async Task EnsureReferencesExist_ThrowsForAMissingOrDeletedRow()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var hub = Hub.Named("Old");
+        var dock = Dock.Coded("D1");
+        using var db = Routes();
+        db.AddRange(hub, dock);
+        await db.SaveChangesAsync(ct);
+        db.Hubs.Remove(hub);
+        await db.SaveChangesAsync(ct);
+
+        var deleted = await Assert.ThrowsAsync<DomainException>(() =>
+            db.EnsureReferencesExistAsync(Route.Plan(North, hub.Id, new LocalizedText("a", "b")), ct));
+        Assert.Equal("unknown_hub", deleted.Code);
+        Assert.Equal("The chosen hub does not exist.", deleted.Message);
+
+        var live = Hub.Named("New");
+        db.Hubs.Add(live);
+        await db.SaveChangesAsync(ct);
+        var stop = await Assert.ThrowsAsync<DomainException>(() =>
+            db.EnsureReferencesExistAsync(Route.Plan(North, live.Id, new LocalizedText("a", "b"), stops: [dock.Id, Guid.CreateVersion7()]), ct));
+        Assert.Equal("unknown_dock", stop.Code);
+    }
+
+    // LookupAsync
+
+    [Fact]
+    public async Task Lookup_MapsIdsToValues_IncludingSoftDeletedRows()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var kept = Hub.Named("Kept");
+        var gone = Hub.Named("Gone");
+        using var db = Routes();
+        db.Hubs.AddRange(kept, gone);
+        await db.SaveChangesAsync(ct);
+        db.Hubs.Remove(gone);
+        await db.SaveChangesAsync(ct);
+
+        var names = await db.Hubs.LookupAsync([kept.Id, gone.Id, kept.Id, Guid.CreateVersion7()], d => d.Name, cancellationToken: ct);
+        Assert.Equal(2, names.Count);
+        Assert.Equal("Gone", names[gone.Id]);
+
+        var visible = await db.Hubs.LookupAsync([kept.Id, gone.Id], d => d.Name, includeDeleted: false, cancellationToken: ct);
+        Assert.Equal(["Kept"], visible.Values);
+
+        Assert.Empty(await db.Hubs.LookupAsync(Array.Empty<Guid>(), d => d.Name, cancellationToken: ct));
+    }
+}
