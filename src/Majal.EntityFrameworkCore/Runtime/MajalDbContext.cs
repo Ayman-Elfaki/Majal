@@ -17,6 +17,7 @@ public abstract partial class MajalDbContext<TLocale> : Microsoft.EntityFramewor
     {
         _applicationServices = ApplicationServicesOf(options);
         ApplyReadOnlyHint(_applicationServices);
+        MajalContextGuard.Track(this, _applicationServices);
     }
 
     /// <summary>Initializes a new instance of the <see cref="MajalDbContext{TLocale}"/> class.</summary>
@@ -28,6 +29,7 @@ public abstract partial class MajalDbContext<TLocale> : Microsoft.EntityFramewor
         Locale = locale;
         _applicationServices = ApplicationServicesOf(options);
         ApplyReadOnlyHint(_applicationServices);
+        MajalContextGuard.Track(this, _applicationServices);
     }
 
     /// <summary>Gets or sets the current locale used when applying translatable query filters.</summary>
@@ -45,6 +47,7 @@ public abstract partial class MajalDbContext<TLocale> : Microsoft.EntityFramewor
         {
             _services = value;
             ApplyReadOnlyHint(value);
+            MajalContextGuard.Track(this, value);
         }
     }
 

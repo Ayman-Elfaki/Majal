@@ -524,3 +524,100 @@ public sealed class ProtectedColumnTests : IDisposable
         public object Create(DbContext context, bool designTime) => new object();
     }
 }
+
+public sealed class ContextGuardTests : IDisposable
+{
+    private readonly SqliteConnection _connection = new("Data Source=:memory:");
+
+    public ContextGuardTests() => _connection.Open();
+
+    public void Dispose() => _connection.Dispose();
+
+    private readonly List<string> _warnings = [];
+
+    private Microsoft.Extensions.DependencyInjection.ServiceProvider Services(MajalContextGuardMode mode, bool factory = false)
+    {
+        var services = new Microsoft.Extensions.DependencyInjection.ServiceCollection();
+        Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddSingleton<Microsoft.Extensions.Logging.ILoggerFactory>(
+            services, new RecordingLoggers(_warnings));
+        if (factory)
+            Microsoft.Extensions.DependencyInjection.EntityFrameworkServiceCollectionExtensions.AddDbContextFactory<ParcelContext>(
+                services, o => o.UseSqlite(_connection));
+        else
+            Microsoft.Extensions.DependencyInjection.EntityFrameworkServiceCollectionExtensions.AddDbContext<ParcelContext>(
+                services, o => o.UseSqlite(_connection));
+        services.AddMajalContextGuard(mode);
+        return Microsoft.Extensions.DependencyInjection.ServiceCollectionContainerBuilderExtensions.BuildServiceProvider(services);
+    }
+
+    private static T Get<T>(IServiceProvider services) => (T)services.GetService(typeof(T))!;
+
+    [Fact]
+    public void TheScopesContext_ResolvedTwice_IsOneContext()
+    {
+        using var services = Services(MajalContextGuardMode.Throw);
+        using var scope = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.CreateScope(services);
+
+        Assert.Same(Get<ParcelContext>(scope.ServiceProvider), Get<ParcelContext>(scope.ServiceProvider));
+    }
+
+    [Fact]
+    public void ASecondContextInOneScope_IsRefused_InThrowMode()
+    {
+        using var services = Services(MajalContextGuardMode.Throw);
+        using var scope = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.CreateScope(services);
+        _ = Get<ParcelContext>(scope.ServiceProvider);
+
+        var error = Assert.Throws<InvalidOperationException>(() =>
+            new ParcelContext(Get<DbContextOptions<ParcelContext>>(scope.ServiceProvider)));
+        Assert.Contains("second ParcelContext", error.Message);
+    }
+
+    [Fact]
+    public void EachScope_GetsItsOwnContext()
+    {
+        using var services = Services(MajalContextGuardMode.Throw);
+        using var first = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.CreateScope(services);
+        using var second = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.CreateScope(services);
+
+        Assert.NotSame(Get<ParcelContext>(first.ServiceProvider), Get<ParcelContext>(second.ServiceProvider));
+    }
+
+    [Fact]
+    public void ASecondContext_IsOnlyLogged_InWarnMode()
+    {
+        using var services = Services(MajalContextGuardMode.Warn);
+        using var scope = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.CreateScope(services);
+        _ = Get<ParcelContext>(scope.ServiceProvider);
+
+        using var second = new ParcelContext(Get<DbContextOptions<ParcelContext>>(scope.ServiceProvider));
+
+        Assert.Contains(_warnings, w => w.Contains("second ParcelContext", StringComparison.Ordinal));
+    }
+
+    private sealed class RecordingLoggers(List<string> warnings) : Microsoft.Extensions.Logging.ILoggerFactory, Microsoft.Extensions.Logging.ILogger
+    {
+        public Microsoft.Extensions.Logging.ILogger CreateLogger(string categoryName) => this;
+        public void AddProvider(Microsoft.Extensions.Logging.ILoggerProvider provider) { }
+        public void Dispose() { }
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(Microsoft.Extensions.Logging.LogLevel logLevel) => true;
+
+        public void Log<TState>(Microsoft.Extensions.Logging.LogLevel logLevel, Microsoft.Extensions.Logging.EventId eventId, TState state,
+            Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            if (logLevel == Microsoft.Extensions.Logging.LogLevel.Warning) warnings.Add(formatter(state, exception));
+        }
+    }
+
+    [Fact]
+    public void ContextsFromASingletonFactory_AreNotCounted()
+    {
+        using var services = Services(MajalContextGuardMode.Throw, factory: true);
+        var factory = Get<IDbContextFactory<ParcelContext>>(services);
+
+        using var first = factory.CreateDbContext();
+        using var second = factory.CreateDbContext();
+        Assert.NotSame(first, second);
+    }
+}

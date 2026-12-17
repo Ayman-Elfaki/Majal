@@ -137,6 +137,21 @@ still opt out (`db.IsReadOnly = false`), or opt in without a hint (`db.IsReadOnl
 context is created by `AddDbContext`, or when `Services` is set (pooled contexts and `new`); a pooled context ends its
 read-only state when it goes back to the pool.
 
+## One context per scope
+
+A request that ends up with two contexts of one type splits its unit of work: the second sees none of the first one's
+tracked changes and saves in a transaction of its own. Opt in to a guard that notices:
+
+```csharp
+builder.Services.AddMajalContextGuard();                            // logs a warning
+builder.Services.AddMajalContextGuard(MajalContextGuardMode.Throw); // or refuses, e.g. in tests and development
+```
+
+A second `MajalDbContext` of the same type created in one DI scope (with `new` and the scope's options, or a scoped
+factory) is logged under the category `Majal.MajalContextGuard`, or throws an `InvalidOperationException` from its
+constructor. Resolving the scope's context again is the same context and is fine, contexts of different types are
+counted apart, and contexts made from the root provider (pooling, a singleton `IDbContextFactory`) are not counted.
+
 ## Domain event reactions: `MajalDomainEventInterceptor`
 
 Before each save, the interceptor runs the `IDomainEventReaction<TEvent>` and `IDomainEventReaction<TEvent, TContext>`
