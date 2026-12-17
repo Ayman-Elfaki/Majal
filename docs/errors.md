@@ -7,6 +7,7 @@ errors with a stable code instead of as server errors.
 | --- | --- | --- |
 | `DomainException(message, code)` | A business rule was broken. `Code` is stable and machine-readable; `Details` can carry the specifics. | 422 |
 | `ConflictException(message, code)` | The request conflicts with the current state, such as a slot taken concurrently. A `DomainException` with code `conflict`. | 409 |
+| `ForbiddenException(message, code)` | The caller may not do this, such as a cashier voiding a paid invoice. A `DomainException` with code `forbidden`; `ScopeViolationException` (code `out_of_scope`) is one. | 403 |
 | `NotFoundException.For<T>(id)` | The resource does not exist, or the caller may not see it. | 404 |
 
 ## Guard
@@ -51,7 +52,8 @@ public sealed partial class Coupon
 
 Every method takes an optional `code` to use instead (for `MaxLength`, only for the length). The generated
 `LocalizedText` also throws a `DomainException` (code `required`) for a blank locale, and `MoveTo` one (code
-`negative`) for a negative position. On save, a write outside the data scope throws `ScopeViolationException` (code
+`negative`) for a negative position, and a generated [state machine](state-machines.md) one (code
+`invalid_<enum>_transition`) for a move it doesn't declare. On save, a write outside the data scope throws `ScopeViolationException` (code
 `out_of_scope`).
 
 ## Mapping to HTTP
@@ -67,8 +69,10 @@ public sealed class DomainExceptionHandler(IProblemDetailsService problemDetails
         {
             NotFoundException => (404, "not_found"),
             ConflictException conflict => (409, conflict.Code),
-            ScopeViolationException outside => (403, outside.Code),
+            ForbiddenException forbidden => (403, forbidden.Code),   // ScopeViolationException included
             DomainException rule => (422, rule.Code),
+            DbUpdateConcurrencyException => (409, "concurrency"),    // a stale Version, or AssertVersion
+            DbUpdateException { InnerException: var inner } when IsUniqueViolation(inner) => (409, "duplicate"),
             _ => (0, null),
         };
         if (status == 0) return false;
@@ -81,6 +85,11 @@ public sealed class DomainExceptionHandler(IProblemDetailsService problemDetails
             ProblemDetails = { Status = status, Title = exception.Message, Extensions = { ["code"] = code } },
         });
     }
+
+    // Depends on the provider. SQL Server: SqlException { Number: 2601 or 2627 };
+    // SQLite: SqliteException { SqliteExtendedErrorCode: 2067 }.
+    private static bool IsUniqueViolation(Exception? inner) =>
+        inner is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation };
 }
 
 builder.Services.AddProblemDetails();

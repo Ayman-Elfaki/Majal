@@ -71,8 +71,8 @@ One pass over the change tracker on every save, with the time read once from the
 
 ## Domain event reactions: `MajalDomainEventInterceptor`
 
-Before each save, the interceptor runs the `IDomainEventReaction<TEvent>` services registered for every new domain
-event of the tracked aggregates. A reaction's changes are written in the same save, so a failing reaction aborts the
+Before each save, the interceptor runs the `IDomainEventReaction<TEvent>` and `IDomainEventReaction<TEvent, TContext>`
+services registered for every new domain event of the tracked aggregates. A reaction's changes are written in the same save, so a failing reaction aborts the
 whole command. See [Aggregates](aggregates.md#reacting-in-the-same-save).
 
 Reactions come from the application service provider that created the context, which `AddDbContext` sets up. Register
@@ -96,8 +96,32 @@ through `MajalDbContext.Services`:
 - **Contexts created with `new`.** They have no provider, so set `Services` or no reaction runs. Majal logs a warning
   when a context saves domain events without one.
 
+- **Frameworks that construct the context themselves.** A reaction that injects the context gets the scope's
+  instance, which may not be the one being saved: Wolverine, for example, builds a `DbContext` parameter inline. Implement
+  `IDomainEventReaction<TEvent, TContext>` instead, which is handed the saving context, as the EShop sample's
+  `CountCustomerOrders` does. The same goes for pooled and `new` contexts.
+
 `AddMajalInterceptors` only registers once per options, so calling it in `AddDbContext` as well as through the base
 class does not apply the rules twice.
+
+## After-commit work: `MajalAfterCommitInterceptor`
+
+Some work must only happen for data that was really written: publishing domain events, sending an email, calling a
+payment provider. Queue it on the context with `AfterCommit`:
+
+```csharp
+db.Orders.Add(order);
+db.AfterCommit(ct => email.SendReceiptAsync(order.Id, ct));
+await db.SaveChangesAsync(ct);
+```
+
+- The action runs right after the next successful save, or, inside an explicit transaction, when it commits.
+- A failed save, a rollback or a failed commit drops it.
+- A failing action is logged and does not fail the save, which is already committed; the other actions still run. For
+  work that must not be lost (a payment, an integration message), write it to an outbox table in the same save instead.
+- An action that a pooled context queued and never saved is dropped when the context returns to the pool.
+- It needs Majal's interceptors (`MajalDbContext` or `AddMajalInterceptors`); otherwise `AfterCommit` throws, rather
+  than queue work that would never run.
 
 ## Cache invalidation: `MajalCacheInvalidationInterceptor`
 
@@ -127,6 +151,21 @@ bypass interceptors, so invalidate after those yourself.
 ## Value Objects
 
 Majal generates EF Core value converters for all your `[ValueObject]` types and registers them through `UseMajal(...)`.
+The converters build values through your `Create` method, so a value that breaks its rules can't be read back from
+the database or from JSON either.
+
+## JSON columns
+
+`HasJsonConversion()` stores a property (a list, a record, a settings object) as one JSON text column on any provider,
+with a value comparer that compares the JSON. Without such a comparer, EF Core misses changes made in place, such as an
+item added to a list, and doesn't save them.
+
+```csharp
+modelBuilder.Entity<Product>().Property(p => p.Tags).HasJsonConversion();             // List<string>
+modelBuilder.Entity<Room>().Property(r => r.Hours).HasJsonConversion().HasColumnType("jsonb"); // PostgreSQL jsonb
+```
+
+It uses System.Text.Json's web defaults unless you pass options. Majal maps [timelines](timelines.md) this way.
 
 If you need to add custom conversion rules for a non-generated type, call `base.ConfigureConventions(builder)` and
 then add your own configuration afterwards.
@@ -147,6 +186,10 @@ var everything = await db.Products
     .ToListAsync(ct);
 ```
 
+`MajalQueryFilters.All` lifts every Majal filter. `IgnoreQueryFilters()` without names lifts every filter, including
+ones added later, so a query meant to show deleted rows would also leave the data scope; the analyzer `MJ013` warns
+about it.
+
 ## Query helpers
 
 `MajalQueryableExtensions` covers the lookups every command repeats. Each runs as one query and honors the query
@@ -163,6 +206,16 @@ var wallet = await db.Wallets.GetOwnedAsync(customerId, walletId, ct);
 // Pass the entity being edited, or null when creating.
 await db.Categories.EnsureUniqueAsync(c => c.Slug == slug, category, "The slug is taken.", cancellationToken: ct);
 ```
+
+For a search box, `LikePattern` escapes `%`, `_` and `\` in the user's text, so `50%` matches literally:
+
+```csharp
+var matches = db.Products.Where(p => EF.Functions.Like(p.Name, LikePattern.Contains(term), LikePattern.Escape));
+```
+
+`AssertVersion(aggregate, expectedVersion)` checks the version a caller read earlier (see
+[Aggregates](aggregates.md#with-ef-core)), and `VisibleOrGlobal(scope)` reads a scope's rows together with the global
+ones (see [Scopes](scopes.md#global-rows)).
 
 `EnsureUniqueAsync` ignores the query filters by default, so a soft-deleted row or another branch's row clashes, as it
 does in a plain unique index. If the index is filtered the same way (for example `HasFilter("\"DeletedAt\" IS NULL")`),

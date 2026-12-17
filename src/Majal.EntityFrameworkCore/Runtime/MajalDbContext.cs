@@ -80,7 +80,8 @@ public static class MajalEfCoreExtensions
     /// <summary>
     /// Adds Majal's interceptors to the EF Core options, in order: <see cref="MajalDomainEventInterceptor"/> (domain
     /// event reactions), <see cref="MajalSaveChangesInterceptor"/> (soft deletes, audit times, versions) and
-    /// <see cref="MajalCacheInvalidationInterceptor"/> (cache tags after commit). Reactions and the cache invalidator
+    /// <see cref="MajalCacheInvalidationInterceptor"/> (cache tags after commit) and <see cref="MajalAfterCommitInterceptor"/>
+    /// (<c>AfterCommit</c> actions). Reactions and the cache invalidator
     /// are resolved from the context's application service provider. Calling it again is a no-op, so with
     /// <c>AddDbContextPool</c> call it in the pool's options (the clock given there then replaces the context's
     /// <c>TimeProvider</c>).
@@ -102,11 +103,12 @@ public static class MajalEfCoreExtensions
         optionsBuilder.AddInterceptors(
             new MajalDomainEventInterceptor(),
             new MajalSaveChangesInterceptor(timeProvider),
-            new MajalCacheInvalidationInterceptor());
+            new MajalCacheInvalidationInterceptor(),
+            new MajalAfterCommitInterceptor());
         return optionsBuilder;
     }
 
-    /// <summary>Applies Majal's model conventions, value object conversions, and the soft-delete, scope and locale query filters.</summary>
+    /// <summary>Applies Majal's model conventions, value object and timeline conversions, and the soft-delete, scope and locale query filters.</summary>
     /// <typeparam name="TLocale">The locale type used by the translatable entities.</typeparam>
     /// <typeparam name="TContext">The DbContext type implementing <see cref="ITranslatableDbContext{TLocale}"/>.</typeparam>
     /// <param name="configurationBuilder">The EF Core model configuration builder.</param>
@@ -122,6 +124,8 @@ public static class MajalEfCoreExtensions
             throw new System.ArgumentNullException(nameof(dbContext));
 
         configurationBuilder.RegisterValueObjectsConventions();
+        configurationBuilder.Properties<global::System.Collections.Generic.IReadOnlyList<TimelineEntry>>()
+            .HaveConversion<MajalJsonConverter<global::System.Collections.Generic.IReadOnlyList<TimelineEntry>>, MajalJsonComparer<global::System.Collections.Generic.IReadOnlyList<TimelineEntry>>>();
         configurationBuilder.Conventions.Add(_ => new MajalModelConvention());
         configurationBuilder.Conventions.Add(_ => new SoftDeleteFilterConvention());
         foreach (var scopeConvention in MajalScopes.ConventionsFor(dbContext))

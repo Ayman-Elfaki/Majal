@@ -35,6 +35,7 @@
         <ProjectReference Include="..\..\src\Majal.DataTransferObjects\Majal.DataTransferObjects.csproj" />
         <ProjectReference Include="..\..\src\Majal.DataTransferObjects.Types\Majal.DataTransferObjects.Types.csproj" />
         <ProjectReference Include="..\..\src\Majal.Types\Majal.Types.csproj" />
+        <ProjectReference Include="..\..\src\Majal.EntityFrameworkCore\Majal.EntityFrameworkCore.csproj" />
         <ProjectReference Include="..\..\src\Majal.SourceGeneration.Common\Majal.SourceGeneration.Common.csproj" />
     </ItemGroup>
 

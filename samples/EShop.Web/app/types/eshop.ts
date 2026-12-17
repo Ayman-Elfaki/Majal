@@ -130,8 +130,11 @@ export interface RegisterCustomerResponse {
   customer: CustomerView
 }
 
-/** Item shape for `GET /customers` -- the same shape as the `POST /customers` response. */
-export type CustomerListItem = RegisterCustomerResponse
+/**
+ * Item shape for `GET /customers?search=` -- the `POST /customers` response plus `ordersPlaced`, which the
+ * `CountCustomerOrders` domain event reaction keeps in step with the customer's orders.
+ */
+export type CustomerListItem = RegisterCustomerResponse & { ordersPlaced: number }
 
 export interface OrderLineRequest {
   productId: string
@@ -167,6 +170,39 @@ export interface OrderView {
   paymentMethod: PaymentMethodView
 }
 
+/** The order's lifecycle, a Majal `[StateMachine]` enum on the API (`Orders/Entities/OrderStatus.cs`). */
+export type OrderStatus = 'Placed' | 'Paid' | 'Shipped' | 'Delivered' | 'Canceled'
+
+/** One step of an order's `[Timeline]`. */
+export interface TimelineEntry {
+  at: string
+  event: string
+  note: string | null
+  actor: string | null
+}
+
+/** Body for `POST /orders/{id}/status`: `version` is the one the page read, so a stale page gets a 409. */
+export interface ChangeOrderStatusRequest {
+  status: OrderStatus
+  version: number
+  note: string | null
+}
+
+export interface ChangeOrderStatusResponse {
+  status: OrderStatus
+  version: number
+  nextStates: OrderStatus[]
+}
+
+/** Badge colors for each status, shared by the order list and the order page. */
+export const orderStatusColors = {
+  Placed: 'info',
+  Paid: 'primary',
+  Shipped: 'warning',
+  Delivered: 'success',
+  Canceled: 'neutral'
+} as const satisfies Record<OrderStatus, string>
+
 export interface PlaceOrderResponse {
   id: string
   order: OrderView
@@ -176,6 +212,10 @@ export interface PlaceOrderResponse {
 export interface GetOrderResponse {
   id: string
   lineIds: string[]
+  status: OrderStatus
+  nextStates: OrderStatus[]
+  version: number
+  timeline: TimelineEntry[]
   order: OrderView
 }
 
@@ -183,6 +223,7 @@ export interface GetOrderResponse {
 export interface OrderListItem {
   id: string
   createdAt: string
+  status: OrderStatus
   lineIds: string[]
   order: OrderView
 }

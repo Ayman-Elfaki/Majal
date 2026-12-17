@@ -86,6 +86,53 @@ public static class MajalQueryableExtensions
         Guard.Against(taken, message, code);
     }
 
+    /// <summary>
+    /// Lifts the scope filter and shows the rows of <paramref name="scope"/> together with the global rows (a
+    /// <see langword="null"/> <see cref="ScopeKeyAttribute"/> key), such as hotel-wide announcements next to a
+    /// branch's own. The other query filters still apply, and writes are still checked against the context's scope,
+    /// so a restricted caller can read a global row but not change it.
+    /// </summary>
+    /// <exception cref="global::System.InvalidOperationException">
+    /// <typeparamref name="TEntity"/> has no <see cref="ScopeKeyAttribute"/> key of type <typeparamref name="TKey"/>.
+    /// </exception>
+    public static global::System.Linq.IQueryable<TEntity> VisibleOrGlobal<TEntity, TKey>(
+        this global::System.Linq.IQueryable<TEntity> source,
+        IDataScope<TKey> scope)
+        where TEntity : class
+    {
+        if (source is null) throw new global::System.ArgumentNullException(nameof(source));
+        if (scope is null) throw new global::System.ArgumentNullException(nameof(scope));
+
+        var scopeKey = MajalScopes.FindScopeKey(typeof(TEntity))
+            ?? throw new global::System.InvalidOperationException($"{typeof(TEntity).Name} has no [ScopeKey] property.");
+        var keyType = scopeKey.Property.PropertyType;
+        var underlying = global::System.Nullable.GetUnderlyingType(keyType);
+        if ((underlying ?? keyType) != typeof(TKey))
+            throw new global::System.InvalidOperationException(
+                $"The [ScopeKey] of {typeof(TEntity).Name} is a {keyType.Name}, not a {typeof(TKey).Name}.");
+
+        var unfiltered = global::Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions
+            .IgnoreQueryFilters(source, MajalQueryFilters.ScopeOnly);
+        if (!scope.IsRestricted) return unfiltered;
+
+        var entity = global::System.Linq.Expressions.Expression.Parameter(typeof(TEntity), "e");
+        var key = global::System.Linq.Expressions.Expression.Property(entity, scopeKey.Property);
+        var keys = Parameter<global::System.Collections.Generic.IEnumerable<TKey>>(
+            global::System.Linq.Enumerable.ToList(scope.Keys), typeof(global::System.Collections.Generic.IEnumerable<TKey>));
+        var contains = global::System.Linq.Expressions.Expression.Call(
+            typeof(global::System.Linq.Enumerable), nameof(global::System.Linq.Enumerable.Contains), [typeof(TKey)],
+            keys, underlying is null ? key : global::System.Linq.Expressions.Expression.Property(key, "Value"));
+
+        global::System.Linq.Expressions.Expression visible = contains;
+        if (underlying is not null || !keyType.IsValueType)
+            visible = global::System.Linq.Expressions.Expression.OrElse(
+                global::System.Linq.Expressions.Expression.Equal(key, global::System.Linq.Expressions.Expression.Constant(null, keyType)),
+                contains);
+
+        return global::System.Linq.Queryable.Where(unfiltered,
+            global::System.Linq.Expressions.Expression.Lambda<global::System.Func<TEntity, bool>>(visible, entity));
+    }
+
     private static global::System.Linq.Expressions.Expression IdEquals<TEntity, TId>(
         global::System.Linq.Expressions.ParameterExpression entity, TId id) =>
         global::System.Linq.Expressions.Expression.Equal(
@@ -99,5 +146,36 @@ public static class MajalQueryableExtensions
         return capture.Body.Type == type
             ? capture.Body
             : global::System.Linq.Expressions.Expression.Convert(capture.Body, type);
+    }
+}
+
+/// <summary>Optimistic concurrency checks for aggregates.</summary>
+public static class MajalConcurrencyExtensions
+{
+    /// <summary>
+    /// Makes the next save of <paramref name="aggregate"/> fail unless it is still at <paramref name="expectedVersion"/>,
+    /// the version the caller read (an edit form loaded a while ago, for example). Without this, a save compares
+    /// against the version just loaded, so a stale edit silently overwrites newer changes. Does nothing when
+    /// <paramref name="expectedVersion"/> is <see langword="null"/>.
+    /// </summary>
+    /// <exception cref="global::Microsoft.EntityFrameworkCore.DbUpdateConcurrencyException">
+    /// The aggregate has moved on from <paramref name="expectedVersion"/>; map it to HTTP 409.
+    /// </exception>
+    public static void AssertVersion<TAggregate>(
+        this global::Microsoft.EntityFrameworkCore.DbContext context,
+        TAggregate aggregate,
+        uint? expectedVersion)
+        where TAggregate : class, IAggregate
+    {
+        if (context is null) throw new global::System.ArgumentNullException(nameof(context));
+        if (aggregate is null) throw new global::System.ArgumentNullException(nameof(aggregate));
+        if (expectedVersion is not { } expected) return;
+
+        if (aggregate.Version != expected)
+            throw new global::Microsoft.EntityFrameworkCore.DbUpdateConcurrencyException(
+                $"{typeof(TAggregate).Name} is at version {aggregate.Version}, not {expected}: it changed since it was read.");
+
+        // Pin the original value, so that the UPDATE checks the caller's version even if the row is refreshed.
+        context.Entry(aggregate).Property(nameof(IAggregate.Version)).OriginalValue = expected;
     }
 }

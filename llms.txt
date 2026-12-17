@@ -13,13 +13,15 @@ Majal simplifies DDD in .NET applications by automatically generating boilerplat
 
 ### Domain-Driven Design Core Generators
 - [Entities Guide](/docs/entities.md): Time-ordered UUID v7 ids assigned in code, identity equality by type and id, IEntity<TId>, and generated foreign keys.
-- [Aggregates Guide](/docs/aggregates.md): Aggregate roots: IDomainEvent, Raise, DequeueDomainEvents, IDomainEventReaction in-save reactions, Touch for child changes, and the Version concurrency token.
+- [Aggregates Guide](/docs/aggregates.md): Aggregate roots: IDomainEvent, Raise, DequeueDomainEvents, IDomainEventReaction in-save reactions and their generated registration, Touch for child changes, the Version concurrency token, AssertVersion, and publishing after commit.
 - [Value Objects Guide](/docs/value-objects.md): Generic [ValueObject<T>], enum-based value objects, complex multi-property [ValueObject], equality caching, and parsing.
 - [Soft Deletes Guide (Soft-Deletion)](/docs/soft-deletes.md): Soft deletion with ISoftDeletable: DeletedAt, Delete(now), Restore(), the named soft-delete query filter, and Remove-to-delete interception.
 - [Auditables Guide (Creation & Update Tracking)](/docs/auditables.md): Creation and update timestamps with IAuditable: CreatedAt and UpdatedAt stamped on save from a TimeProvider.
 - [Translatables Guide (Multi-Language Support)](/docs/translatables.md): Multi-language content: [Translatable<TLocale>] translation rows, [TranslatableOptions], completeness validation, and inline LocalizedText and Localized<T> values.
-- [Scopes Guide (Tenant, Branch & Owner Filters)](/docs/scopes.md): [ScopeKey] properties, IScoped<TKey>, IScopedDbContext<TKey> and IDataScope<TKey>, the named scope query filter, optional keys, and GetOwnedAsync.
-- [Domain Errors Guide](/docs/errors.md): Guard invariant checks, DomainException with stable codes, NotFoundException and ConflictException, and mapping them to HTTP problem details.
+- [Scopes Guide (Tenant, Branch & Owner Filters)](/docs/scopes.md): [ScopeKey] properties, IScoped<TKey>, IScopedDbContext<TKey> and IDataScope<TKey>, the named scope query filter, optional keys, VisibleOrGlobal, and GetOwnedAsync.
+- [Domain Errors Guide](/docs/errors.md): Guard invariant checks, DomainException with stable codes, NotFoundException, ConflictException and ForbiddenException, and mapping them (plus concurrency and unique-index clashes) to HTTP problem details.
+- [State Machines Guide (Status Transitions)](/docs/state-machines.md): [StateMachine] status enums with [TransitionsTo]: generated CanTransitionTo, TransitionTo, EnsureCanTransitionTo, NextStates and IsFinal, and the invalid_<enum>_transition error.
+- [Timelines Guide (Lifecycle History)](/docs/timelines.md): [Timeline] entities: an append-only Timeline of TimelineEntry steps written with Log(at, event, note, actor), stored as one JSON column.
 - [Sortables Guide (Custom Sort Order)](/docs/sortables.md): User-defined order with ISortable: int SortOrder, MoveTo(), and one-statement ReorderAsync.
 
 ### DTO Generation & Mapping

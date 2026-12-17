@@ -2,6 +2,7 @@
 import type { TableColumn } from '@nuxt/ui'
 import {
   isDigitalProduct,
+  orderStatusColors,
   type CustomerListItem,
   type OrderLineRequest,
   type OrderListItem,
@@ -103,6 +104,7 @@ const orderColumns: TableColumn<OrderListItem>[] = [
   { accessorKey: 'id', header: 'Order ID' },
   { id: 'customer', header: 'Customer' },
   { id: 'total', header: 'Total' },
+  { id: 'status', header: 'Status' },
   { accessorKey: 'createdAt', header: 'Placed at' }
 ]
 </script>
@@ -264,6 +266,13 @@ const orderColumns: TableColumn<OrderListItem>[] = [
         </template>
         <template #total-cell="{ row }">
           {{ orderTotal(row.original) }}
+        </template>
+        <template #status-cell="{ row }">
+          <UBadge
+            :label="row.original.status"
+            :color="orderStatusColors[row.original.status]"
+            variant="subtle"
+          />
         </template>
         <template #createdAt-cell="{ row }">
           {{ new Date(row.original.createdAt).toLocaleString() }}

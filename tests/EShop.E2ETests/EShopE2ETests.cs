@@ -364,4 +364,85 @@ public class EShopE2ETests : IClassFixture<EShopApplicationFactory>
         Assert.Equal(orderId.Value, singleJson["order"]?["id"]?.GetValue<Guid>());
         Assert.Equal(customer.Id, singleJson["order"]?["customerId"]?.GetValue<Guid>());
     }
+
+    [Fact]
+    public async Task Orders_StatusChanges_FollowTheStateMachine_AndRefuseAStaleVersion()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        Guid customerId;
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<EShopDbContext>();
+            var category = Category.Create(
+                CategoryName.Create("Status Category"),
+                [CategoryTranslation.Create("For status changes", "en-US")]);
+            var product = PhysicalProduct.Create(
+                ProductSku.Create("STATUS-01"),
+                Money.Create(10.00m, "USD"),
+                category,
+                ProductTags.Create(["shop"]),
+                [ProductTranslation.Create("Status Item", "An item", "en-US")],
+                1.0m,
+                5u);
+            var customer = EShop.Modules.Customers.Entities.Customer.Create(
+                EShop.Modules.Customers.ValueObjects.CustomerName.Create("Omar 100%_Status"),
+                EShop.Modules.Customers.ValueObjects.CustomerEmail.Create("omar@example.com"));
+            db.Categories.Add(category);
+            db.Products.Add(product);
+            db.Customers.Add(customer);
+            await db.SaveChangesAsync(ct);
+            customerId = customer.Id;
+
+            var place = await _client.PostAsJsonAsync("/orders", new JsonObject
+            {
+                ["customerId"] = customer.Id,
+                ["lines"] = new JsonArray
+                {
+                    new JsonObject
+                    {
+                        ["productId"] = product.Id, ["quantity"] = 1, ["amountUnitPrice"] = 10.00m,
+                        ["currencyUnitPrice"] = "USD"
+                    }
+                },
+                ["paymentMethod"] = new JsonObject { ["$type"] = "payPalPayment", ["payerEmail"] = "omar@example.com" }
+            }, ct);
+            Assert.Equal(HttpStatusCode.OK, place.StatusCode);
+            var orderId = (await place.Content.ReadFromJsonAsync<JsonObject>(ct))!["id"]!.GetValue<Guid>();
+
+            // A new order is Placed, with one timeline step, and the reaction counted it in the same save.
+            var placed = (await _client.GetFromJsonAsync<JsonObject>($"/orders/{orderId}", ct))!;
+            Assert.Equal("Placed", placed["status"]!.GetValue<string>());
+            Assert.Equal(["Paid", "Canceled"], placed["nextStates"]!.AsArray().Select(s => s!.GetValue<string>()));
+            Assert.Equal("placed", placed["timeline"]![0]!["event"]!.GetValue<string>());
+            var version = placed["version"]!.GetValue<uint>();
+
+            var customers = (await _client.GetFromJsonAsync<JsonArray>("/customers?search=100%25_", ct))!;
+            var match = Assert.Single(customers);
+            Assert.Equal(customerId, match!["id"]!.GetValue<Guid>());
+            Assert.Equal(1, match["ordersPlaced"]!.GetValue<int>());
+
+            // Paying moves the order on and bumps its version.
+            var pay = await _client.PostAsJsonAsync($"/orders/{orderId}/status",
+                new { status = "Paid", version, note = "Card captured" }, ct);
+            Assert.Equal(HttpStatusCode.OK, pay.StatusCode);
+            var paid = (await pay.Content.ReadFromJsonAsync<JsonObject>(ct))!;
+            Assert.Equal(version + 1, paid["version"]!.GetValue<uint>());
+
+            // The version read before paying is stale now: 409.
+            var stale = await _client.PostAsJsonAsync($"/orders/{orderId}/status",
+                new { status = "Canceled", version, note = (string?)null }, ct);
+            Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
+
+            // Delivered can't follow Paid directly: 422 with the generated code.
+            var skip = await _client.PostAsJsonAsync($"/orders/{orderId}/status",
+                new { status = "Delivered", version = version + 1, note = (string?)null }, ct);
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, skip.StatusCode);
+            Assert.Equal("invalid_order_status_transition",
+                (await skip.Content.ReadFromJsonAsync<JsonObject>(ct))!["code"]!.GetValue<string>());
+
+            var history = (await _client.GetFromJsonAsync<JsonObject>($"/orders/{orderId}", ct))!["timeline"]!.AsArray();
+            Assert.Equal(["placed", "paid"], history.Select(e => e!["event"]!.GetValue<string>()));
+            Assert.Equal("Card captured", history[1]!["note"]!.GetValue<string>());
+        }
+    }
 }

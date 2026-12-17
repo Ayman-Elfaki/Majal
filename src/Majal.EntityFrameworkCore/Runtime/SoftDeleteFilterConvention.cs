@@ -51,6 +51,12 @@ public static class MajalQueryFilters
 
     /// <summary>For <c>IgnoreQueryFilters</c>: shows every locale, keeping every other filter.</summary>
     public static readonly string[] TranslationOnly = [Translation];
+
+    /// <summary>
+    /// For <c>IgnoreQueryFilters</c>: lifts every Majal filter. Unlike <c>IgnoreQueryFilters()</c> without names, it
+    /// keeps filters added later under other names.
+    /// </summary>
+    public static readonly string[] All = [SoftDelete, Translation, Scope];
 }
 
 /// <summary>Provides EF Core extension methods for working with the soft-delete query filter.</summary>

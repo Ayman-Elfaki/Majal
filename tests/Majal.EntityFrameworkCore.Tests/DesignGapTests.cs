@@ -231,7 +231,7 @@ public sealed class DesignGapTests : IDisposable
 
         using (var db = new ScopedDbContext(options, DataScope<Guid>.To(north)))
         {
-            var theirs = db.Tickets.IgnoreQueryFilters().Single(t => t.Id == ticketId);
+            var theirs = db.Tickets.IgnoreQueryFilters(MajalQueryFilters.ScopeOnly).Single(t => t.Id == ticketId);
             db.Tickets.Remove(theirs);
             Assert.Throws<ScopeViolationException>(() => db.SaveChanges());
         }
@@ -306,10 +306,10 @@ public sealed class DesignGapTests : IDisposable
 
         using var read = Folders();
         Assert.Empty(read.Folders.ToList());
-        Assert.NotNull(read.Folders.IgnoreQueryFilters().Single().DeletedAt);
+        Assert.NotNull(read.Folders.IgnoreQueryFilters(MajalQueryFilters.SoftDeleteOnly).Single().DeletedAt);
         Assert.Equal(["kept"], read.Set<Doc>().Select(d => d.Title).ToList());
         Assert.DoesNotContain(read.Set<Doc>(), d => d.Id == removedDoc);
-        Assert.NotNull(read.Set<Draft>().IgnoreQueryFilters().Single().DeletedAt);
+        Assert.NotNull(read.Set<Draft>().IgnoreQueryFilters(MajalQueryFilters.SoftDeleteOnly).Single().DeletedAt);
     }
 
     [Fact]
