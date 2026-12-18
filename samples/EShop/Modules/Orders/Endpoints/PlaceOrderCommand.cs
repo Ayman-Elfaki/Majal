@@ -84,6 +84,8 @@ public static class PlaceOrderCommand
         var lines = dto.Lines.Select(line => line.ToEntity(products[line.ProductId])).ToList();
         var order = dto.ToEntity(customer, lines, clock.GetUtcNow());
 
+        await db.EnsureReferencesExistAsync(order, ct);
+
         db.Orders.Add(order);
 
         // OrderPlaced is handled twice: CountCustomerOrders reacts inside the save below, and Wolverine's

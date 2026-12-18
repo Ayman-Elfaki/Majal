@@ -2,15 +2,19 @@ using EShop.Modules.Categories.Entities;
 using EShop.Modules.Customers.Entities;
 using EShop.Modules.Orders.Entities;
 using EShop.Modules.Products.Entities;
+using EShop.Modules.Stores.Entities;
 using Microsoft.EntityFrameworkCore;
 
 namespace EShop.Persistence;
 
 public sealed class EShopDbContext(
     DbContextOptions<EShopDbContext> options,
-    ILocaleProvider<string> localeProvider)
-    : MajalDbContext<string>(options, localeProvider.GetCurrentLocale())
+    ILocaleProvider<string> localeProvider,
+    IDataScope<Guid> dataScope)
+    : MajalDbContext<string>(options, localeProvider.GetCurrentLocale()), IScopedDbContext<Guid>
 {
+    public IDataScope<Guid> Scope { get; } = dataScope;
+
     public DbSet<Product> Products => Set<Product>();
 
     public DbSet<Category> Categories => Set<Category>();
@@ -18,6 +22,10 @@ public sealed class EShopDbContext(
     public DbSet<Order> Orders => Set<Order>();
 
     public DbSet<Customer> Customers => Set<Customer>();
+
+    public DbSet<Store> Stores => Set<Store>();
+
+    public DbSet<Announcement> Announcements => Set<Announcement>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

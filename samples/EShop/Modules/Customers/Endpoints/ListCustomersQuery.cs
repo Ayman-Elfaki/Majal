@@ -19,18 +19,17 @@ public static class ListCustomersQuery
 
     [Tags("Customers")]
     [WolverineGet("/customers")]
-    public static async Task<IResult> List(string? search, [FromServices] EShopDbContext db, CancellationToken ct)
+    public static async Task<IResult> List(
+        string? search,
+        int? minOrders,
+        [FromServices] EShopDbContext db,
+        CancellationToken ct)
     {
-        var query = db.Customers.AsNoTracking();
-        if (!string.IsNullOrWhiteSpace(search))
-        {
-            var pattern = LikePattern.Contains(search);
-            query = query.Where(c =>
-                EF.Functions.Like((string)c.Name, pattern, LikePattern.Escape) ||
-                EF.Functions.Like((string)c.Email, pattern, LikePattern.Escape));
-        }
-
-        var customers = await query.ToListAsync(ct);
+        var customers = await db.Customers
+            .AsNoTracking()
+            .Search(search)
+            .WhereIf(minOrders.HasValue, c => c.OrdersPlaced >= minOrders!.Value)
+            .ToListAsync(ct);
 
         var results = customers.Select(c => new
         {

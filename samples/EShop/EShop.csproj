@@ -32,6 +32,7 @@
         <PackageReference Include="Majal"  />
         <PackageReference Include="Majal.EntityFrameworkCore" />
         <PackageReference Include="Majal.AspNetCore" />
+        <PackageReference Include="Majal.DataProtection" />
     </ItemGroup>
 
 </Project>

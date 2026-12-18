@@ -42,6 +42,12 @@ public static class CreateCategoryCommand
         CancellationToken ct)
     {
         var category = dtos.ToEntity();
+        await db.Categories.EnsureUniqueAsync(
+            c => c.Name == category.Name,
+            except: null,
+            message: "A category with this name already exists.",
+            code: "duplicate_category_name",
+            cancellationToken: ct);
         db.Categories.Add(category);
         await db.SaveChangesAsync(ct);
 

@@ -8,7 +8,7 @@ namespace EShop.Modules.Products.Entities;
 /// <c>IDomainEvent</c> type) combined with <c>[SoftDeletable]</c>, <c>[Auditable]</c> and <c>[Sortable]</c>.
 /// </summary>
 [Aggregate]
-[SoftDeletable, Auditable, Sortable]
+[SoftDeletable, Auditable, Sortable, Cached("catalog", "products")]
 public abstract partial class Product
 {
     public uint StockQuantity { get; protected set; }

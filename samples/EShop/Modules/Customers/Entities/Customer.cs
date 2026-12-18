@@ -15,7 +15,9 @@ public abstract record CustomerEvent : IDomainEvent;
 public partial class Customer
 {
     public Guid Id { get; private init; }
+    [Searchable]
     public CustomerName Name { get; private init; } = default!;
+    [Searchable]
     public CustomerEmail Email { get; private init; } = default!;
 
     /// <summary>How many orders the customer placed, counted by <c>CountCustomerOrders</c> in the order's own save.</summary>

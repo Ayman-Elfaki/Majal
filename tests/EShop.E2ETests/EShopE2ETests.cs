@@ -3,11 +3,18 @@ using System.Net.Http.Json;
 using System.Text.Json.Nodes;
 using EShop.Modules.Categories.Entities;
 using EShop.Modules.Categories.ValueObjects;
+using EShop.Modules.Customers.Entities;
+using EShop.Modules.Customers.ValueObjects;
+using EShop.Modules.Orders.Entities;
 using EShop.Modules.Products.Entities;
 using EShop.Modules.Products.ValueObjects;
+using EShop.Modules.Stores.Entities;
 using EShop.Persistence;
+using EShop.Services;
+using Majal;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace EShop.E2ETests;
@@ -446,5 +453,223 @@ public class EShopE2ETests : IClassFixture<EShopApplicationFactory>
             Assert.Equal(["placed", "paid"], history.Select(e => e!["event"]!.GetValue<string>()));
             Assert.Equal("Card captured", history[1]!["note"]!.GetValue<string>());
         }
+    }
+
+    [Fact]
+    public async Task Stores_EncryptsWebhookSecret_StoresTierAsNumber_AndFiltersByScope()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var invalidator = _factory.Services.GetRequiredService<InMemoryCacheInvalidator>();
+
+        var createOne = await _client.PostAsJsonAsync("/stores", new
+        {
+            Name = "Riyadh Flagship",
+            DisplayName = new { Ar = "متجر الرياض", En = "Riyadh Store" },
+            Tier = "Flagship",
+            Metadata = new { Region = "ME", SupportsPickup = true },
+            WebhookSecret = "whsec_super_secret_value"
+        }, ct);
+        Assert.Equal(HttpStatusCode.Created, createOne.StatusCode);
+        var storeOne = (await createOne.Content.ReadFromJsonAsync<JsonObject>(ct))!;
+        var storeOneId = storeOne["id"]!.GetValue<Guid>();
+        Assert.Equal("whsec_super_secret_value", storeOne["webhookSecret"]!.GetValue<string>());
+        Assert.Contains("stores", invalidator.InvalidatedTags);
+
+        var createTwo = await _client.PostAsJsonAsync("/stores", new
+        {
+            Name = "Jeddah Outlet",
+            DisplayName = new { Ar = "متجر جدة", En = "Jeddah Store" },
+            Tier = "Outlet",
+            Metadata = new { Region = "ME", SupportsPickup = false },
+            WebhookSecret = "whsec_other"
+        }, ct);
+        Assert.Equal(HttpStatusCode.Created, createTwo.StatusCode);
+
+        // Verify raw SQLite storage: WebhookSecret is encrypted, Tier is integer, DisplayName & Metadata are JSON.
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<EShopDbContext>();
+            var conn = db.Database.GetDbConnection();
+            await conn.OpenAsync(ct);
+            await using var cmd = conn.CreateCommand();
+            cmd.CommandText = "SELECT WebhookSecret, Tier, DisplayName, Metadata FROM stores WHERE Id = $id";
+            var p = cmd.CreateParameter();
+            p.ParameterName = "$id";
+            p.Value = storeOneId.ToString().ToUpperInvariant();
+            cmd.Parameters.Add(p);
+
+            await using var reader = await cmd.ExecuteReaderAsync(ct);
+            Assert.True(await reader.ReadAsync(ct));
+            Assert.NotEqual("whsec_super_secret_value", reader.GetString(0));
+            Assert.Equal((long)StoreTier.Flagship, reader.GetInt64(1));
+            Assert.Contains("Riyadh Store", reader.GetString(2));
+            Assert.Contains("ME", reader.GetString(3));
+        }
+
+        // Duplicate store name hits EnsureUniqueAsync -> 422 duplicate_store_name.
+        var dupStore = await _client.PostAsJsonAsync("/stores", new
+        {
+            Name = "Riyadh Flagship",
+            DisplayName = new { Ar = "متجر", En = "Dup" },
+            Tier = "Standard"
+        }, ct);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, dupStore.StatusCode);
+        Assert.Equal("duplicate_store_name", (await dupStore.Content.ReadFromJsonAsync<JsonObject>(ct))!["code"]!.GetValue<string>());
+
+        // Announcements: one store-scoped, one global, and verify EnsureReferencesExistAsync on unknown storeId.
+        var badAnnouncement = await _client.PostAsJsonAsync("/announcements", new
+        {
+            StoreId = Guid.CreateVersion7(),
+            Title = new { Ar = "اختبار", En = "Bad" }
+        }, ct);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, badAnnouncement.StatusCode);
+        Assert.Equal("unknown_store", (await badAnnouncement.Content.ReadFromJsonAsync<JsonObject>(ct))!["code"]!.GetValue<string>());
+
+        var scopedAnn = await _client.PostAsJsonAsync("/announcements", new
+        {
+            StoreId = storeOneId,
+            Title = new { Ar = "خاص بالرياض", En = "Riyadh Only" },
+            Summary = new { Ar = (string?)null, En = "Pickup open" }
+        }, ct);
+        Assert.Equal(HttpStatusCode.Created, scopedAnn.StatusCode);
+
+        var globalAnn = await _client.PostAsJsonAsync("/announcements", new
+        {
+            StoreId = (Guid?)null,
+            Title = new { Ar = "عام", En = "Global News" }
+        }, ct);
+        Assert.Equal(HttpStatusCode.Created, globalAnn.StatusCode);
+
+        // Restricted scope sees only Riyadh Store + global announcements.
+        using var restrictedReq = new HttpRequestMessage(HttpMethod.Get, "/stores");
+        restrictedReq.Headers.Add(HttpDataScope.HeaderName, storeOneId.ToString());
+        var restrictedStores = await (await _client.SendAsync(restrictedReq, ct)).Content.ReadFromJsonAsync<JsonArray>(ct);
+        Assert.Single(restrictedStores!);
+        Assert.Equal(storeOneId, restrictedStores![0]!["id"]!.GetValue<Guid>());
+
+        using var annReq = new HttpRequestMessage(HttpMethod.Get, "/announcements");
+        annReq.Headers.Add(HttpDataScope.HeaderName, storeOneId.ToString());
+        var visibleAnns = await (await _client.SendAsync(annReq, ct)).Content.ReadFromJsonAsync<JsonArray>(ct);
+        Assert.Equal(2, visibleAnns!.Count);
+    }
+
+    [Fact]
+    public async Task Products_RestoreAndMove_AndInvalidatesCacheTags()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var invalidator = _factory.Services.GetRequiredService<InMemoryCacheInvalidator>();
+
+        Guid productId;
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<EShopDbContext>();
+            var category = Category.Create(
+                CategoryName.Create("Restore Cat"),
+                [CategoryTranslation.Create("For restore", "en-US")]);
+            var product = PhysicalProduct.Create(
+                ProductSku.Create("RESTORE-01"),
+                Money.Create(15.00m, "USD"),
+                category,
+                ProductTags.Create(["restore"]),
+                [ProductTranslation.Create("Restorable", "Item", "en-US")],
+                1.0m,
+                5u);
+            db.Categories.Add(category);
+            db.Products.Add(product);
+            await db.SaveChangesAsync(ct);
+            productId = product.Id;
+        }
+
+        var deleteResp = await _client.DeleteAsync($"/products/{productId}", ct);
+        Assert.Equal(HttpStatusCode.NoContent, deleteResp.StatusCode);
+
+        Assert.Contains("catalog", invalidator.InvalidatedTags);
+        Assert.Contains("products", invalidator.InvalidatedTags);
+
+        var restoreResp = await _client.PostAsync($"/products/{productId}/restore", null, ct);
+        Assert.Equal(HttpStatusCode.NoContent, restoreResp.StatusCode);
+
+        var moveResp = await _client.PatchAsJsonAsync($"/products/{productId}/move", new { sortOrder = 42 }, ct);
+        Assert.Equal(HttpStatusCode.NoContent, moveResp.StatusCode);
+
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<EShopDbContext>();
+            var reloaded = await db.Products.GetAsync(productId, ct);
+            Assert.Null(reloaded.DeletedAt);
+            Assert.Equal(42, reloaded.SortOrder);
+        }
+    }
+
+    [Fact]
+    public async Task Orders_GetOwned_AndEncapsulatedAddLineCallsTouch()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        Guid ownerId, otherId, orderId;
+        uint versionBefore;
+
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<EShopDbContext>();
+            var category = Category.Create(
+                CategoryName.Create("Owned Cat"),
+                [CategoryTranslation.Create("For owned", "en-US")]);
+            var product = PhysicalProduct.Create(
+                ProductSku.Create("OWN-01"),
+                Money.Create(12.00m, "USD"),
+                category,
+                ProductTags.Create(["owned"]),
+                [ProductTranslation.Create("Owned Item", "Item", "en-US")],
+                1.0m,
+                5u);
+            var owner = Customer.Create(CustomerName.Create("Owner One"), CustomerEmail.Create("owner@example.com"));
+            var other = Customer.Create(CustomerName.Create("Other Two"), CustomerEmail.Create("other@example.com"));
+            db.Categories.Add(category);
+            db.Products.Add(product);
+            db.Customers.AddRange(owner, other);
+            await db.SaveChangesAsync(ct);
+
+            var order = Order.Create(
+                owner,
+                [OrderLine.Create(product, 1, Money.Create(12.00m, "USD"))],
+                CreditCardPayment.Create("Owner One", "4242"),
+                DateTimeOffset.UtcNow);
+            db.Orders.Add(order);
+            await db.SaveChangesAsync(ct);
+
+            ownerId = owner.Id;
+            otherId = other.Id;
+            orderId = order.Id;
+            versionBefore = order.Version;
+
+            // Calling AddLine modifies the [Encapsulated] collection and calls Touch(), bumping Version.
+            order.AddLine(OrderLine.Create(product, 2, Money.Create(12.00m, "USD")));
+            await db.SaveChangesAsync(ct);
+            Assert.Equal(versionBefore + 1, order.Version);
+            Assert.Equal(2, order.LineItems.Count);
+        }
+
+        var ownedResp = await _client.GetAsync($"/customers/{ownerId}/orders/{orderId}", ct);
+        Assert.Equal(HttpStatusCode.OK, ownedResp.StatusCode);
+
+        var foreignResp = await _client.GetAsync($"/customers/{otherId}/orders/{orderId}", ct);
+        Assert.Equal(HttpStatusCode.NotFound, foreignResp.StatusCode);
+    }
+
+    [Fact]
+    public async Task Categories_DuplicateName_UsesEnsureUniqueAsync()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var payload = new
+        {
+            Name = "UniqueCatTest",
+            Translations = new[] { new { Description = "Desc", Locale = "en-US" } }
+        };
+
+        Assert.Equal(HttpStatusCode.Created, (await _client.PostAsJsonAsync("/categories", payload, ct)).StatusCode);
+
+        var dup = await _client.PostAsJsonAsync("/categories", payload, ct);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, dup.StatusCode);
+        Assert.Equal("duplicate_category_name", (await dup.Content.ReadFromJsonAsync<JsonObject>(ct))!["code"]!.GetValue<string>());
     }
 }

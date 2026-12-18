@@ -19,11 +19,13 @@ public partial class Order
 {
     /// <summary>The customer who placed the order, by id: <c>[References]</c> indexes it without a foreign key.</summary>
     [References<Customer>]
+    [ScopeKey(Filtered = false)]
     public Guid CustomerId { get; private init; }
 
     public OrderStatus Status { get; private set; }
 
-    public List<OrderLine> LineItems { get; private init; } = [];
+    [Encapsulated]
+    public partial IReadOnlyList<OrderLine> LineItems { get; }
 
     public PaymentMethod Payment { get; private init; }
 
@@ -35,14 +37,21 @@ public partial class Order
         var order = new Order
         {
             CustomerId = customer.Id,
-            LineItems = [.. lines],
             Payment = paymentMethod
         };
+        order._lineItems.AddRange(lines);
 
         // An Actor keeps the customer's id beside their name, so the step still matches them after a rename.
         order.Log(placedAt, "placed", Actor.Of((string)customer.Name, customer.Id));
         order.Raise(new OrderPlaced(order.Id, customer.Id, total));
         return order;
+    }
+
+    /// <summary>Adds a line to the order and calls <c>Touch()</c> so the aggregate version bumps and invariants run.</summary>
+    public void AddLine(OrderLine line)
+    {
+        _lineItems.Add(line);
+        Touch();
     }
 
     /// <summary>

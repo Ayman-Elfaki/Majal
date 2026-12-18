@@ -89,4 +89,34 @@ public static class GetOrderQuery
             null => throw new InvalidOperationException("TryGetAsync always returns an order or an error."),
         };
     }
+
+    /// <summary>
+    /// Reads an order owned by <paramref name="customerId"/> using <c>GetOwnedAsync</c>.
+    /// Orders belonging to another customer throw <see cref="NotFoundException"/> (404),
+    /// so callers cannot distinguish missing orders from another customer's.
+    /// </summary>
+    [Tags("Orders")]
+    [WolverineGet("/customers/{customerId:guid}/orders/{orderId:guid}")]
+    public static async Task<IResult> GetOwned(
+        Guid customerId,
+        Guid orderId,
+        [FromServices] EShopDbContext db,
+        CancellationToken ct)
+    {
+        var order = await db.Orders
+            .AsNoTracking()
+            .Include(o => o.LineItems)
+            .GetOwnedAsync(customerId, orderId, ct);
+
+        return Results.Ok(new ResponseDto
+        {
+            Id = order.Id,
+            LineIds = order.LineItems.Select(l => l.Id),
+            Status = order.Status,
+            NextStates = order.Status.NextStates(),
+            Version = order.Version,
+            Timeline = order.Timeline,
+            Order = OrderDto.FromEntity(order)
+        });
+    }
 }

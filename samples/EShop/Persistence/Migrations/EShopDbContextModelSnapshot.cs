@@ -16,7 +16,7 @@ partial class EShopDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261217215554_PaymentMethodUnion";
+    public override string LastMigrationId => "20261218192216_AllMajalFeatures";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -39,7 +39,7 @@ partial class EShopDbContextModelSnapshot : ModelSnapshot
 
                 b.HasKey("Id");
 
-                b.ToTable("Categories");
+                b.ToTable("categories", "categories");
             });
 
         modelBuilder.Entity("EShop.Modules.Categories.Entities.CategoryTranslation", b =>
@@ -64,7 +64,7 @@ partial class EShopDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("CategoryId", "Locale")
                     .IsUnique();
 
-                b.ToTable("CategoryTranslation");
+                b.ToTable("category_translations", "categories");
             });
 
         modelBuilder.Entity("EShop.Modules.Customers.Entities.Customer", b =>
@@ -91,7 +91,7 @@ partial class EShopDbContextModelSnapshot : ModelSnapshot
 
                 b.HasKey("Id");
 
-                b.ToTable("Customers");
+                b.ToTable("customers", "customers");
             });
 
         modelBuilder.Entity("EShop.Modules.Orders.Entities.Order", b =>
@@ -129,7 +129,7 @@ partial class EShopDbContextModelSnapshot : ModelSnapshot
 
                 b.HasIndex("CustomerId");
 
-                b.ToTable("Orders");
+                b.ToTable("orders", "orders");
             });
 
         modelBuilder.Entity("EShop.Modules.Orders.Entities.OrderLine", b =>
@@ -171,7 +171,7 @@ partial class EShopDbContextModelSnapshot : ModelSnapshot
 
                 b.HasIndex("SortOrder", "Id");
 
-                b.ToTable("OrderLine");
+                b.ToTable("order_lines", "orders");
             });
 
         modelBuilder.Entity("EShop.Modules.Products.Entities.Product", b =>
@@ -237,7 +237,7 @@ partial class EShopDbContextModelSnapshot : ModelSnapshot
 
                 b.HasIndex("SortOrder", "Id");
 
-                b.ToTable("Products");
+                b.ToTable("products", "catalog");
 
                 b.HasDiscriminator<string>("Kind").IsComplete(true).HasValue("Product");
 
@@ -271,7 +271,102 @@ partial class EShopDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("ProductId", "Locale")
                     .IsUnique();
 
-                b.ToTable("ProductTranslation");
+                b.ToTable("product_translations", "catalog");
+            });
+
+        modelBuilder.Entity("EShop.Modules.Stores.Entities.Announcement", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("TEXT");
+
+                b.Property<DateTimeOffset>("CreatedAt")
+                    .HasColumnType("TEXT");
+
+                b.Property<Guid?>("StoreId")
+                    .HasColumnType("TEXT");
+
+                b.Property<DateTimeOffset>("UpdatedAt")
+                    .HasColumnType("TEXT");
+
+                b.ComplexProperty(typeof(Dictionary<string, object>), "Summary", "EShop.Modules.Stores.Entities.Announcement.Summary#Localized<string>", b1 =>
+                    {
+                        b1.Property<string>("Ar");
+
+                        b1.Property<string>("En");
+
+                        b1
+                            .ToJson("Summary")
+                            .HasColumnType("TEXT");
+                    });
+
+                b.ComplexProperty(typeof(Dictionary<string, object>), "Title", "EShop.Modules.Stores.Entities.Announcement.Title#LocalizedText", b1 =>
+                    {
+                        b1.IsRequired();
+
+                        b1.Property<string>("Ar")
+                            .IsRequired();
+
+                        b1.Property<string>("En")
+                            .IsRequired();
+
+                        b1
+                            .ToJson("Title")
+                            .HasColumnType("TEXT");
+                    });
+
+                b.HasKey("Id");
+
+                b.HasIndex("StoreId");
+
+                b.ToTable("announcements", "stores");
+            });
+
+        modelBuilder.Entity("EShop.Modules.Stores.Entities.Store", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("TEXT");
+
+                b.Property<DateTimeOffset>("CreatedAt")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Metadata")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Name")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<int>("Tier")
+                    .HasColumnType("INTEGER");
+
+                b.Property<DateTimeOffset>("UpdatedAt")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("WebhookSecret")
+                    .HasColumnType("TEXT");
+
+                b.ComplexProperty(typeof(Dictionary<string, object>), "DisplayName", "EShop.Modules.Stores.Entities.Store.DisplayName#LocalizedText", b1 =>
+                    {
+                        b1.IsRequired();
+
+                        b1.Property<string>("Ar")
+                            .IsRequired();
+
+                        b1.Property<string>("En")
+                            .IsRequired();
+
+                        b1
+                            .ToJson("DisplayName")
+                            .HasColumnType("TEXT");
+                    });
+
+                b.HasKey("Id");
+
+                b.HasIndex("Name")
+                    .IsUnique();
+
+                b.ToTable("stores", "stores");
             });
 
         modelBuilder.Entity("EShop.Modules.Products.Entities.DigitalProduct", b =>
