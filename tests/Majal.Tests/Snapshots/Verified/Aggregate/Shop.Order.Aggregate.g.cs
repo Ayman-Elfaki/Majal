@@ -28,14 +28,26 @@ partial class Order : global::Majal.IAggregate<global::Shop.OrderEvent>
         return events;
     }
 
-    /// <inheritdoc />
-    public global::System.Boolean ConsumeTouched()
+    global::System.Boolean global::Majal.IAggregate.ConsumeTouched()
     {
         if (!_touched) return false;
 
         _touched = false;
         return true;
     }
+
+    void global::Majal.IAggregate.EnsureInvariants()
+    {
+        EnsureInvariants();
+    }
+
+    /// <summary>
+    /// Checks the rules that must hold whenever the aggregate is saved, however it got there. Implement it as
+    /// <c>partial void EnsureInvariants()</c> and throw a <see cref="global::Majal.DomainException"/> (or use
+    /// <see cref="global::Majal.Guard"/>) when one is broken; the EF Core integration calls it for every added,
+    /// changed or touched aggregate before anything is written.
+    /// </summary>
+    partial void EnsureInvariants();
 
     void global::Majal.IAggregate.IncrementVersion()
     {

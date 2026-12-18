@@ -16,8 +16,20 @@
 - **Irregular plurals.** `options.Tables.Pluralize` names tables whose last word has an irregular plural.
 - **Your own exception for missing references.** `EnsureReferencesExistAsync` takes a factory, or uses the context's
   `IMissingReferenceErrors`, to throw the application's own exception.
+- **Aggregate invariants checked on save.** Aggregates get a `partial void EnsureInvariants()` to implement once with
+  the rules that must hold however the aggregate changed. `MajalSaveChangesInterceptor` calls it for every added,
+  modified or touched aggregate, after the reactions and before anything is written, and a broken rule aborts the
+  save. See [Invariants](docs/aggregates.md#invariants).
+- **MJ021: aggregates reference other aggregates by id.** An info analyzer reports a navigation from an entity or
+  aggregate to another aggregate root, and points to `[References<T>]` instead.
 - **Your own exception for blank localized text.** `TranslatableOptions.RequiredTextException` names the exception the
   generated `LocalizedText` throws.
+
+### Changed
+
+- `ConsumeTouched()` is implemented explicitly, like `IncrementVersion()`, so it is no longer part of an aggregate's
+  own API: call it through `IAggregate`. `IAggregate` has a new member, `EnsureInvariants()`, which aggregates that
+  implement the interface by hand must add.
 
 ### Removed
 

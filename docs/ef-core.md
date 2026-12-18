@@ -603,6 +603,8 @@ For inline `LocalizedText` and `Localized<T>` values, see the [Translatables Gui
 | `OptionalLocalizedText`, `OptionalLocalizedText.Empty` | `Localized<string?>`, `Localized<string?>.Empty` (same JSON, so no migration) |
 | `new TableNamingConvention(naming)` | `new TableNamingConvention(new TableNamingOptions { Fallback = naming })` |
 | `[Entity, Aggregate]` required together | `[Aggregate]` now implies `[Entity]`; `[Entity<TId>]` remains optional for custom id types |
+| `aggregate.ConsumeTouched()` (public on the aggregate) | `((IAggregate)aggregate).ConsumeTouched()`; only save interceptors need it |
+| `IAggregate` implemented by hand | Also implement `void EnsureInvariants()` (empty when the aggregate has no rules) |
 
 Columns change name and type (`ArchivedOn` → `DeletedAt`, `Ordinal` → `SortOrder`, `CreatedOn` → `CreatedAt`, plus
 `Version` on aggregates), so add a migration. Keep `[assembly: EntityOptions(DefaultIdType = typeof(int))]` if your
