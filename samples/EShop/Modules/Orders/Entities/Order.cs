@@ -46,6 +46,16 @@ public partial class Order
     }
 
     /// <summary>
+    /// The rules every saved order keeps, whichever method changed it. Majal's EF Core integration runs this on save,
+    /// after the domain event reactions and before anything is written.
+    /// </summary>
+    partial void EnsureInvariants()
+    {
+        Guard.Against(LineItems.Count == 0, "An order needs at least one line.", "order_without_lines");
+        Guard.Against(LineItems.Any(l => l.Quantity == 0), "Every order line needs a positive quantity.", "order_line_quantity");
+    }
+
+    /// <summary>
     /// Moves the order to <paramref name="target"/>. The generated <c>TransitionTo</c> throws a
     /// <see cref="DomainException"/> (code <c>invalid_order_status_transition</c>) for a move the enum doesn't declare,
     /// and allows staying put, so repeating a request is harmless and logs nothing.

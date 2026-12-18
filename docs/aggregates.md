@@ -64,14 +64,86 @@ partial class Cart : global::Majal.IAggregate<global::Majal.IDomainEvent>
 
     public IReadOnlyCollection<IDomainEvent> DomainEvents { get; }
     public IReadOnlyList<IDomainEvent> DequeueDomainEvents();   // returns and clears the queue
-    public bool ConsumeTouched();                               // read and reset by the EF Core interceptor
-
     protected void Raise(IDomainEvent domainEvent);
     protected void Touch();
+    partial void EnsureInvariants();                            // yours to implement, see below
+
+    // Save plumbing, implemented explicitly so it isn't part of the aggregate's own API:
+    bool IAggregate.ConsumeTouched();                           // read and reset by the EF Core interceptor
+    void IAggregate.EnsureInvariants();                         // calls your EnsureInvariants()
+    void IAggregate.IncrementVersion();
 }
 ```
 
-`Raise` and `Touch` are `protected`: only the aggregate decides what happened to it.
+`Raise` and `Touch` are `protected`: only the aggregate decides what happened to it. `ConsumeTouched`,
+`EnsureInvariants` and `IncrementVersion` are reached only through `IAggregate`, so application code can't call them
+on an `Order` by accident.
+
+## Invariants
+
+An invariant is a rule that must hold whenever the aggregate is saved, whichever of its methods changed it: an order
+has at least one line, a basket holds at most three lines, a wallet's balance never goes below zero. Checking it in
+every method repeats it, and a new method can forget it. Implement the generated `partial void EnsureInvariants()`
+once instead, and throw a `DomainException` (or use `Guard`) when a rule is broken:
+
+```csharp
+[Aggregate]
+public sealed partial class Order
+{
+    private readonly List<OrderLine> _lines = [];
+
+    partial void EnsureInvariants()
+    {
+        Guard.Against(_lines.Count == 0, "An order needs at least one line.", "order_without_lines");
+        Guard.Against(_lines.Sum(l => l.Quantity) > 100, "An order holds at most 100 items.", "order_too_large");
+    }
+}
+```
+
+With the EF Core integration, `MajalSaveChangesInterceptor` calls it on every save for each aggregate that is added,
+modified, or touched (`Touch()`), after the domain event reactions have run and before any row is written or stamped.
+A broken rule aborts the whole save and leaves the change tracker as the command left it, so the command can fix the
+aggregate and save again. Aggregates the save doesn't write are not checked, so rows stored before a rule existed
+don't fail unrelated commands.
+
+Keep checks that need only the arguments (a blank name, a negative amount) in the method or value object that takes
+them: they fail earlier, closer to the cause. `EnsureInvariants` is for rules about the aggregate as a whole.
+
+The rules read the aggregate as it is loaded, so **load the aggregate whole**. A query that leaves out a child
+collection gives `EnsureInvariants` an empty list. Configure the children to load with the root, as the EShop sample
+does for an order's lines:
+
+```csharp
+builder.Navigation(o => o.LineItems).AutoInclude();
+```
+
+Without the EF Core integration (or with your own save interceptor), call `((IAggregate)aggregate).EnsureInvariants()`
+before writing. An aggregate that doesn't implement the partial method has no rules, and the call does nothing.
+
+## Referencing other aggregates
+
+An aggregate is a consistency boundary: one command changes one aggregate, and other aggregates are referenced by
+id. A navigation from one root to another (or from a child to another root) lets a command load, change and save both
+in one transaction, so the boundary stops meaning anything. The analyzer `MJ021` (info) reports it:
+
+```csharp
+[Aggregate]
+public partial class Order
+{
+    public Customer Customer { get; private set; }         // MJ021: Customer is another aggregate
+
+    [References<Customer>]
+    public Guid CustomerId { get; private set; }            // instead: by id
+}
+```
+
+Navigations to the entity's own type (a tree, such as a category's parent) and from a child entity back to the root
+that holds it are fine. Raise it to a warning in `.editorconfig` to enforce the rule:
+
+```ini
+[*.cs]
+dotnet_diagnostic.MJ021.severity = warning
+```
 
 ## With EF Core
 

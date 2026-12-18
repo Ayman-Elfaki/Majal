@@ -458,12 +458,13 @@ still the default, such as an `int` id before the first save) is equal only to i
 
 ## Encapsulation
 
-An entity is in charge of its own state. Two analyzers suggest it (both `Info` by default):
+An entity is in charge of its own state. Three analyzers suggest it (both `Info` by default):
 
 | Rule | Reports | Instead |
 | --- | --- | --- |
 | MJ017 | A public `set` or `init` accessor on an `[Entity]` or `[Aggregate]` (or a type derived from one) | A method that keeps the rules, with a `private set`. The code fix makes the accessor private. |
 | MJ018 | A public constructor (or primary constructor) on a concrete entity | A static factory (`Create`) that validates its input, and a private constructor for EF Core. |
+| MJ021 | A navigation (or collection) from an entity or aggregate to another aggregate root | Its id, marked `[References<T>]` (see [Aggregates](aggregates.md#referencing-other-aggregates)). |
 
 A setter an interface requires, a static property, a `required` member (no code fix) and the constructors of an
 abstract entity are left alone. To enforce the rules, raise them in `.editorconfig`:
@@ -472,6 +473,7 @@ abstract entity are left alone. To enforce the rules, raise them in `.editorconf
 [*.cs]
 dotnet_diagnostic.MJ017.severity = warning
 dotnet_diagnostic.MJ018.severity = warning
+dotnet_diagnostic.MJ021.severity = warning
 ```
 
 ## Foreign keys
@@ -597,14 +599,86 @@ partial class Cart : global::Majal.IAggregate<global::Majal.IDomainEvent>
 
     public IReadOnlyCollection<IDomainEvent> DomainEvents { get; }
     public IReadOnlyList<IDomainEvent> DequeueDomainEvents();   // returns and clears the queue
-    public bool ConsumeTouched();                               // read and reset by the EF Core interceptor
-
     protected void Raise(IDomainEvent domainEvent);
     protected void Touch();
+    partial void EnsureInvariants();                            // yours to implement, see below
+
+    // Save plumbing, implemented explicitly so it isn't part of the aggregate's own API:
+    bool IAggregate.ConsumeTouched();                           // read and reset by the EF Core interceptor
+    void IAggregate.EnsureInvariants();                         // calls your EnsureInvariants()
+    void IAggregate.IncrementVersion();
 }
 ```
 
-`Raise` and `Touch` are `protected`: only the aggregate decides what happened to it.
+`Raise` and `Touch` are `protected`: only the aggregate decides what happened to it. `ConsumeTouched`,
+`EnsureInvariants` and `IncrementVersion` are reached only through `IAggregate`, so application code can't call them
+on an `Order` by accident.
+
+## Invariants
+
+An invariant is a rule that must hold whenever the aggregate is saved, whichever of its methods changed it: an order
+has at least one line, a basket holds at most three lines, a wallet's balance never goes below zero. Checking it in
+every method repeats it, and a new method can forget it. Implement the generated `partial void EnsureInvariants()`
+once instead, and throw a `DomainException` (or use `Guard`) when a rule is broken:
+
+```csharp
+[Aggregate]
+public sealed partial class Order
+{
+    private readonly List<OrderLine> _lines = [];
+
+    partial void EnsureInvariants()
+    {
+        Guard.Against(_lines.Count == 0, "An order needs at least one line.", "order_without_lines");
+        Guard.Against(_lines.Sum(l => l.Quantity) > 100, "An order holds at most 100 items.", "order_too_large");
+    }
+}
+```
+
+With the EF Core integration, `MajalSaveChangesInterceptor` calls it on every save for each aggregate that is added,
+modified, or touched (`Touch()`), after the domain event reactions have run and before any row is written or stamped.
+A broken rule aborts the whole save and leaves the change tracker as the command left it, so the command can fix the
+aggregate and save again. Aggregates the save doesn't write are not checked, so rows stored before a rule existed
+don't fail unrelated commands.
+
+Keep checks that need only the arguments (a blank name, a negative amount) in the method or value object that takes
+them: they fail earlier, closer to the cause. `EnsureInvariants` is for rules about the aggregate as a whole.
+
+The rules read the aggregate as it is loaded, so **load the aggregate whole**. A query that leaves out a child
+collection gives `EnsureInvariants` an empty list. Configure the children to load with the root, as the EShop sample
+does for an order's lines:
+
+```csharp
+builder.Navigation(o => o.LineItems).AutoInclude();
+```
+
+Without the EF Core integration (or with your own save interceptor), call `((IAggregate)aggregate).EnsureInvariants()`
+before writing. An aggregate that doesn't implement the partial method has no rules, and the call does nothing.
+
+## Referencing other aggregates
+
+An aggregate is a consistency boundary: one command changes one aggregate, and other aggregates are referenced by
+id. A navigation from one root to another (or from a child to another root) lets a command load, change and save both
+in one transaction, so the boundary stops meaning anything. The analyzer `MJ021` (info) reports it:
+
+```csharp
+[Aggregate]
+public partial class Order
+{
+    public Customer Customer { get; private set; }         // MJ021: Customer is another aggregate
+
+    [References<Customer>]
+    public Guid CustomerId { get; private set; }            // instead: by id
+}
+```
+
+Navigations to the entity's own type (a tree, such as a category's parent) and from a child entity back to the root
+that holds it are fine. Raise it to a warning in `.editorconfig` to enforce the rule:
+
+```ini
+[*.cs]
+dotnet_diagnostic.MJ021.severity = warning
+```
 
 ## With EF Core
 
@@ -2123,6 +2197,8 @@ For inline `LocalizedText` and `Localized<T>` values, see the [Translatables Gui
 | `OptionalLocalizedText`, `OptionalLocalizedText.Empty` | `Localized<string?>`, `Localized<string?>.Empty` (same JSON, so no migration) |
 | `new TableNamingConvention(naming)` | `new TableNamingConvention(new TableNamingOptions { Fallback = naming })` |
 | `[Entity, Aggregate]` required together | `[Aggregate]` now implies `[Entity]`; `[Entity<TId>]` remains optional for custom id types |
+| `aggregate.ConsumeTouched()` (public on the aggregate) | `((IAggregate)aggregate).ConsumeTouched()`; only save interceptors need it |
+| `IAggregate` implemented by hand | Also implement `void EnsureInvariants()` (empty when the aggregate has no rules) |
 
 Columns change name and type (`ArchivedOn` → `DeletedAt`, `Ordinal` → `SortOrder`, `CreatedOn` → `CreatedAt`, plus
 `Version` on aggregates), so add a migration. Keep `[assembly: EntityOptions(DefaultIdType = typeof(int))]` if your

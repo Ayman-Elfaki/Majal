@@ -109,10 +109,24 @@ public sealed partial class Basket
 
     public void Rename(string owner) => Owner = owner;
 
-    public void Add(string product)
+    public BasketLine Add(string product)
     {
-        _lines.Add(BasketLine.For(product));
+        var line = BasketLine.For(product);
+        _lines.Add(line);
         Touch();
+        return line;
+    }
+
+    // Only for the test that shows a failed save keeps the touched marker: real methods call Touch().
+    public void UndoLastLineWithoutTouching() => _lines.RemoveAt(_lines.Count - 1);
+
+    public const int MaxLines = 3;
+
+    // Checked on every save of a changed basket, so neither Rename nor Add needs to repeat it.
+    partial void EnsureInvariants()
+    {
+        Guard.NotBlank(Owner, nameof(Owner), "basket_owner_required");
+        Guard.Against(_lines.Count > MaxLines, $"A basket holds at most {MaxLines} lines.", "basket_too_many_lines");
     }
 }
 
