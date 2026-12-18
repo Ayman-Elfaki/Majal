@@ -104,4 +104,64 @@ public class OutcomeFunctionalTests
         Assert.Equal(OrderStatusTransitions.InvalidTransitionCode, error.Code);
         Assert.NotNull(error.Details);
     }
+
+    [Fact]
+    public async Task OutcomeCombinators_TransformChainAndFallback()
+    {
+        Outcome<int> ok = 10;
+        Outcome<int> domainErr = new DomainError("bad", "Bad input.", DomainErrorKind.Rule);
+        Outcome<int> notFound = NotFoundError.For<ValidatedCode>(5);
+
+        Assert.False(ok.Failed);
+        Assert.True(domainErr.Failed);
+        Assert.True(notFound.Failed);
+
+        var tapped = 0;
+        Assert.Equal(20, ok.Tap(v => tapped = v).Map(v => v * 2).GetValueOrThrow());
+        Assert.Equal(10, tapped);
+
+        Assert.Equal(10, domainErr.Tap(_ => tapped = 99).GetValueOrDefault(10));
+        Assert.Equal(10, tapped);
+        Assert.Equal(77, notFound.GetValueOrElse(() => 77));
+
+        var bound = ok.Bind<string>(v => v > 5 ? $"n={v}" : new DomainError("small", "Too small."));
+        Assert.Equal("n=10", bound.GetValueOrThrow());
+        Assert.IsType<DomainError>(domainErr.Bind<string>(v => $"n={v}").Value);
+        Assert.IsType<NotFoundError>(notFound.Bind<string>(v => $"n={v}").Value);
+
+        var mappedAsync = await ok.MapAsync(async v =>
+        {
+            await Task.Yield();
+            return v + 5;
+        });
+        Assert.Equal(15, mappedAsync.GetValueOrThrow());
+
+        var boundAsync = await ok.BindAsync(async v =>
+        {
+            await Task.Yield();
+            return new Outcome<string>($"ok:{v}");
+        });
+        Assert.Equal("ok:10", boundAsync.GetValueOrThrow());
+
+        var chained = await Task.FromResult(ok)
+            .MapAsync(v => v * 3)
+            .BindAsync(v => new Outcome<int>(v + 1))
+            .MapAsync(async v =>
+            {
+                await Task.Yield();
+                return $"final:{v}";
+            })
+            .BindAsync(async s =>
+            {
+                await Task.Yield();
+                return new Outcome<string>(s.ToUpperInvariant());
+            });
+        Assert.Equal("FINAL:31", chained.GetValueOrThrow());
+
+        var propagated = await Task.FromResult(domainErr)
+            .MapAsync(v => v * 3)
+            .BindAsync(v => new Outcome<int>(v + 1));
+        Assert.True(propagated.Failed);
+        Assert.Equal("bad", Assert.IsType<DomainError>(propagated.Value).Code);
+    }
 }

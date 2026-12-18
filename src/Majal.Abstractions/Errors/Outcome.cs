@@ -83,6 +83,9 @@ public union Outcome<T>(T, DomainError, NotFoundError)
     /// <summary>Whether it holds a <typeparamref name="T"/>.</summary>
     public bool Succeeded => Value is T;
 
+    /// <summary>Whether it holds a <see cref="DomainError"/> or <see cref="NotFoundError"/> rather than a <typeparamref name="T"/>.</summary>
+    public bool Failed => !Succeeded;
+
     /// <summary>Gets the <typeparamref name="T"/> value when <see cref="Succeeded"/> is <see langword="true"/>.</summary>
     public bool TryGetValue([MaybeNullWhen(false)] out T value)
     {
@@ -94,6 +97,82 @@ public union Outcome<T>(T, DomainError, NotFoundError)
 
         value = default;
         return false;
+    }
+
+    /// <summary>Transforms the <typeparamref name="T"/> value with <paramref name="map"/>, propagating any error unchanged.</summary>
+    public Outcome<TResult> Map<TResult>(Func<T, TResult> map)
+    {
+        if (map is null) throw new ArgumentNullException(nameof(map));
+
+        return Value switch
+        {
+            T value => new Outcome<TResult>(map(value)),
+            DomainError error => error,
+            NotFoundError missing => missing,
+            _ => throw new InvalidOperationException($"The {nameof(Outcome<T>)}<{typeof(T).Name}> holds nothing."),
+        };
+    }
+
+    /// <summary>Chains another outcome-producing operation when this outcome holds a <typeparamref name="T"/>, propagating any error unchanged.</summary>
+    public Outcome<TResult> Bind<TResult>(Func<T, Outcome<TResult>> bind)
+    {
+        if (bind is null) throw new ArgumentNullException(nameof(bind));
+
+        return Value switch
+        {
+            T value => bind(value),
+            DomainError error => error,
+            NotFoundError missing => missing,
+            _ => throw new InvalidOperationException($"The {nameof(Outcome<T>)}<{typeof(T).Name}> holds nothing."),
+        };
+    }
+
+    /// <summary>Asynchronously transforms the <typeparamref name="T"/> value with <paramref name="map"/>, propagating any error unchanged.</summary>
+    public async Task<Outcome<TResult>> MapAsync<TResult>(Func<T, Task<TResult>> map)
+    {
+        if (map is null) throw new ArgumentNullException(nameof(map));
+
+        return Value switch
+        {
+            T value => new Outcome<TResult>(await map(value).ConfigureAwait(false)),
+            DomainError error => error,
+            NotFoundError missing => missing,
+            _ => throw new InvalidOperationException($"The {nameof(Outcome<T>)}<{typeof(T).Name}> holds nothing."),
+        };
+    }
+
+    /// <summary>Asynchronously chains another outcome-producing operation when this outcome holds a <typeparamref name="T"/>, propagating any error unchanged.</summary>
+    public async Task<Outcome<TResult>> BindAsync<TResult>(Func<T, Task<Outcome<TResult>>> bind)
+    {
+        if (bind is null) throw new ArgumentNullException(nameof(bind));
+
+        return Value switch
+        {
+            T value => await bind(value).ConfigureAwait(false),
+            DomainError error => error,
+            NotFoundError missing => missing,
+            _ => throw new InvalidOperationException($"The {nameof(Outcome<T>)}<{typeof(T).Name}> holds nothing."),
+        };
+    }
+
+    /// <summary>Runs <paramref name="action"/> when this outcome holds a <typeparamref name="T"/>, and returns this outcome unchanged.</summary>
+    public Outcome<T> Tap(Action<T> action)
+    {
+        if (action is null) throw new ArgumentNullException(nameof(action));
+
+        if (Value is T value) action(value);
+        return this;
+    }
+
+    /// <summary>Returns the <typeparamref name="T"/> value when <see cref="Succeeded"/> is <see langword="true"/>; otherwise <paramref name="defaultValue"/>.</summary>
+    public T GetValueOrDefault(T defaultValue) => Value is T value ? value : defaultValue;
+
+    /// <summary>Returns the <typeparamref name="T"/> value when <see cref="Succeeded"/> is <see langword="true"/>; otherwise calls <paramref name="fallback"/>.</summary>
+    public T GetValueOrElse(Func<T> fallback)
+    {
+        if (fallback is null) throw new ArgumentNullException(nameof(fallback));
+
+        return Value is T value ? value : fallback();
     }
 
     /// <summary>Matches whichever state this outcome holds.</summary>
@@ -159,6 +238,9 @@ public readonly struct Outcome<T>
     /// <summary>Whether it holds a <typeparamref name="T"/>.</summary>
     public bool Succeeded => Value is T;
 
+    /// <summary>Whether it holds a <see cref="DomainError"/> or <see cref="NotFoundError"/> rather than a <typeparamref name="T"/>.</summary>
+    public bool Failed => !Succeeded;
+
     /// <summary>Gets the <typeparamref name="T"/> value when <see cref="Succeeded"/> is <see langword="true"/>.</summary>
     public bool TryGetValue([MaybeNullWhen(false)] out T value)
     {
@@ -170,6 +252,82 @@ public readonly struct Outcome<T>
 
         value = default;
         return false;
+    }
+
+    /// <summary>Transforms the <typeparamref name="T"/> value with <paramref name="map"/>, propagating any error unchanged.</summary>
+    public Outcome<TResult> Map<TResult>(Func<T, TResult> map)
+    {
+        if (map is null) throw new ArgumentNullException(nameof(map));
+
+        return Value switch
+        {
+            T value => new Outcome<TResult>(map(value)),
+            DomainError error => error,
+            NotFoundError missing => missing,
+            _ => throw new InvalidOperationException($"The {nameof(Outcome<T>)}<{typeof(T).Name}> holds nothing."),
+        };
+    }
+
+    /// <summary>Chains another outcome-producing operation when this outcome holds a <typeparamref name="T"/>, propagating any error unchanged.</summary>
+    public Outcome<TResult> Bind<TResult>(Func<T, Outcome<TResult>> bind)
+    {
+        if (bind is null) throw new ArgumentNullException(nameof(bind));
+
+        return Value switch
+        {
+            T value => bind(value),
+            DomainError error => error,
+            NotFoundError missing => missing,
+            _ => throw new InvalidOperationException($"The {nameof(Outcome<T>)}<{typeof(T).Name}> holds nothing."),
+        };
+    }
+
+    /// <summary>Asynchronously transforms the <typeparamref name="T"/> value with <paramref name="map"/>, propagating any error unchanged.</summary>
+    public async Task<Outcome<TResult>> MapAsync<TResult>(Func<T, Task<TResult>> map)
+    {
+        if (map is null) throw new ArgumentNullException(nameof(map));
+
+        return Value switch
+        {
+            T value => new Outcome<TResult>(await map(value).ConfigureAwait(false)),
+            DomainError error => error,
+            NotFoundError missing => missing,
+            _ => throw new InvalidOperationException($"The {nameof(Outcome<T>)}<{typeof(T).Name}> holds nothing."),
+        };
+    }
+
+    /// <summary>Asynchronously chains another outcome-producing operation when this outcome holds a <typeparamref name="T"/>, propagating any error unchanged.</summary>
+    public async Task<Outcome<TResult>> BindAsync<TResult>(Func<T, Task<Outcome<TResult>>> bind)
+    {
+        if (bind is null) throw new ArgumentNullException(nameof(bind));
+
+        return Value switch
+        {
+            T value => await bind(value).ConfigureAwait(false),
+            DomainError error => error,
+            NotFoundError missing => missing,
+            _ => throw new InvalidOperationException($"The {nameof(Outcome<T>)}<{typeof(T).Name}> holds nothing."),
+        };
+    }
+
+    /// <summary>Runs <paramref name="action"/> when this outcome holds a <typeparamref name="T"/>, and returns this outcome unchanged.</summary>
+    public Outcome<T> Tap(Action<T> action)
+    {
+        if (action is null) throw new ArgumentNullException(nameof(action));
+
+        if (Value is T value) action(value);
+        return this;
+    }
+
+    /// <summary>Returns the <typeparamref name="T"/> value when <see cref="Succeeded"/> is <see langword="true"/>; otherwise <paramref name="defaultValue"/>.</summary>
+    public T GetValueOrDefault(T defaultValue) => Value is T value ? value : defaultValue;
+
+    /// <summary>Returns the <typeparamref name="T"/> value when <see cref="Succeeded"/> is <see langword="true"/>; otherwise calls <paramref name="fallback"/>.</summary>
+    public T GetValueOrElse(Func<T> fallback)
+    {
+        if (fallback is null) throw new ArgumentNullException(nameof(fallback));
+
+        return Value is T value ? value : fallback();
     }
 
     /// <summary>Matches whichever state this outcome holds.</summary>
@@ -248,5 +406,57 @@ public static class Outcome
         {
             return new NotFoundError(exception.Resource, exception.Key);
         }
+    }
+}
+
+/// <summary>Async chaining extensions for <see cref="Task{TResult}"/> of <see cref="Outcome{T}"/>.</summary>
+public static class OutcomeExtensions
+{
+    /// <summary>Transforms the <typeparamref name="T"/> value once <paramref name="outcomeTask"/> completes, propagating any error unchanged.</summary>
+    public static async Task<Outcome<TResult>> MapAsync<T, TResult>(
+        this Task<Outcome<T>> outcomeTask,
+        Func<T, TResult> map)
+    {
+        if (outcomeTask is null) throw new ArgumentNullException(nameof(outcomeTask));
+        if (map is null) throw new ArgumentNullException(nameof(map));
+
+        var outcome = await outcomeTask.ConfigureAwait(false);
+        return outcome.Map(map);
+    }
+
+    /// <summary>Asynchronously transforms the <typeparamref name="T"/> value once <paramref name="outcomeTask"/> completes, propagating any error unchanged.</summary>
+    public static async Task<Outcome<TResult>> MapAsync<T, TResult>(
+        this Task<Outcome<T>> outcomeTask,
+        Func<T, Task<TResult>> map)
+    {
+        if (outcomeTask is null) throw new ArgumentNullException(nameof(outcomeTask));
+        if (map is null) throw new ArgumentNullException(nameof(map));
+
+        var outcome = await outcomeTask.ConfigureAwait(false);
+        return await outcome.MapAsync(map).ConfigureAwait(false);
+    }
+
+    /// <summary>Chains another outcome-producing operation once <paramref name="outcomeTask"/> completes, propagating any error unchanged.</summary>
+    public static async Task<Outcome<TResult>> BindAsync<T, TResult>(
+        this Task<Outcome<T>> outcomeTask,
+        Func<T, Outcome<TResult>> bind)
+    {
+        if (outcomeTask is null) throw new ArgumentNullException(nameof(outcomeTask));
+        if (bind is null) throw new ArgumentNullException(nameof(bind));
+
+        var outcome = await outcomeTask.ConfigureAwait(false);
+        return outcome.Bind(bind);
+    }
+
+    /// <summary>Asynchronously chains another outcome-producing operation once <paramref name="outcomeTask"/> completes, propagating any error unchanged.</summary>
+    public static async Task<Outcome<TResult>> BindAsync<T, TResult>(
+        this Task<Outcome<T>> outcomeTask,
+        Func<T, Task<Outcome<TResult>>> bind)
+    {
+        if (outcomeTask is null) throw new ArgumentNullException(nameof(outcomeTask));
+        if (bind is null) throw new ArgumentNullException(nameof(bind));
+
+        var outcome = await outcomeTask.ConfigureAwait(false);
+        return await outcome.BindAsync(bind).ConfigureAwait(false);
     }
 }

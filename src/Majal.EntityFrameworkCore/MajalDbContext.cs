@@ -3,7 +3,7 @@ namespace Majal;
 #nullable enable
 
 /// <summary>Base DbContext that applies Majal's conventions and interceptors with a translatable locale.</summary>
-public abstract partial class MajalDbContext<TLocale> : Microsoft.EntityFrameworkCore.DbContext, ITranslatableDbContext<TLocale>, IMajalServicesContext, IMajalReadOnlyContext, IMajalUnitOfWork
+public abstract partial class MajalDbContext<TLocale> : Microsoft.EntityFrameworkCore.DbContext, ITranslatableDbContext<TLocale>, IMajalServicesContext, IMajalReadOnlyContext, IMajalUnitOfWork, IMajalClockContext
 {
     /// <summary>Initializes a new instance of the <see cref="MajalDbContext{TLocale}"/> class.</summary>
     protected MajalDbContext()
@@ -122,10 +122,15 @@ public abstract partial class MajalDbContext<TLocale> : Microsoft.EntityFramewor
         options?.FindExtension<Microsoft.EntityFrameworkCore.Infrastructure.CoreOptionsExtension>()?.ApplicationServiceProvider;
 
     /// <summary>
-    /// Gets the clock used to stamp audit and deletion times. Override it (for example from an injected
-    /// <see cref="global::System.TimeProvider"/>) to control time in tests.
+    /// Gets the clock used to stamp audit and deletion times. Resolves <see cref="global::System.TimeProvider"/> from
+    /// <see cref="Services"/> or the application service provider when registered, falling back to
+    /// <see cref="global::System.TimeProvider.System"/>. Override it to supply a custom clock.
     /// </summary>
-    protected virtual global::System.TimeProvider TimeProvider => global::System.TimeProvider.System;
+    protected virtual global::System.TimeProvider TimeProvider =>
+        ((Services ?? _applicationServices)?.GetService(typeof(global::System.TimeProvider)) as global::System.TimeProvider)
+        ?? global::System.TimeProvider.System;
+
+    global::System.TimeProvider IMajalClockContext.Clock => TimeProvider;
 
     /// <inheritdoc />
     void IMajalUnitOfWork.AfterCommit(global::System.Func<global::System.Threading.CancellationToken, global::System.Threading.Tasks.Task> action) =>
@@ -135,12 +140,12 @@ public abstract partial class MajalDbContext<TLocale> : Microsoft.EntityFramewor
     protected override void ConfigureConventions(Microsoft.EntityFrameworkCore.ModelConfigurationBuilder configurationBuilder)
     {
         base.ConfigureConventions(configurationBuilder);
-        configurationBuilder.UseMajal(this, options =>
+        configurationBuilder.UseMajalInternal(this, options =>
         {
             ConfigureMajal(options);
             if (options.Uses(MajalConventions.TranslationFilter))
                 configurationBuilder.UseMajalTranslatables(this);
-        });
+        }, includeTranslatableReflection: false);
     }
 
     /// <summary>
@@ -156,7 +161,7 @@ public abstract partial class MajalDbContext<TLocale> : Microsoft.EntityFramewor
     protected override void OnConfiguring(Microsoft.EntityFrameworkCore.DbContextOptionsBuilder optionsBuilder)
     {
         base.OnConfiguring(optionsBuilder);
-        optionsBuilder.AddMajalInterceptors(TimeProvider);
+        optionsBuilder.AddMajalInterceptors();
     }
 }
 
@@ -229,7 +234,14 @@ public static class MajalEfCoreExtensions
     public static Microsoft.EntityFrameworkCore.ModelConfigurationBuilder UseMajal(
         this Microsoft.EntityFrameworkCore.ModelConfigurationBuilder configurationBuilder,
         Microsoft.EntityFrameworkCore.DbContext? dbContext = null,
-        global::System.Action<MajalConventionOptions>? configure = null)
+        global::System.Action<MajalConventionOptions>? configure = null) =>
+        UseMajalInternal(configurationBuilder, dbContext, configure, includeTranslatableReflection: true);
+
+    internal static Microsoft.EntityFrameworkCore.ModelConfigurationBuilder UseMajalInternal(
+        this Microsoft.EntityFrameworkCore.ModelConfigurationBuilder configurationBuilder,
+        Microsoft.EntityFrameworkCore.DbContext? dbContext,
+        global::System.Action<MajalConventionOptions>? configure,
+        bool includeTranslatableReflection)
     {
         if (configurationBuilder is null)
             throw new System.ArgumentNullException(nameof(configurationBuilder));
@@ -246,7 +258,7 @@ public static class MajalEfCoreExtensions
         }
 
         configure?.Invoke(options);
-        Apply(configurationBuilder, options, dbContext);
+        Apply(configurationBuilder, options, dbContext, includeTranslatableReflection);
 
         if (dbContext is not null && MajalApplicationServices.Of(dbContext) is { } appServices)
         {
@@ -282,7 +294,8 @@ public static class MajalEfCoreExtensions
     private static void Apply(
         Microsoft.EntityFrameworkCore.ModelConfigurationBuilder configurationBuilder,
         MajalConventionOptions options,
-        Microsoft.EntityFrameworkCore.DbContext? dbContext)
+        Microsoft.EntityFrameworkCore.DbContext? dbContext,
+        bool includeTranslatableReflection)
     {
         if (options.Uses(MajalConventions.ValueConversions))
         {
@@ -321,6 +334,20 @@ public static class MajalEfCoreExtensions
         {
             foreach (var scopeConvention in MajalScopes.ConventionsFor(dbContext))
                 configurationBuilder.Conventions.Add(_ => scopeConvention);
+        }
+
+        if (includeTranslatableReflection && options.Uses(MajalConventions.TranslationFilter) && dbContext is not null)
+        {
+            foreach (var contract in dbContext.GetType().GetInterfaces())
+            {
+                if (!contract.IsGenericType || contract.GetGenericTypeDefinition() != typeof(ITranslatableDbContext<>))
+                    continue;
+
+                var conventionType = typeof(TranslatableFilterConvention<>).MakeGenericType(contract.GetGenericArguments());
+                var convention = (global::Microsoft.EntityFrameworkCore.Metadata.Conventions.IConvention)
+                    global::System.Activator.CreateInstance(conventionType, dbContext)!;
+                configurationBuilder.Conventions.Add(_ => convention);
+            }
         }
     }
 }

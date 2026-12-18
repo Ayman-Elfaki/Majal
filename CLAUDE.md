@@ -37,7 +37,8 @@ The generated model follows the Hotel project's domain kernel:
   that `MajalSaveChangesInterceptor` calls with one time per save from an injected `TimeProvider`.
 - **Query filters are named** (`MajalQueryFilters`), so one can be lifted without the others.
 - **Rules throw `DomainException` with a stable code** (`Guard.*`), lookups throw `NotFoundException`, and
-  `GetAsync`/`GetOwnedAsync`/`EnsureUniqueAsync` replace hand-written queries.
+  `GetAsync`/`TryGetAsync`/`GetOwnedAsync`/`TryGetOwnedAsync`/`EnsureUniqueAsync` replace hand-written queries.
+  Named filter helpers `IncludeDeleted()`/`OnlyDeleted()`/`AllScopes()`/`AllLocales()`/`IgnoreMajalFilters()` lift filters selectively.
 - **Scopes** (`[ScopeKey]`, `IScopedDbContext<TKey>`) are a named query filter read per query from the context.
 - **Domain event reactions** (`IDomainEventReaction<TEvent>`, or `IDomainEventReaction<TEvent, TContext>` which is
   handed the saving context) run inside the save through zero-reflection `IMajalEventDispatcher`s; events stay on the
@@ -48,10 +49,12 @@ The generated model follows the Hotel project's domain kernel:
   stored as one JSON column through `MajalJsonConverter`/`MajalJsonComparer` (also offered as `HasJsonConversion()`).
 - **After-commit work** goes through `context.AfterCommit(...)`, which runs once the save or the explicit transaction
   commits and is dropped on failure or rollback.
-- **Reactions and value-object conventions are registered by generated code**: each project gets
-  `Add<Assembly>DomainEventReactions()` (which also registers `IMajalEventDispatcher`s) and
-  `Add<Assembly>MajalValueObjects()` (which registers an `IMajalModelContributor`). Any `DbContext` can also compose
-  Majal without inheriting `MajalDbContext` via `options.UseMajal(...)` and `configurationBuilder.UseMajal(this)`.
+- **Unified DI registration is generated**: call `services.AddMajal(majal => majal.Add<Assembly>()...)`. Each project gets
+  one `majal.Add<Assembly>()` registering both its `IMajalEventDispatcher`s/reactions and its value-object `IMajalModelContributor`.
+  `Majal.AspNetCore` adds `AddReadOnlyRequests()`, `AddExceptionHandler(...)`, and `Outcome<T>.ToHttpResult()`;
+  `Majal.DataProtection` adds `AddDataProtection()`. Any `DbContext` can also compose
+  Majal without inheriting `MajalDbContext` via `options.UseMajal(...)` and `configurationBuilder.UseMajal(this)`
+  (which auto-resolves `TimeProvider` from DI and applies `TranslationFilter` parity).
 - **Paging is keyset-based** (`ToKeysetPageAsync`): opaque cursors carry the edge row's key values, the id is the final
   tie breaker, and nullable keys are refused.
 - **Edge cases are pinned by tests** in `tests/Majal.EntityFrameworkCore.Tests/DesignGapTests.cs`: reaction retries and

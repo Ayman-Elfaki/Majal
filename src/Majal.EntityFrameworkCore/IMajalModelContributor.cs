@@ -14,33 +14,30 @@ public interface IMajalModelContributor
         global::System.IServiceProvider? services);
 }
 
-/// <summary>Registers <see cref="IMajalModelContributor"/> implementations in dependency injection.</summary>
-public static class MajalModelContributorServiceCollectionExtensions
+/// <summary>Registers <see cref="IMajalModelContributor"/> implementations on an <see cref="IMajalBuilder"/>.</summary>
+public static class MajalModelContributorBuilderExtensions
 {
     /// <summary>Registers <typeparamref name="TContributor"/> as an <see cref="IMajalModelContributor"/>.</summary>
-    public static global::Microsoft.Extensions.DependencyInjection.IServiceCollection AddMajalModelContributor<TContributor>(
-        this global::Microsoft.Extensions.DependencyInjection.IServiceCollection services)
+    public static IMajalBuilder AddModelContributor<TContributor>(this IMajalBuilder builder)
         where TContributor : class, IMajalModelContributor
     {
-        if (services is null) throw new global::System.ArgumentNullException(nameof(services));
+        if (builder is null) throw new global::System.ArgumentNullException(nameof(builder));
 
         global::Microsoft.Extensions.DependencyInjection.Extensions.ServiceCollectionDescriptorExtensions.TryAddEnumerable(
-            services,
+            builder.Services,
             global::Microsoft.Extensions.DependencyInjection.ServiceDescriptor.Singleton<IMajalModelContributor, TContributor>());
-        return services;
+        return builder;
     }
 
     /// <summary>Registers <paramref name="contributor"/> as an <see cref="IMajalModelContributor"/>.</summary>
-    public static global::Microsoft.Extensions.DependencyInjection.IServiceCollection AddMajalModelContributor(
-        this global::Microsoft.Extensions.DependencyInjection.IServiceCollection services,
-        IMajalModelContributor contributor)
+    public static IMajalBuilder AddModelContributor(this IMajalBuilder builder, IMajalModelContributor contributor)
     {
-        if (services is null) throw new global::System.ArgumentNullException(nameof(services));
+        if (builder is null) throw new global::System.ArgumentNullException(nameof(builder));
         if (contributor is null) throw new global::System.ArgumentNullException(nameof(contributor));
 
         global::Microsoft.Extensions.DependencyInjection.Extensions.ServiceCollectionDescriptorExtensions.TryAddEnumerable(
-            services,
+            builder.Services,
             global::Microsoft.Extensions.DependencyInjection.ServiceDescriptor.Singleton(typeof(IMajalModelContributor), contributor));
-        return services;
+        return builder;
     }
 }

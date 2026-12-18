@@ -15,19 +15,18 @@ public sealed class MajalReadOnlyRequestHint(global::Microsoft.AspNetCore.Http.I
                                global::Microsoft.AspNetCore.Http.HttpMethods.IsOptions(method));
 }
 
-/// <summary>Registers <see cref="MajalReadOnlyRequestHint"/>.</summary>
-public static class MajalReadOnlyRequestsServiceCollectionExtensions
+/// <summary>Registers <see cref="MajalReadOnlyRequestHint"/> on an <see cref="IMajalBuilder"/>.</summary>
+public static class MajalReadOnlyRequestsBuilderExtensions
 {
     /// <summary>
     /// Makes every <see cref="MajalDbContext{TLocale}"/> created for a <c>GET</c>, <c>HEAD</c> or <c>OPTIONS</c> request
     /// read-only: its queries don't track, and <c>SaveChanges</c> throws a <see cref="MajalReadOnlyException"/>.
     /// </summary>
-    public static global::Microsoft.Extensions.DependencyInjection.IServiceCollection AddMajalReadOnlyRequests(
-        this global::Microsoft.Extensions.DependencyInjection.IServiceCollection services)
+    public static IMajalBuilder AddReadOnlyRequests(this IMajalBuilder builder)
     {
-        if (services is null) throw new global::System.ArgumentNullException(nameof(services));
+        if (builder is null) throw new global::System.ArgumentNullException(nameof(builder));
         global::Microsoft.Extensions.DependencyInjection.Extensions.ServiceCollectionDescriptorExtensions.TryAddSingleton<
-            global::Microsoft.AspNetCore.Http.IHttpContextAccessor, global::Microsoft.AspNetCore.Http.HttpContextAccessor>(services);
-        return services.AddMajalReadOnlyHint<MajalReadOnlyRequestHint>();
+            global::Microsoft.AspNetCore.Http.IHttpContextAccessor, global::Microsoft.AspNetCore.Http.HttpContextAccessor>(builder.Services);
+        return builder.AddReadOnlyHint<MajalReadOnlyRequestHint>();
     }
 }

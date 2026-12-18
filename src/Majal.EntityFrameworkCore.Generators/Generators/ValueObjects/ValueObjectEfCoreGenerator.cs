@@ -26,16 +26,13 @@ public sealed class ValueObjectEfCoreGenerator : IIncrementalGenerator
             FeaturePipeline.AddSource(spc, $"{data.Shape.HintName}.ValueObject.EfCore",
                 new ValueObjectEfCoreConverterTemplate { Data = data }.TransformText()));
 
-        var referencedAndRegistry = context.CompilationProvider.Select(static (compilation, ct) =>
+        var shadowSuffixProvider = context.CompilationProvider.Select(static (compilation, ct) =>
         {
-            var hasContributor = compilation.GetTypeByMetadataName("Majal.IMajalModelContributor") is not null
-                && compilation.GetTypeByMetadataName("Microsoft.Extensions.DependencyInjection.IServiceCollection") is not null;
-            var assemblyIdentifier = Events.DomainEventReactionRegistrationGenerator.Identifier(compilation.AssemblyName ?? "App");
             // A referenced assembly that shares its internals already exposes Majal.ValueObjectExtensions here.
             var shadowed = compilation.GetTypesByMetadataName("Majal.ValueObjectExtensions")
                 .Any(type => !SymbolEqualityComparer.Default.Equals(type.ContainingAssembly, compilation.Assembly));
             var shadowSuffix = shadowed
-                ? Events.DomainEventReactionRegistrationGenerator.Identifier(compilation.AssemblyName ?? "Assembly")
+                ? Registration.MajalAssemblyRegistrationGenerator.Identifier(compilation.AssemblyName ?? "Assembly")
                 : null;
             var referenced = new List<ValueObjectEfCoreData>();
 
@@ -46,13 +43,13 @@ public sealed class ValueObjectEfCoreGenerator : IIncrementalGenerator
             }
 
             referenced.Sort(static (a, b) => string.CompareOrdinal(a.Shape.FullyQualifiedName, b.Shape.FullyQualifiedName));
-            return (HasContributor: hasContributor, AssemblyIdentifier: assemblyIdentifier, ShadowSuffix: shadowSuffix, Referenced: new EquatableList<ValueObjectEfCoreData>(referenced));
+            return (ShadowSuffix: shadowSuffix, Referenced: new EquatableList<ValueObjectEfCoreData>(referenced));
         });
 
         // The convention lists every value object, so it is the one output that needs them all.
-        context.RegisterSourceOutput(valueObjects.Collect().Combine(referencedAndRegistry), static (spc, pair) =>
+        context.RegisterSourceOutput(valueObjects.Collect().Combine(shadowSuffixProvider), static (spc, pair) =>
         {
-            var (local, (hasContributor, assemblyIdentifier, shadowSuffix, referenced)) = pair;
+            var (local, (shadowSuffix, referenced)) = pair;
             var seen = new HashSet<string>(StringComparer.Ordinal);
             var combined = new List<ValueObjectEfCoreData>();
 
@@ -69,7 +66,7 @@ public sealed class ValueObjectEfCoreGenerator : IIncrementalGenerator
             }
 
             FeaturePipeline.AddSource(spc, "ValueObjectExtensions",
-                new ValueObjectEfCoreConfigurationTemplate(combined.ToArray(), hasContributor, assemblyIdentifier, shadowSuffix).TransformText());
+                new ValueObjectEfCoreConfigurationTemplate(combined.ToArray(), shadowSuffix).TransformText());
         });
     }
 

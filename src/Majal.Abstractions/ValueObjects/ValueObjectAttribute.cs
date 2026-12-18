@@ -9,7 +9,7 @@ namespace Majal;
 public sealed class ValueObjectAttribute : Attribute;
 
 /// <summary>
-/// Marks a class as a value object and specifies the type of its value.
+/// Marks a struct as a value object and specifies the type of its value.
 /// </summary>
 [AttributeUsage(AttributeTargets.Struct)]
 public sealed class ValueObjectAttribute<TValue> : Attribute;

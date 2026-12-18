@@ -5,8 +5,6 @@ namespace Majal.Generators.ValueObjects;
 
 public sealed class ValueObjectEfCoreConfigurationTemplate(
     ValueObjectEfCoreData[] valueObjects,
-    bool hasContributor = false,
-    string assemblyIdentifier = "App",
     string? shadowSuffix = null) : BaseTemplate
 {
     public override string TransformText()
@@ -21,7 +19,7 @@ public sealed class ValueObjectEfCoreConfigurationTemplate(
 
         // A project that can already see another assembly's Majal.ValueObjectExtensions (InternalsVisibleTo) gets its
         // own uniquely named class whose method is not an extension, so neither the type nor the call is ambiguous;
-        // its value objects still register through DI via Add<Assembly>MajalValueObjects().
+        // its value objects still register through DI via Add<Assembly>().
         var className = shadowSuffix is null ? "ValueObjectExtensions" : $"ValueObjectExtensions_{shadowSuffix}";
         var thisModifier = shadowSuffix is null ? "this " : "";
 
@@ -62,32 +60,6 @@ public sealed class ValueObjectEfCoreConfigurationTemplate(
                             v => {{type}}.Create(v));
                     """);
             }
-        }
-
-        if (hasContributor)
-        {
-            WriteLines($$"""
-
-                /// <summary>Registers this assembly's <see cref="global::Majal.IMajalModelContributor"/> for value objects.</summary>
-                public static class {{assemblyIdentifier}}MajalValueObjects
-                {
-                    /// <summary>Registers value-object EF Core conventions from this assembly through dependency injection.</summary>
-                    public static global::Microsoft.Extensions.DependencyInjection.IServiceCollection Add{{assemblyIdentifier}}MajalValueObjects(
-                        this global::Microsoft.Extensions.DependencyInjection.IServiceCollection services)
-                    {
-                        if (services is null) throw new global::System.ArgumentNullException(nameof(services));
-                        return global::Majal.MajalModelContributorServiceCollectionExtensions.AddMajalModelContributor<ValueObjectModelContributor>(services);
-                    }
-
-                    private sealed class ValueObjectModelContributor : global::Majal.IMajalModelContributor
-                    {
-                        public void ConfigureConventions(
-                            {{EfCoreNamespace}}.ModelConfigurationBuilder configurationBuilder,
-                            global::System.IServiceProvider? services) =>
-                            {{className}}.RegisterValueObjectsConventions(configurationBuilder);
-                    }
-                }
-                """);
         }
 
         return ToString();

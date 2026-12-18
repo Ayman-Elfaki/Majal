@@ -2,9 +2,15 @@ namespace Majal;
 
 #nullable enable
 
+/// <summary>Implemented by contexts that expose a clock (e.g. <see cref="MajalDbContext{TLocale}"/>) for <see cref="MajalSaveChangesInterceptor"/>.</summary>
+internal interface IMajalClockContext
+{
+    global::System.TimeProvider Clock { get; }
+}
+
 /// <summary>
-/// Applies Majal's persistence rules on save, with the time read once from the injected
-/// <see cref="global::System.TimeProvider"/>:
+/// Applies Majal's persistence rules on save, with the time read once from the configured
+/// <see cref="global::System.TimeProvider"/> (or the context's clock, or DI, or <see cref="global::System.TimeProvider.System"/>):
 /// <list type="bullet">
 /// <item>a row outside a restricted <see cref="IScopedDbContext{TKey}"/> scope is refused (<see cref="ScopeViolationException"/>);</item>
 /// <item>a removed <see cref="ISoftDeletable"/> is kept and marked deleted instead, and the children it holds are
@@ -18,13 +24,16 @@ namespace Majal;
 /// </summary>
 public sealed class MajalSaveChangesInterceptor : global::Microsoft.EntityFrameworkCore.Diagnostics.SaveChangesInterceptor
 {
-    private readonly global::System.TimeProvider _timeProvider;
+    private readonly global::System.TimeProvider? _timeProvider;
 
     /// <summary>Creates the interceptor.</summary>
-    /// <param name="timeProvider">The clock; <see cref="global::System.TimeProvider.System"/> when <see langword="null"/>.</param>
+    /// <param name="timeProvider">
+    /// The clock; when <see langword="null"/>, resolved per save from the context, its DI container, or
+    /// <see cref="global::System.TimeProvider.System"/>.
+    /// </param>
     public MajalSaveChangesInterceptor(global::System.TimeProvider? timeProvider = null)
     {
-        _timeProvider = timeProvider ?? global::System.TimeProvider.System;
+        _timeProvider = timeProvider;
     }
 
     /// <inheritdoc />
@@ -70,7 +79,11 @@ public sealed class MajalSaveChangesInterceptor : global::Microsoft.EntityFramew
 
         EnsureInvariants(entries, touchedRoots);
 
-        var now = _timeProvider.GetUtcNow();
+        var clock = _timeProvider
+            ?? (context is IMajalClockContext clockContext ? clockContext.Clock : null)
+            ?? (MajalApplicationServices.Of(context)?.GetService(typeof(global::System.TimeProvider)) as global::System.TimeProvider)
+            ?? global::System.TimeProvider.System;
+        var now = clock.GetUtcNow();
         var softDeleteVisited = new global::System.Collections.Generic.HashSet<object>(global::System.Collections.Generic.ReferenceEqualityComparer.Instance);
         global::System.Collections.Generic.List<global::Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry>? unidirectionalDeleted = null;
 

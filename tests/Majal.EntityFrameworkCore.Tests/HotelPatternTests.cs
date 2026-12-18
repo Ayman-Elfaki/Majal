@@ -106,8 +106,7 @@ public sealed class HotelPatternTests : IDisposable
     public void GeneratedRegistration_AddsEveryReactionOfTheProject_Once()
     {
         var services = new ServiceCollection()
-            .AddMajalEntityFrameworkCoreTestsDomainEventReactions()
-            .AddMajalEntityFrameworkCoreTestsDomainEventReactions();
+            .AddMajal(m => m.AddMajalEntityFrameworkCoreTests().AddMajalEntityFrameworkCoreTests());
 
         var orderPlaced = services.Where(d => d.ServiceType == typeof(IDomainEventReaction<OrderPlaced>))
             .Select(d => d.ImplementationType)
@@ -159,7 +158,7 @@ public sealed class HotelPatternTests : IDisposable
     [Fact]
     public void GeneratedRegistration_AddsContextReactions()
     {
-        var services = new ServiceCollection().AddMajalEntityFrameworkCoreTestsDomainEventReactions();
+        var services = new ServiceCollection().AddMajal(m => m.AddMajalEntityFrameworkCoreTests());
 
         Assert.Contains(services, d => d.ServiceType == typeof(IDomainEventReaction<StockRanLow, InventoryContext>) &&
                                        d.ImplementationType == typeof(RestockInSavingContext));

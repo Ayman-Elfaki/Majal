@@ -87,6 +87,27 @@ public sealed class MajalConventionOptions
 
     /// <summary>Whether <paramref name="convention"/> is on.</summary>
     public bool Uses(MajalConventions convention) => (Conventions & convention) == convention;
+
+    /// <summary>Turns off the specified <paramref name="conventions"/>.</summary>
+    public MajalConventionOptions Disable(MajalConventions conventions)
+    {
+        Conventions &= ~conventions;
+        return this;
+    }
+
+    /// <summary>Turns on the specified <paramref name="conventions"/>.</summary>
+    public MajalConventionOptions Enable(MajalConventions conventions)
+    {
+        Conventions |= conventions;
+        return this;
+    }
+
+    /// <summary>Replaces the active conventions with exactly <paramref name="conventions"/>.</summary>
+    public MajalConventionOptions UseOnly(MajalConventions conventions)
+    {
+        Conventions = conventions;
+        return this;
+    }
 }
 
 /// <summary>How <see cref="EncapsulatedCollectionConvention"/> stores the collections it stores as JSON.</summary>

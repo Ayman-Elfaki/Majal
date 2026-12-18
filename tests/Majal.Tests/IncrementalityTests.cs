@@ -88,7 +88,7 @@ public sealed class IncrementalityTests
 
         var modelTypes = typeof(Majal.Generators.Domain.DomainEntityGenerator).Assembly.GetTypes()
             .Concat(typeof(TypeShape).Assembly.GetTypes())
-            .Concat(typeof(Majal.Generators.Events.DomainEventReactionRegistrationGenerator).Assembly.GetTypes())
+            .Concat(typeof(Majal.Generators.Registration.MajalAssemblyRegistrationGenerator).Assembly.GetTypes())
             .Where(t => t.Name.EndsWith("Facts", StringComparison.Ordinal) ||
                         t.Name.EndsWith("Model", StringComparison.Ordinal) ||
                         t.Name.EndsWith("Data", StringComparison.Ordinal) ||
@@ -143,7 +143,7 @@ public sealed class IncrementalityTests
         IIncrementalGenerator[] generators =
         [
             new Majal.Generators.ValueObjects.ValueObjectEfCoreGenerator(),
-            new Majal.Generators.Events.DomainEventReactionRegistrationGenerator()
+            new Majal.Generators.Registration.MajalAssemblyRegistrationGenerator()
         ];
 
         var compilation = GeneratorHarness.Compile(source);

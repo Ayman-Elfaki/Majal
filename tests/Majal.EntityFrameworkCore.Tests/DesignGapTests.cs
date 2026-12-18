@@ -501,7 +501,7 @@ public sealed class DesignGapTests : IDisposable
     {
         using var provider = new ServiceCollection()
             .AddDbContext<StructEventContext>(o => o.UseSqlite(_connection))
-            .AddMajalEntityFrameworkCoreTestsMajalValueObjects()
+            .AddMajal(m => m.AddMajalEntityFrameworkCoreTests())
             .AddMajalDomainEventReaction<StructPing, StructPingReaction>()
             .BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
 

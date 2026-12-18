@@ -15,7 +15,7 @@ public enum MajalContextGuardMode
 /// <summary>
 /// Watches that a dependency injection scope (an HTTP request, a job) uses one <see cref="MajalDbContext{TLocale}"/> of
 /// each type. A second one sees none of the first one's tracked changes and saves in a transaction of its own, which
-/// splits one unit of work in two. Register it with <c>services.AddMajalContextGuard()</c>.
+/// splits one unit of work in two. Register it with <c>services.AddMajal(m =&gt; m.AddContextGuard())</c>.
 /// </summary>
 public sealed class MajalContextGuard
 {
@@ -85,19 +85,20 @@ public sealed class MajalContextGuardRoot(MajalContextGuard? guard)
     public MajalContextGuard? Guard { get; } = guard;
 }
 
-/// <summary>Registers <see cref="MajalContextGuard"/>.</summary>
-public static class MajalContextGuardServiceCollectionExtensions
+/// <summary>Registers <see cref="MajalContextGuard"/> on an <see cref="IMajalBuilder"/>.</summary>
+public static class MajalContextGuardBuilderExtensions
 {
     /// <summary>
     /// Watches that each scope uses one context of each <see cref="MajalDbContext{TLocale}"/> type: a second one is
     /// logged as a warning, or refused with <see cref="MajalContextGuardMode.Throw"/>.
     /// </summary>
-    public static global::Microsoft.Extensions.DependencyInjection.IServiceCollection AddMajalContextGuard(
-        this global::Microsoft.Extensions.DependencyInjection.IServiceCollection services,
+    public static IMajalBuilder AddContextGuard(
+        this IMajalBuilder builder,
         MajalContextGuardMode mode = MajalContextGuardMode.Warn)
     {
-        if (services is null) throw new global::System.ArgumentNullException(nameof(services));
+        if (builder is null) throw new global::System.ArgumentNullException(nameof(builder));
 
+        var services = builder.Services;
         global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddScoped(services,
             sp => new MajalContextGuard(mode,
                 sp.GetService(typeof(global::Microsoft.Extensions.Logging.ILoggerFactory)) as global::Microsoft.Extensions.Logging.ILoggerFactory));
@@ -113,6 +114,6 @@ public static class MajalContextGuardServiceCollectionExtensions
                 return new MajalContextGuardRoot(null);
             }
         });
-        return services;
+        return builder;
     }
 }

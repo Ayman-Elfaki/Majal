@@ -42,7 +42,7 @@ A single `DeletedAt` column says both whether and when; there is no separate fla
   filter (a tenant or branch filter, the translation filter):
 
   ```csharp
-  var all = await db.Categories.IgnoreQueryFilters(MajalQueryFilters.SoftDeleteOnly).ToListAsync(ct);
+  var all = await db.Categories.IncludeDeleted().ToListAsync(ct);
   ```
 
 - **`Remove` becomes a soft delete.** `MajalSaveChangesInterceptor` turns `db.Categories.Remove(category)` into

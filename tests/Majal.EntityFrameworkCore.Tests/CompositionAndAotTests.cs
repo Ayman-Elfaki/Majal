@@ -78,8 +78,7 @@ public sealed class CompositionAndAotTests : IDisposable
 
         await using var provider = new ServiceCollection()
             .AddSingleton(tracker)
-            .AddMajalEntityFrameworkCoreTestsMajalValueObjects()
-            .AddMajalEntityFrameworkCoreTestsDomainEventReactions()
+            .AddMajal(m => m.AddMajalEntityFrameworkCoreTests())
             .AddDbContext<ComposedPlainDbContext>(o => o
                 .UseSqlite(_connection)
                 .UseMajal(m => m.TimeProvider = clock))

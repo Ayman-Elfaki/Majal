@@ -4,9 +4,9 @@ namespace Majal;
 
 /// <summary>
 /// Says whether the current unit of work only reads, such as an HTTP <c>GET</c>. Register one with
-/// <c>services.AddMajalReadOnlyHint&lt;THint&gt;()</c> and a <see cref="MajalDbContext{TLocale}"/> created in a scope
-/// starts read-only (see <see cref="IMajalReadOnlyContext.IsReadOnly"/>). With ASP.NET Core, <c>services.AddMajalReadOnlyRequests()</c>
-/// registers one that treats <c>GET</c>, <c>HEAD</c> and <c>OPTIONS</c> requests as read-only.
+/// <c>services.AddMajal(m =&gt; m.AddReadOnlyHint&lt;THint&gt;())</c> and a <see cref="MajalDbContext{TLocale}"/> created in a scope
+/// starts read-only (see <see cref="IMajalReadOnlyContext.IsReadOnly"/>). With ASP.NET Core,
+/// <c>services.AddMajal(m =&gt; m.AddReadOnlyRequests())</c> registers one that treats <c>GET</c>, <c>HEAD</c> and <c>OPTIONS</c> requests as read-only.
 /// </summary>
 public interface IMajalReadOnlyHint
 {
@@ -63,12 +63,12 @@ public static class MajalReadOnly
     /// Registers <typeparamref name="THint"/> as the scoped <see cref="IMajalReadOnlyHint"/>, so contexts created in a
     /// scope it calls read-only start read-only.
     /// </summary>
-    public static global::Microsoft.Extensions.DependencyInjection.IServiceCollection AddMajalReadOnlyHint<THint>(
-        this global::Microsoft.Extensions.DependencyInjection.IServiceCollection services)
+    public static IMajalBuilder AddReadOnlyHint<THint>(this IMajalBuilder builder)
         where THint : class, IMajalReadOnlyHint
     {
-        if (services is null) throw new global::System.ArgumentNullException(nameof(services));
+        if (builder is null) throw new global::System.ArgumentNullException(nameof(builder));
 
+        var services = builder.Services;
         global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddScoped<IMajalReadOnlyHint, THint>(services);
         global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddSingleton(services, sp =>
         {
@@ -83,7 +83,7 @@ public static class MajalReadOnly
                 return new MajalReadOnlyHintRoot(null);
             }
         });
-        return services;
+        return builder;
     }
 }
 

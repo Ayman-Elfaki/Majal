@@ -62,7 +62,7 @@ public readonly partial struct Money
 - `[Auditable]`: Adds `CreatedAt` and `UpdatedAt` (private setters). The EF Core interceptor stamps them on save from the
   context's `TimeProvider`; never set them by hand.
 - `[SoftDeletable]`: Adds `DeletedAt`, `IsDeleted`, `Delete(now)` and `Restore()`. A named `soft-delete` query filter
-  hides deleted rows; `IgnoreQueryFilters(MajalQueryFilters.SoftDeleteOnly)` lifts only that filter.
+  hides deleted rows; `IncludeDeleted()` / `OnlyDeleted()` lift only that filter.
 
 ### 4. Multi-language Support
 Use `[Translatable<TLocale>]` (usually `TLocale` is `CultureInfo` or `string`) for translation rows.
@@ -77,12 +77,12 @@ Use `[Translatable<TLocale>]` (usually `TLocale` is `CultureInfo` or `string`) f
 ### 6. Scopes and Domain Errors
 - `[ScopeKey]` on a `BranchId`/`TenantId`/`CustomerId` property scopes an entity. A context implementing
   `IScopedDbContext<TKey>` filters it to `Scope.Keys` (named `scope` filter); `[ScopeKey(Filtered = false)]` plus
-  `GetOwnedAsync(owner, id)` for per-query ownership. `VisibleOrGlobal(db.Scope)` reads a scope's rows plus the
+  `GetOwnedAsync(owner, id)` / `TryGetOwnedAsync(owner, id)` for per-query ownership. `VisibleOrGlobal(db.Scope)` reads a scope's rows plus the
   global (null-key) ones.
 - Enforce rules with `Guard.*` (throws `DomainException` with a code); use `NotFoundException.For<T>(id)`,
   `ConflictException` and `ForbiddenException`. Prefer `GetAsync(id)` and `EnsureUniqueAsync(...)` over hand-written
   lookups, and `LikePattern.Contains(term)` with `EF.Functions.Like(..., LikePattern.Escape)` for searches.
-- Name filters when lifting them: `IgnoreQueryFilters(MajalQueryFilters.SoftDeleteOnly)`, never `IgnoreQueryFilters()`
+- Name filters when lifting them: `IncludeDeleted()`, `OnlyDeleted()`, `AllScopes()`, `AllLocales()`, or `IgnoreMajalFilters()`, never `IgnoreQueryFilters()`
   (analyzer `MJ013`).
 - Status enums: `[StateMachine]` on the enum and `[TransitionsTo(...)]` on members, then
   `Status = Status.TransitionTo(target)` in the aggregate. Lifecycle history: `[Timeline]` and `Log(now, "event")`.
@@ -90,7 +90,7 @@ Use `[Translatable<TLocale>]` (usually `TLocale` is `CultureInfo` or `string`) f
 ### 7. Reactions, Caching and Paging
 - `IDomainEventReaction<TEvent, TContext>` (scoped service) runs inside the save that raised the event and is handed
   the saving context; its changes commit with the command and a throw aborts it. Prefer it to `IDomainEventReaction<TEvent>`
-  (no context parameter) whenever the reaction changes data. Register them all with the generated `services.Add<Assembly>DomainEventReactions()`.
+  (no context parameter) whenever the reaction changes data. Register them all with the generated `services.AddMajal(majal => majal.Add<Assembly>())`.
   Publish events after the commit for anything else, with `db.AfterCommit(ct => ...)`.
 - An edit that sends back the `Version` it read calls `db.AssertVersion(aggregate, version)` before changing it.
 - Collections an entity owns: `[Encapsulated] public partial IReadOnlyList<T> Items { get; }`, changed through the

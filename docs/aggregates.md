@@ -193,7 +193,7 @@ generated method that registers every reaction it declares (scoped, once even if
 assembly:
 
 ```csharp
-builder.Services.AddEShopDomainEventReactions(); // assembly "EShop"; "Hotel.Sales" gets AddHotelSalesDomainEventReactions
+builder.Services.AddMajal(majal => majal.AddEShop()); // assembly "EShop"; "Hotel.Sales" gets AddHotelSales
 ```
 
 The analyzer `MJ014` (info) points out domain events that no reaction in the project handles. Reactions run by the

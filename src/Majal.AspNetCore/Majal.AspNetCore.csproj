@@ -11,7 +11,7 @@
 
     <PropertyGroup>
         <PackageId>Majal.AspNetCore</PackageId>
-        <Description>ASP.NET Core integration (read-only request hints) for Majal.</Description>
+        <Description>ASP.NET Core integration (ProblemDetails exception handler, Outcome HTTP mapping, and read-only request hints) for Majal.</Description>
         <PackageTags>Domain-Driven Design;DDD;ASP.NET Core;EF Core</PackageTags>
         <IsPackable>true</IsPackable>
     </PropertyGroup>

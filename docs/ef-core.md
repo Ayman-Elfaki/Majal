@@ -24,9 +24,10 @@ locales). It applies everything below:
 
 - `UseMajal(...)` registers `MajalModelConvention`, the value object converters, and the named soft-delete, scope and
   translation query filters.
-- `AddMajalInterceptors(timeProvider)` registers, in this order, `MajalDomainEventInterceptor` (domain event
-  reactions), `MajalSaveChangesInterceptor` (soft deletes, audit times, versions) and
-  `MajalCacheInvalidationInterceptor` (cache tags after commit).
+- `AddMajalInterceptors()` registers, in this order, `MajalDomainEventInterceptor` (domain event
+  reactions), `MajalSaveChangesInterceptor` (soft deletes, audit times, versions),
+  `MajalCacheInvalidationInterceptor` (cache tags after commit) and `MajalAfterCommitInterceptor`.
+  `TimeProvider` is resolved automatically from DI when registered.
 
 ```csharp
 public sealed class AppDbContext(
@@ -37,7 +38,7 @@ public sealed class AppDbContext(
 {
     public DbSet<Product> Products => Set<Product>();
 
-    // The clock for audit and deletion times; the system clock unless you override it.
+    // Optional: TimeProvider is auto-resolved from DI; override only to customize per context.
     protected override TimeProvider TimeProvider => clock;
 
     protected override void ConfigureConventions(ModelConfigurationBuilder builder)
@@ -259,14 +260,14 @@ Install the `Majal.AspNetCore` package to register a hint that treats `GET`, `HE
 
 ```csharp
 builder.Services.AddDbContext<AppDbContext>(...);
-builder.Services.AddMajalReadOnlyRequests();
+builder.Services.AddMajal(majal => majal.AddReadOnlyRequests());
 ```
 
 Outside a request (a background job), the hint says nothing and the context tracks and saves as usual. One context can
 still opt out (`db.IsReadOnly = false`), or opt in without a hint (`db.IsReadOnly = true`). For other hosts, such as a
-message handler that only reads, register your own hint with `services.AddMajalReadOnlyHint<THint>()`.
+message handler that only reads, register your own hint with `services.AddMajal(m => m.AddReadOnlyHint<THint>())`.
 
-`AddMajalReadOnlyRequests` and `MajalReadOnlyRequestHint` live in the `Majal.AspNetCore` package so `Majal.EntityFrameworkCore`
+`AddReadOnlyRequests`, `MajalExceptionHandler`, `Outcome<T>.ToHttpResult()`, and `MajalReadOnlyRequestHint` live in the `Majal.AspNetCore` package so `Majal.EntityFrameworkCore`
 itself does not depend on ASP.NET Core. The hint is read when the context is created by `AddDbContext` (or a scoped
 factory), and again whenever `Services` is set. A pooled context, or one from a singleton factory, is created from the
 root provider, which is in no request: it starts writable and takes the read-only state only from `Services`, set per
@@ -278,8 +279,8 @@ A request that ends up with two contexts of one type splits its unit of work: th
 tracked changes and saves in a transaction of its own. Opt in to a guard that notices:
 
 ```csharp
-builder.Services.AddMajalContextGuard();                            // logs a warning
-builder.Services.AddMajalContextGuard(MajalContextGuardMode.Throw); // or refuses, e.g. in tests and development
+builder.Services.AddMajal(majal => majal.AddContextGuard());                            // logs a warning
+builder.Services.AddMajal(majal => majal.AddContextGuard(MajalContextGuardMode.Throw)); // or refuses, e.g. in tests and development
 ```
 
 A second `MajalDbContext` of the same type created in one DI scope (with `new` and the scope's options, or a scoped
@@ -379,7 +380,7 @@ public partial class PaymentGateway
 }
 
 builder.Services.AddDataProtection();          // persist the keys (PersistKeysTo...) in production
-builder.Services.AddMajalDataProtection();
+builder.Services.AddMajal(majal => majal.AddDataProtection());
 builder.Services.AddDbContext<AppDbContext>(...);
 ```
 
@@ -399,8 +400,9 @@ This support lives in the optional `Majal.DataProtection` package so `Majal.Enti
 
 ## Value Objects
 
-Majal generates EF Core value converters for all your `[ValueObject]` types. Register your assembly's `IMajalModelContributor`
-in dependency injection with `services.Add<Assembly>MajalValueObjects()`, or call
+Majal generates EF Core value converters for all your `[ValueObject]` types. Register your assembly's value-object
+conventions and domain event reactions together via the generated `majal.Add<Assembly>()` extension inside
+`services.AddMajal(majal => majal.Add<Assembly>())`, or call
 `configurationBuilder.RegisterValueObjectsConventions()` directly inside `ConfigureConventions` when creating contexts
 without DI. The converters build values through your `Create` method, so a value that breaks its rules can't be read back
 from the database or from JSON either.
@@ -411,7 +413,7 @@ You don't have to inherit from `MajalDbContext<TLocale>` (for example, when usin
 
 ```csharp
 builder.Services.AddDbContext<AppDbContext>(options =>
-    options.UseNpgsql(connectionString).UseMajal(m => m.TimeProvider = TimeProvider.System));
+    options.UseNpgsql(connectionString).UseMajal()); // resolves TimeProvider from DI automatically
 ```
 
 Then in your context's `ConfigureConventions`:
@@ -424,9 +426,17 @@ protected override void ConfigureConventions(ModelConfigurationBuilder configura
 }
 ```
 
-If the context also implements `ITranslatableDbContext<TLocale>`, call `configurationBuilder.UseMajalTranslatables(this);`
-there as well. Any `IMajalModelContributor` registered in DI (such as `Add<Assembly>MajalValueObjects()` and
-`AddMajalDataProtection()`) is applied automatically.
+If the context implements `ITranslatableDbContext<TLocale>`, `UseMajal(this)` applies the translation query filter
+automatically (you can also call `configurationBuilder.UseMajalTranslatables(this);` explicitly in AOT builds). Any
+`IMajalModelContributor` registered in DI (such as `majal.Add<Assembly>()` and `majal.AddDataProtection()`) is applied
+automatically.
+
+Use fluent helpers on `MajalConventionOptions` to customize conventions concisely:
+
+```csharp
+configurationBuilder.UseMajal(this, options => options
+    .Disable(MajalConventions.EnumsAsNames | MajalConventions.TableNaming));
+```
 
 ## JSON columns
 
@@ -489,19 +499,19 @@ Majal's filters are **named**, so lifting one keeps the others (including your o
 
 | Filter | Name | Hides | Lift it with |
 | --- | --- | --- | --- |
-| Soft delete | `MajalQueryFilters.SoftDelete` | rows with a `DeletedAt` | `IgnoreQueryFilters(MajalQueryFilters.SoftDeleteOnly)` |
-| Scope | `MajalQueryFilters.Scope` | rows outside the context's `Scope` ([Scopes Guide](scopes.md)) | `IgnoreQueryFilters(MajalQueryFilters.ScopeOnly)` |
-| Translation | `MajalQueryFilters.Translation` | rows in other locales | `IgnoreQueryFilters(MajalQueryFilters.TranslationOnly)` |
+| Soft delete | `MajalQueryFilters.SoftDelete` | rows with a `DeletedAt` | `IncludeDeleted()` / `OnlyDeleted()` |
+| Scope | `MajalQueryFilters.Scope` | rows outside the context's `Scope` ([Scopes Guide](scopes.md)) | `AllScopes()` |
+| Translation | `MajalQueryFilters.Translation` | rows in other locales | `AllLocales()` |
 
 ```csharp
 var everything = await db.Products
     .IgnoreQueryFilters([MajalQueryFilters.SoftDelete, MajalQueryFilters.Translation])
     .ToListAsync(ct);
+
+var deleted = await db.Products.OnlyDeleted().ToListAsync(ct);
 ```
 
-`MajalQueryFilters.All` lifts every Majal filter. `IgnoreQueryFilters()` without names lifts every filter, including
-ones added later, so a query meant to show deleted rows would also leave the data scope; the analyzer `MJ013` warns
-about it.
+`IgnoreMajalFilters()` (`IgnoreQueryFilters(MajalQueryFilters.All)`) lifts every Majal filter while keeping filters added under other names. `IgnoreQueryFilters()` without names lifts every filter, including ones added later, so a query meant to show deleted rows would also leave the data scope; the analyzer `MJ013` warns about it.
 
 ## Query helpers
 
@@ -514,6 +524,7 @@ var product = await db.Products.GetAsync(id, ct);
 
 // A customer's own record; another customer's looks missing.
 var wallet = await db.Wallets.GetOwnedAsync(customerId, walletId, ct);
+var walletOutcome = await db.Wallets.TryGetOwnedAsync(customerId, walletId, ct);
 
 // A DomainException (code "not_unique") when another entity already uses the name.
 // Pass the entity being edited, or null when creating.
@@ -669,6 +680,10 @@ For inline `LocalizedText` and `Localized<T>` values, see the [Translatables Gui
 | `[Entity, Aggregate]` required together | `[Aggregate]` now implies `[Entity]`; `[Entity<TId>]` remains optional for custom id types |
 | `aggregate.ConsumeTouched()` (public on the aggregate) | `((IAggregate)aggregate).ConsumeTouched()`; only save interceptors need it |
 | `IAggregate` implemented by hand | Also implement `void EnsureInvariants()` (empty when the aggregate has no rules) |
+| `AddMajalContextGuard(...)`, `AddMajalReadOnlyHint<T>()`, `AddMajalModelContributor(...)`, `AddMajalReadOnlyRequests()`, `AddMajalDataProtection()` | `services.AddMajal(majal => majal.AddContextGuard(...).AddReadOnlyHint<T>().AddModelContributor(...).AddReadOnlyRequests().AddDataProtection())` |
+| `Add<Assembly>DomainEventReactions()` + `Add<Assembly>MajalValueObjects()` | `services.AddMajal(majal => majal.Add<Assembly>())` |
+| Hand-written `IExceptionHandler` for Majal exceptions | `services.AddMajal(majal => majal.AddExceptionHandler(...))` (`Majal.AspNetCore`) |
+| `IgnoreQueryFilters(MajalQueryFilters.*Only)` | `IncludeDeleted()`, `OnlyDeleted()`, `AllScopes()`, `AllLocales()`, `IgnoreMajalFilters()` |
 
 Columns change name and type (`ArchivedOn` → `DeletedAt`, `Ordinal` → `SortOrder`, `CreatedOn` → `CreatedAt`, plus
 `Version` on aggregates), so add a migration. Keep `[assembly: EntityOptions(DefaultIdType = typeof(int))]` if your

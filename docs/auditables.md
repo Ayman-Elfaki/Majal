@@ -39,6 +39,7 @@ the context's `TimeProvider`. Override `MajalDbContext.TimeProvider` to control 
 public sealed class AppDbContext(DbContextOptions<AppDbContext> options, TimeProvider clock)
     : MajalDbContext(options)
 {
+    // Optional: TimeProvider is auto-resolved from DI when registered.
     protected override TimeProvider TimeProvider => clock;
 }
 ```

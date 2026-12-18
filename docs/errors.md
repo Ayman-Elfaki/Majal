@@ -168,8 +168,9 @@ public readonly struct Outcome<T> { ... }
   any other exception still propagates.
 - `outcome.GetValueOrThrow()` turns an outcome back into the value or the exception it stands for, and
   `DomainError.ToException()` / `NotFoundError.ToException()` give the exception itself.
-- `TryGetAsync(id)` is `GetAsync(id)` with the miss returned as a `NotFoundError`.
-- On any target framework, use `outcome.TryGetValue(out var value)` or `outcome.Match(onValue, onDomainError, onNotFound)`.
+- `TryGetAsync(id)` and `TryGetOwnedAsync(owner, id)` return misses as `NotFoundError`.
+- On any target framework, use `outcome.TryGetValue(out var value)`, `outcome.Failed`, `outcome.Match(...)`, `outcome.Map(...)`, `outcome.Bind(...)`, `outcome.MapAsync(...)`, `outcome.BindAsync(...)`, `outcome.Tap(...)`, `outcome.GetValueOrDefault(...)`, and `outcome.GetValueOrElse(...)`.
+- With `Majal.AspNetCore`, call `outcome.ToHttpResult()` (or `outcome.ToHttpResult(onSuccess)`) to return ProblemDetails matching `MajalExceptionHandler`.
 
 A `switch` over an outcome must name every case, so a new case can't be forgotten:
 
@@ -177,10 +178,25 @@ A `switch` over an outcome must name every case, so a new case can't be forgotte
 return await db.Orders.Include(o => o.LineItems).TryGetAsync(id, ct) switch
 {
     Order order => Results.Ok(OrderDto.FromEntity(order)),
-    NotFoundError missing => Results.Problem(statusCode: 404, title: $"{missing.Resource} '{missing.Key}' was not found."),
-    DomainError error => Results.Problem(statusCode: 422, title: error.Message),
+    NotFoundError missing => missing.ToHttpResult(),
+    DomainError error => error.ToHttpResult(),
     null => throw new InvalidOperationException(),   // a default outcome
 };
+```
+
+Or map directly with `ToHttpResult`:
+
+```csharp
+return (await db.Orders.Include(o => o.LineItems).TryGetAsync(id, ct))
+    .Map(OrderDto.FromEntity)
+    .ToHttpResult();
+```
+
+To handle thrown exceptions automatically, register `MajalExceptionHandler` in `AddMajal`:
+
+```csharp
+builder.Services.AddMajal(majal => majal.AddExceptionHandler(options =>
+    options.Map<MyCustomException>(ex => new MajalProblem(StatusCodes.Status400BadRequest, "custom", ex.Message))));
 ```
 
 The EShop sample's `GET /orders/{id}` works this way.

@@ -13,16 +13,15 @@ public static class MajalDataProtection
     /// <c>UseMajal(this)</c> models using the context's
     /// <see cref="global::Microsoft.AspNetCore.DataProtection.IDataProtectionProvider"/>.
     /// </summary>
-    public static global::Microsoft.Extensions.DependencyInjection.IServiceCollection AddMajalDataProtection(
-        this global::Microsoft.Extensions.DependencyInjection.IServiceCollection services)
+    public static IMajalBuilder AddDataProtection(this IMajalBuilder builder)
     {
-        if (services is null) throw new global::System.ArgumentNullException(nameof(services));
-        return services.AddMajalModelContributor<DataProtectionModelContributor>();
+        if (builder is null) throw new global::System.ArgumentNullException(nameof(builder));
+        return builder.AddModelContributor<DataProtectionModelContributor>();
     }
 
     /// <summary>
     /// Encrypts the <see cref="ProtectedAttribute"/> properties with protectors from <paramref name="provider"/>.
-    /// <c>AddMajalDataProtection</c> applies this automatically; call it yourself in <c>ConfigureConventions</c> when
+    /// <c>AddDataProtection</c> applies this automatically; call it yourself in <c>ConfigureConventions</c> when
     /// configuring Data Protection manually.
     /// </summary>
     public static global::Microsoft.EntityFrameworkCore.ModelConfigurationBuilder UseMajalDataProtection(

@@ -2,7 +2,7 @@ using System.Collections.Immutable;
 using Majal.Common.Analyzers;
 using Majal.EntityFrameworkCore.Analyzers;
 using Majal.Generators.Domain;
-using Majal.Generators.Events;
+using Majal.Generators.Registration;
 using Majal.Generators.StateMachines;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -32,6 +32,11 @@ public class HotelPatternGeneratorTests
 
         namespace Majal
         {
+            public interface IMajalBuilder
+            {
+                Microsoft.Extensions.DependencyInjection.IServiceCollection Services { get; }
+            }
+
             public static class MajalQueryFilters
             {
                 public static readonly string[] SoftDeleteOnly = ["soft-delete"];
@@ -196,11 +201,12 @@ public class HotelPatternGeneratorTests
             }
             """;
 
-        var generated = Generate([source, Stubs], "Hotel.Sales", new DomainEventReactionRegistrationGenerator())
-            .Single(t => t.Contains("DomainEventReactions"));
+        var generated = Generate([source, Stubs], "Hotel.Sales", new MajalAssemblyRegistrationGenerator())
+            .Single(t => t.Contains("MajalBuilderExtensions"));
 
-        Assert.Contains("public static class HotelSalesDomainEventReactions", generated);
-        Assert.Contains("AddHotelSalesDomainEventReactions(", generated);
+        Assert.Contains("public static class HotelSalesMajalBuilderExtensions", generated);
+        Assert.Contains("AddHotelSales(this global::Majal.IMajalBuilder builder)", generated);
+        Assert.Contains("AddModelContributor<ValueObjectModelContributor>(builder)", generated);
         Assert.Contains("Scoped<global::Majal.IDomainEventReaction<global::Shop.Paid>, global::Shop.Notify>()", generated);
         Assert.Contains("Scoped<global::Majal.IDomainEventReaction<global::Shop.Shipped>, global::Shop.Notify>()", generated);
         Assert.Contains("Scoped<global::Majal.IDomainEventReaction<global::Shop.Paid, global::Shop.ShopContext>, global::Shop.Bill>()", generated);
@@ -224,7 +230,7 @@ public class HotelPatternGeneratorTests
             }
             """;
 
-        Assert.Empty(Generate([source], "Shop", new DomainEventReactionRegistrationGenerator()));
+        Assert.Empty(Generate([source], "Shop", new MajalAssemblyRegistrationGenerator()));
     }
 
     [Fact]

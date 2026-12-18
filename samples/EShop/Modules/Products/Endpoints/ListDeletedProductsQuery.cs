@@ -72,7 +72,7 @@ public static class ListDeletedProductsQuery
     {
         var products = await db.Products
             .AsNoTracking()
-            .IgnoreQueryFilters(MajalQueryFilters.SoftDeleteOnly)
+            .IncludeDeleted()
             .ToListAsync(ct);
 
         return Results.Ok(products.Select(ProductDto.FromEntity));

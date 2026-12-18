@@ -19,7 +19,7 @@ public sealed class ArchitectureTests
     private static readonly Assembly[] _generators =
     [
         typeof(Generators.Domain.DomainEntityGenerator).Assembly,
-        typeof(Generators.Events.DomainEventReactionRegistrationGenerator).Assembly,
+        typeof(Generators.Registration.MajalAssemblyRegistrationGenerator).Assembly,
     ];
 
     [Fact]

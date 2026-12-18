@@ -58,6 +58,91 @@ public static class MajalQueryableExtensions
     {
         if (source is null) throw new global::System.ArgumentNullException(nameof(source));
 
+        return await global::Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions
+                   .FirstOrDefaultAsync(source, OwnedMatch<TEntity, TId, TKey>(owner, id), cancellationToken)
+               ?? throw NotFoundException.For<TEntity>(id!);
+    }
+
+    /// <summary>
+    /// The entity with <paramref name="id"/> when its <see cref="ScopeKeyAttribute"/> key is <paramref name="owner"/>;
+    /// otherwise a <see cref="NotFoundError"/>, so that a caller cannot tell another owner's rows from missing ones.
+    /// </summary>
+    public static async global::System.Threading.Tasks.Task<Outcome<TEntity>> TryGetOwnedAsync<TEntity, TId, TKey>(
+        this global::System.Linq.IQueryable<TEntity> source,
+        TKey owner,
+        TId id,
+        global::System.Threading.CancellationToken cancellationToken = default)
+        where TEntity : class, IEntity<TId>, IScoped<TKey>
+    {
+        if (source is null) throw new global::System.ArgumentNullException(nameof(source));
+
+        var found = await global::Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions
+            .FirstOrDefaultAsync(source, OwnedMatch<TEntity, TId, TKey>(owner, id), cancellationToken);
+        if (found is null) return NotFoundError.For<TEntity>(id!);
+        return new Outcome<TEntity>(found);
+    }
+
+    /// <summary>Includes soft-deleted rows while keeping all other query filters active.</summary>
+    public static global::System.Linq.IQueryable<TEntity> IncludeDeleted<TEntity>(
+        this global::System.Linq.IQueryable<TEntity> source)
+        where TEntity : class
+    {
+        if (source is null) throw new global::System.ArgumentNullException(nameof(source));
+
+        return global::Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions
+            .IgnoreQueryFilters(source, MajalQueryFilters.SoftDeleteOnly);
+    }
+
+    /// <summary>Returns only soft-deleted rows while keeping all other query filters active.</summary>
+    public static global::System.Linq.IQueryable<TEntity> OnlyDeleted<TEntity>(
+        this global::System.Linq.IQueryable<TEntity> source)
+        where TEntity : class, ISoftDeletable
+    {
+        if (source is null) throw new global::System.ArgumentNullException(nameof(source));
+
+        return global::System.Linq.Queryable.Where(
+            global::Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions
+                .IgnoreQueryFilters(source, MajalQueryFilters.SoftDeleteOnly),
+            e => e.DeletedAt != null);
+    }
+
+    /// <summary>Lifts the scope query filter while keeping all other query filters active.</summary>
+    public static global::System.Linq.IQueryable<TEntity> AllScopes<TEntity>(
+        this global::System.Linq.IQueryable<TEntity> source)
+        where TEntity : class
+    {
+        if (source is null) throw new global::System.ArgumentNullException(nameof(source));
+
+        return global::Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions
+            .IgnoreQueryFilters(source, MajalQueryFilters.ScopeOnly);
+    }
+
+    /// <summary>Lifts the translation query filter while keeping all other query filters active.</summary>
+    public static global::System.Linq.IQueryable<TEntity> AllLocales<TEntity>(
+        this global::System.Linq.IQueryable<TEntity> source)
+        where TEntity : class
+    {
+        if (source is null) throw new global::System.ArgumentNullException(nameof(source));
+
+        return global::Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions
+            .IgnoreQueryFilters(source, MajalQueryFilters.TranslationOnly);
+    }
+
+    /// <summary>Lifts all Majal-managed query filters while keeping custom filters added under other names.</summary>
+    public static global::System.Linq.IQueryable<TEntity> IgnoreMajalFilters<TEntity>(
+        this global::System.Linq.IQueryable<TEntity> source)
+        where TEntity : class
+    {
+        if (source is null) throw new global::System.ArgumentNullException(nameof(source));
+
+        return global::Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions
+            .IgnoreQueryFilters(source, MajalQueryFilters.All);
+    }
+
+    private static global::System.Linq.Expressions.Expression<global::System.Func<TEntity, bool>> OwnedMatch<TEntity, TId, TKey>(
+        TKey owner, TId id)
+        where TEntity : class, IEntity<TId>, IScoped<TKey>
+    {
         var scopeKey = MajalScopes.FindScopeKey(typeof(TEntity))
             ?? throw new global::System.InvalidOperationException($"{typeof(TEntity).Name} has no [ScopeKey] property.");
 
@@ -65,12 +150,8 @@ public static class MajalQueryableExtensions
         var ownedBy = global::System.Linq.Expressions.Expression.Equal(
             global::System.Linq.Expressions.Expression.Property(entity, scopeKey.Property),
             Parameter(owner, scopeKey.Property.PropertyType));
-        var match = global::System.Linq.Expressions.Expression.Lambda<global::System.Func<TEntity, bool>>(
+        return global::System.Linq.Expressions.Expression.Lambda<global::System.Func<TEntity, bool>>(
             global::System.Linq.Expressions.Expression.AndAlso(IdEquals<TEntity, TId>(entity, id), ownedBy), entity);
-
-        return await global::Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions
-                   .FirstOrDefaultAsync(source, match, cancellationToken)
-               ?? throw NotFoundException.For<TEntity>(id!);
     }
 
     /// <summary>

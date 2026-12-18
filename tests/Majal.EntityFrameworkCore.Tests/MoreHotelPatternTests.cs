@@ -274,7 +274,7 @@ public sealed class ReadOnlyContextTests : IDisposable
         var services = new Microsoft.Extensions.DependencyInjection.ServiceCollection();
         Microsoft.Extensions.DependencyInjection.EntityFrameworkServiceCollectionExtensions.AddDbContext<ParcelContext>(
             services, o => o.UseSqlite(_connection));
-        services.AddMajalReadOnlyRequests();
+        services.AddMajal(m => m.AddReadOnlyRequests());
         var provider = Microsoft.Extensions.DependencyInjection.ServiceCollectionContainerBuilderExtensions.BuildServiceProvider(services);
         if (method is not null)
         {
@@ -359,7 +359,7 @@ public sealed class ReadOnlyContextTests : IDisposable
         var services = new Microsoft.Extensions.DependencyInjection.ServiceCollection();
         Microsoft.Extensions.DependencyInjection.EntityFrameworkServiceCollectionExtensions.AddDbContext<ConfiguredContext>(
             services, o => o.UseSqlite(_connection).ReplaceService<Microsoft.EntityFrameworkCore.Infrastructure.IModelCacheKeyFactory, FreshModels>());
-        services.AddMajalReadOnlyRequests();
+        services.AddMajal(m => m.AddReadOnlyRequests());
         using var provider = Microsoft.Extensions.DependencyInjection.ServiceCollectionContainerBuilderExtensions.BuildServiceProvider(services);
         var accessor = (Microsoft.AspNetCore.Http.IHttpContextAccessor)provider.GetService(typeof(Microsoft.AspNetCore.Http.IHttpContextAccessor))!;
         accessor.HttpContext = new Microsoft.AspNetCore.Http.DefaultHttpContext { Request = { Method = "GET" } };
@@ -385,7 +385,7 @@ public sealed class ReadOnlyContextTests : IDisposable
         var services = new Microsoft.Extensions.DependencyInjection.ServiceCollection();
         Microsoft.Extensions.DependencyInjection.EntityFrameworkServiceCollectionExtensions.AddDbContextPool<ParcelContext>(
             services, o => o.UseSqlite(_connection).AddMajalInterceptors());
-        services.AddMajalReadOnlyRequests();
+        services.AddMajal(m => m.AddReadOnlyRequests());
         using var provider = Microsoft.Extensions.DependencyInjection.ServiceCollectionContainerBuilderExtensions.BuildServiceProvider(services);
         var accessor = (Microsoft.AspNetCore.Http.IHttpContextAccessor)provider.GetService(typeof(Microsoft.AspNetCore.Http.IHttpContextAccessor))!;
 
@@ -554,7 +554,7 @@ public sealed class ProtectedColumnTests : IDisposable
         Microsoft.Extensions.DependencyInjection.EntityFrameworkServiceCollectionExtensions.AddDbContext<GatewayContext>(
             services, o => o.UseSqlite(_connection));
         Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddSingleton(services, _protection);
-        services.AddMajalDataProtection();
+        services.AddMajal(m => m.AddDataProtection());
         return Microsoft.Extensions.DependencyInjection.ServiceCollectionContainerBuilderExtensions.BuildServiceProvider(services);
     }
 
@@ -596,7 +596,7 @@ public sealed class ProtectedColumnTests : IDisposable
             collection,
             o => o.UseSqlite(_connection)
                 .ReplaceService<Microsoft.EntityFrameworkCore.Infrastructure.IModelCacheKeyFactory, NoModelCache>());
-        collection.AddMajalDataProtection();
+        collection.AddMajal(m => m.AddDataProtection());
         using var services = Microsoft.Extensions.DependencyInjection.ServiceCollectionContainerBuilderExtensions.BuildServiceProvider(collection);
         using var scope = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.CreateScope(services);
         var db = (GatewayContext)scope.ServiceProvider.GetService(typeof(GatewayContext))!;
@@ -638,7 +638,7 @@ public sealed class ContextGuardTests : IDisposable
         else
             Microsoft.Extensions.DependencyInjection.EntityFrameworkServiceCollectionExtensions.AddDbContext<ParcelContext>(
                 services, o => o.UseSqlite(_connection));
-        services.AddMajalContextGuard(mode);
+        services.AddMajal(m => m.AddContextGuard(mode));
         return Microsoft.Extensions.DependencyInjection.ServiceCollectionContainerBuilderExtensions.BuildServiceProvider(services);
     }
 
