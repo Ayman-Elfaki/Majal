@@ -79,7 +79,7 @@ The `[ValueObject]` generator produces a partial class that:
     *   Overrides `GetHashCode()` from the equality components.
 3.  **Implements Comparison**: Implements `IComparable` and `IComparable<TValueObject>` by comparing equality components in sequence.
 4.  **Helper Methods**:
-    *   **Generic Variant**: Adds a `Value` property, an implicit conversion operator, and a `ToString()` override that returns the underlying value's string representation.
+    *   **Generic Variant**: Adds a `Value` property, `Create(value)` and non-throwing `TryCreate(value)` (`Outcome<T>`) factory methods, an implicit conversion operator, and a `ToString()` override that returns the underlying value's string representation.
     *   **Complex Variant**: Adds a `ToString()` override that displays all property names and values.
 
 ## Benefits

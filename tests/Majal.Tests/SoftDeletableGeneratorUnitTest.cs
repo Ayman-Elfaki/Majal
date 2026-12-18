@@ -1,5 +1,4 @@
-using Majal.Generators.SoftDeletables;
-using Majal.Generators.Entities;
+using Majal.Generators.Domain;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 
@@ -7,7 +6,7 @@ namespace Majal.Tests;
 
 public class SoftDeletableGeneratorUnitTest
 {
-    private const string Namespace = SoftDeletableGenerator.AttributeNamespace;
+    private const string Namespace = DomainEntityGenerator.AttributeNamespace;
 
     [Fact]
     public void GeneratesSoftDeletableEntity()
@@ -24,23 +23,17 @@ public class SoftDeletableGeneratorUnitTest
         var compilation = CreateCompilation(source);
 
 
-        var driver = CSharpGeneratorDriver.Create(new SoftDeletableGenerator(), new EntityGenerator());
+        var driver = CSharpGeneratorDriver.Create(new DomainEntityGenerator());
         var result = driver.RunGenerators(compilation, TestContext.Current.CancellationToken);
 
         var runResult = result.GetRunResult();
         var generated = runResult.GeneratedTrees
-            .FirstOrDefault(t => t.FilePath.Contains("SoftDeletable.g.cs", StringComparison.OrdinalIgnoreCase))
+            .FirstOrDefault(t => t.FilePath.Contains("Majal.g.cs", StringComparison.OrdinalIgnoreCase))
             ?.ToString();
 
-        string[] markers =
-        [
-            $"global::{Namespace}.ISoftDeletable"
-        ];
-
-        var classDefinition = $"partial class SoftDeletableEntity : {string.Join(", ", markers)}";
-
         Assert.NotNull(generated);
-        Assert.Contains(classDefinition, generated);
+        Assert.Contains("partial class SoftDeletableEntity :", generated);
+        Assert.Contains($"global::{Namespace}.ISoftDeletable", generated);
         Assert.Contains("public global::System.DateTimeOffset? DeletedAt { get; private set; }", generated);
         Assert.Contains("public bool IsDeleted => DeletedAt is not null;", generated);
         Assert.Contains("public void Delete(global::System.DateTimeOffset now)", generated);
@@ -56,7 +49,7 @@ public class SoftDeletableGeneratorUnitTest
         [
             MetadataReference.CreateFromFile(typeof(object).Assembly.Location),
             MetadataReference.CreateFromFile(typeof(List<>).Assembly.Location),
-            MetadataReference.CreateFromFile(typeof(EntityGenerator).Assembly.Location),
+            MetadataReference.CreateFromFile(typeof(DomainEntityGenerator).Assembly.Location),
             MetadataReference.CreateFromFile(typeof(EntityAttribute<>).Assembly.Location),
             MetadataReference.CreateFromFile(System.Reflection.Assembly.Load("netstandard").Location),
             MetadataReference.CreateFromFile(System.Reflection.Assembly.Load("System.Runtime").Location),

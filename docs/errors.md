@@ -142,25 +142,34 @@ app.UseExceptionHandler();
 
 The EShop sample does exactly this (`samples/EShop/Common/Errors`).
 
-## Errors as values (.NET 11)
+## Errors as values (`Outcome<T>`)
 
-On .NET 11, Majal also offers its errors as values, through a C# 15 union, for code that would rather switch on an
-outcome than catch. It sits beside the exceptions; `Guard` and the generated code still throw.
+Majal offers its errors as values across all target frameworks, for code that would rather inspect or switch on an
+outcome than catch. On .NET 11, `Outcome<T>` is a C# 15 `union`; on `netstandard2.0` / .NET 10, it is a matching
+`readonly struct` with `Succeeded`, `TryGetValue`, `Match`, and `GetValueOrThrow()`. It sits beside the exceptions;
+non-throwing `Guard.Check.*` helpers and generated `TryCreate` / `TryTransitionTo` methods return `Outcome<T>` or
+`DomainError?` directly.
 
 ```csharp
+#if NET11_0_OR_GREATER
 public union Outcome<T>(T, DomainError, NotFoundError);
+#else
+public readonly struct Outcome<T> { ... }
+#endif
 ```
 
-| Type | Stands for |
+| Type / Helper | Stands for |
 | --- | --- |
 | `DomainError(Code, Message, Kind)` | A `DomainException`; `Kind` is `Rule`, `Conflict` or `Forbidden`, and `Details` carries over |
 | `NotFoundError(Resource, Key)` | A `NotFoundException` |
+| `Guard.Check.*` | Non-throwing equivalents of `Guard.*` returning `Outcome<T>` or `DomainError?` |
 
 - `Outcome.Try(() => ...)` and `Outcome.TryAsync(...)` run code that throws Majal's exceptions and return an outcome;
   any other exception still propagates.
 - `outcome.GetValueOrThrow()` turns an outcome back into the value or the exception it stands for, and
   `DomainError.ToException()` / `NotFoundError.ToException()` give the exception itself.
 - `TryGetAsync(id)` is `GetAsync(id)` with the miss returned as a `NotFoundError`.
+- On any target framework, use `outcome.TryGetValue(out var value)` or `outcome.Match(onValue, onDomainError, onNotFound)`.
 
 A `switch` over an outcome must name every case, so a new case can't be forgotten:
 

@@ -60,6 +60,12 @@ public sealed class InventoryContext(DbContextOptions<InventoryContext> options)
     public DbSet<Order> Orders => Set<Order>();
     public DbSet<StockItem> Stock => Set<StockItem>();
     public DbSet<RestockRequest> Restocks => Set<RestockRequest>();
+
+    protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
+    {
+        base.ConfigureConventions(configurationBuilder);
+        configurationBuilder.RegisterValueObjectsConventions();
+    }
 }
 
 public sealed class ReserveStock(InventoryContext db) : IDomainEventReaction<OrderPlaced>
@@ -102,8 +108,8 @@ public sealed class ReactionsCacheAndPagingTests : IDisposable
         _connection.Open();
         _services = new ServiceCollection()
             .AddDbContext<InventoryContext>(options => options.UseSqlite(_connection))
-            .AddScoped<IDomainEventReaction<OrderPlaced>, ReserveStock>()
-            .AddScoped<IDomainEventReaction<StockRanLow>, RequestRestock>()
+            .AddMajalDomainEventReaction<OrderPlaced, ReserveStock>()
+            .AddMajalDomainEventReaction<StockRanLow, RequestRestock>()
             .AddSingleton<ICacheInvalidator>(_invalidator)
             .BuildServiceProvider();
 

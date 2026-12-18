@@ -1,4 +1,3 @@
-using Majal.EntityFrameworkCore.Generators;
 using Majal.Generators.ValueObjects;
 using Majal.Tests.Infrastructure;
 using Microsoft.CodeAnalysis;
@@ -7,8 +6,8 @@ using Microsoft.CodeAnalysis.CSharp;
 namespace Majal.Tests;
 
 /// <summary>
-/// A project that references another Majal project and shares its internals (InternalsVisibleTo) must not emit the
-/// generated types a second time: that is CS0436 on the type and CS0121 on the extension method.
+/// A project that references another Majal project and shares its internals (InternalsVisibleTo) must not emit
+/// ValueObjectExtensions a second time: that is CS0436 on the type and CS0121 on the extension method.
 /// </summary>
 public sealed class SharedInternalsGeneratorTests
 {
@@ -24,7 +23,7 @@ public sealed class SharedInternalsGeneratorTests
     [Fact]
     public void ADependentProject_DoesNotEmitThePacksOrTheValueObjectExtensionsTwice()
     {
-        var generators = new IIncrementalGenerator[] { new StaticArtifactsGenerator(), new ValueObjectEfCoreGenerator() };
+        var generators = new IIncrementalGenerator[] { new ValueObjectEfCoreGenerator() };
         var domain = GeneratorHarness.Compile(Domain).WithAssemblyName("Domain");
         GeneratorHarness.CreateDriver(generators)
             .RunGeneratorsAndUpdateCompilation(domain, out var domainOutput, out _, TestContext.Current.CancellationToken);
@@ -36,7 +35,6 @@ public sealed class SharedInternalsGeneratorTests
             .RunGeneratorsAndUpdateCompilation(host, out _, out _, TestContext.Current.CancellationToken);
 
         var generated = driver.GetRunResult().GeneratedTrees.Select(t => t.ToString()).ToList();
-        Assert.DoesNotContain(generated, t => t.Contains("class MajalDataProtection"));
         Assert.Contains(generated, t => t.Contains("class ValueObjectExtensions_Host"));
         Assert.DoesNotContain(generated, t => t.Contains("internal static class ValueObjectExtensions\n") || t.Contains("this global::Microsoft"));
     }

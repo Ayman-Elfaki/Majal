@@ -1,19 +1,13 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
     <PropertyGroup>
-        <TargetFramework>netstandard2.0</TargetFramework>
+        <!-- One build per EF Core major version: EF Core's convention interfaces change between majors, so an assembly
+             built against EF Core 10 fails to bind on EF Core 11 (MissingMethodException). -->
+        <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
         <Nullable>enable</Nullable>
-        <LangVersion>latest</LangVersion>
-        <ImplicitUsings>true</ImplicitUsings>
-    </PropertyGroup>
-
-    <PropertyGroup>
-        <IsRoslynComponent>true</IsRoslynComponent>
-        <EnforceExtendedAnalyzerRules>true</EnforceExtendedAnalyzerRules>
-        <IncludeBuildOutput>false</IncludeBuildOutput>
-        <BuildOutputTargetFolder>analyzers</BuildOutputTargetFolder>
-        <SuppressPackageTlvFolderCheck>true</SuppressPackageTlvFolderCheck>
-        <SuppressDependenciesWhenPacking>true</SuppressDependenciesWhenPacking>
+        <ImplicitUsings>enable</ImplicitUsings>
+        <GenerateDocumentationFile>true</GenerateDocumentationFile>
+        <RootNamespace>Majal</RootNamespace>
         <NoWarn>$(NoWarn);NU5128</NoWarn>
     </PropertyGroup>
 
@@ -39,35 +33,18 @@
     </ItemGroup>
 
     <ItemGroup>
-        <!-- Optional runtime packs are emitted into projects that reference what they need (StaticArtifactsGenerator). -->
-        <Compile Remove="Runtime/**" />
-        <EmbeddedResource Include="Runtime/AspNetCore/*.cs" LogicalName="Majal.Runtime.Optional.AspNetCore.%(Filename)%(Extension)" />
-        <EmbeddedResource Include="Runtime/DataProtection/*.cs" LogicalName="Majal.Runtime.Optional.DataProtection.%(Filename)%(Extension)" />
-        <None Include="Runtime/README.md" />
+        <PackageReference Include="Microsoft.EntityFrameworkCore" />
+        <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" />
     </ItemGroup>
 
     <ItemGroup>
-        <PackageReference Include="Microsoft.CodeAnalysis.CSharp" PrivateAssets="All" />
+        <ProjectReference Include="..\Majal.Abstractions\Majal.Abstractions.csproj" />
+        <ProjectReference Include="..\Majal.EntityFrameworkCore.Generators\Majal.EntityFrameworkCore.Generators.csproj" SetTargetFramework="TargetFramework=netstandard2.0" ReferenceOutputAssembly="false" SkipGetTargetFrameworkProperties="true" PrivateAssets="All" />
     </ItemGroup>
 
     <ItemGroup>
-        <AdditionalFiles Include="AnalyzerReleases.Shipped.md" Visible="false" />
-        <AdditionalFiles Include="AnalyzerReleases.Unshipped.md" Visible="false" />
-    </ItemGroup>
-
-    <ItemGroup>
-        <ProjectReference Include="..\Majal.SourceGeneration.Common\Majal.SourceGeneration.Common.csproj" PrivateAssets="All" />
-        <ProjectReference Include="..\Majal.Types\Majal.Types.csproj" PrivateAssets="All" />
-        <ProjectReference Include="..\Majal.EntityFrameworkCore.Runtime\Majal.EntityFrameworkCore.Runtime.csproj" ReferenceOutputAssembly="false" SkipGetTargetFrameworkProperties="true" PrivateAssets="All" />
-    </ItemGroup>
-
-    <ItemGroup>
-        <None Include="$(OutputPath)\$(AssemblyName).dll" Pack="true" PackagePath="analyzers/dotnet/cs" Visible="false" />
-        <None Include="$(OutputPath)\Majal.SourceGeneration.Common.dll" Pack="true" PackagePath="analyzers/dotnet/cs" Visible="false" />
-        <None Include="..\Majal.EntityFrameworkCore.Runtime\bin\$(Configuration)\net10.0\Majal.EntityFrameworkCore.Runtime.dll" Pack="true" PackagePath="lib/net10.0" Visible="false" />
-        <None Include="..\Majal.EntityFrameworkCore.Runtime\bin\$(Configuration)\net10.0\Majal.EntityFrameworkCore.Runtime.xml" Pack="true" PackagePath="lib/net10.0" Visible="false" />
-        <None Include="..\Majal.EntityFrameworkCore.Runtime\bin\$(Configuration)\net11.0\Majal.EntityFrameworkCore.Runtime.dll" Pack="true" PackagePath="lib/net11.0" Visible="false" />
-        <None Include="..\Majal.EntityFrameworkCore.Runtime\bin\$(Configuration)\net11.0\Majal.EntityFrameworkCore.Runtime.xml" Pack="true" PackagePath="lib/net11.0" Visible="false" />
+        <None Include="..\Majal.EntityFrameworkCore.Generators\bin\$(Configuration)\netstandard2.0\Majal.EntityFrameworkCore.Generators.dll" Pack="true" PackagePath="analyzers/dotnet/cs" Visible="false" />
+        <None Include="..\Majal.EntityFrameworkCore.Generators\bin\$(Configuration)\netstandard2.0\Majal.SourceGeneration.Common.dll" Pack="true" PackagePath="analyzers/dotnet/cs" Visible="false" />
     </ItemGroup>
 
 </Project>

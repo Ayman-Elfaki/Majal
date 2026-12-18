@@ -5,14 +5,9 @@
         <Nullable>enable</Nullable>
         <LangVersion>latest</LangVersion>
         <ImplicitUsings>true</ImplicitUsings>
-        <NoWarn>$(NoWarn);NU5128</NoWarn>
-    </PropertyGroup>
-
-    <PropertyGroup>
-        <IsRoslynComponent>true</IsRoslynComponent>
-        <EnforceExtendedAnalyzerRules>true</EnforceExtendedAnalyzerRules>
         <IncludeBuildOutput>false</IncludeBuildOutput>
-        <BuildOutputTargetFolder>analyzers</BuildOutputTargetFolder>
+        <IncludeSymbols>false</IncludeSymbols>
+        <NoWarn>$(NoWarn);NU5128</NoWarn>
     </PropertyGroup>
 
     <PropertyGroup>
@@ -30,7 +25,6 @@
         <IsPackable>true</IsPackable>
     </PropertyGroup>
 
-
     <ItemGroup>
         <None Include="..\..\Readme.md" Pack="true" PackagePath="\" />
         <None Include="..\..\LICENSE" Pack="true" PackagePath="\" />
@@ -38,35 +32,8 @@
     </ItemGroup>
 
     <ItemGroup>
-        <PackageReference Include="Microsoft.CodeAnalysis.CSharp" PrivateAssets="All" />
-        <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Workspaces" VersionOverride="4.8.0" PrivateAssets="All" />
-        <PackageReference Include="System.Text.Json" />
-    </ItemGroup>
-
-    <ItemGroup>
-        <ProjectReference Include="..\Majal.Types\Majal.Types.csproj" PrivateAssets="All" />
-        <!-- Builds the net11.0 Majal.Types (with the unions) so it can be packed into lib/net11.0 below. -->
-        <ProjectReference Include="..\Majal.Types\Majal.Types.csproj" SetTargetFramework="TargetFramework=net11.0" ReferenceOutputAssembly="false" SkipGetTargetFrameworkProperties="true" PrivateAssets="All" />
-        <ProjectReference Include="..\Majal.SourceGeneration.Common\Majal.SourceGeneration.Common.csproj" PrivateAssets="All" />
-    </ItemGroup>
-
-    <ItemGroup>
-        <None Include="$(OutputPath)\$(AssemblyName).dll" Pack="true" PackagePath="analyzers/dotnet/cs" Visible="false" />
-        <None Include="$(OutputPath)\Majal.Types.dll" Pack="true" PackagePath="lib\$(TargetFramework)" Visible="false" />
-        <None Include="$(OutputPath)\Majal.Types.xml" Pack="true" PackagePath="lib\$(TargetFramework)" Visible="false" />
-        <None Include="..\Majal.Types\bin\$(Configuration)\net11.0\Majal.Types.dll" Pack="true" PackagePath="lib/net11.0" Visible="false" />
-        <None Include="..\Majal.Types\bin\$(Configuration)\net11.0\Majal.Types.xml" Pack="true" PackagePath="lib/net11.0" Visible="false" />
-        <None Include="$(OutputPath)\Majal.SourceGeneration.Common.dll" Pack="true" PackagePath="analyzers/dotnet/cs" Visible="false" />
-    </ItemGroup>
-
-    <ItemGroup>
-        <AdditionalFiles Include="AnalyzerReleases.Shipped.md" Visible="false" />
-        <AdditionalFiles Include="AnalyzerReleases.Unshipped.md" Visible="false" />
-    </ItemGroup>
-
-    <ItemGroup>
-      <Folder Include="Common\" />
-      <Folder Include="Generators\" />
+        <ProjectReference Include="..\Majal.Abstractions\Majal.Abstractions.csproj" />
+        <ProjectReference Include="..\Majal.Generators\Majal.Generators.csproj" PrivateAssets="none" ExcludeAssets="none" />
     </ItemGroup>
 
 </Project>

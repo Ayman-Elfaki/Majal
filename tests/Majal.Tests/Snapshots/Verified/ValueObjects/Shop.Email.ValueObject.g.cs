@@ -21,6 +21,13 @@ partial struct Email : global::System.IEquatable<Email>, global::System.ICompara
     /// <returns>A new <see cref="Email"/> instance.</returns>
     public static Email Create(string value) => new() { Value = value };
 
+    /// <summary>
+    /// Creates a new <see cref="Email"/> wrapping <paramref name="value"/>, returning a
+    /// <see cref="global::Majal.DomainError"/> instead of throwing when validation fails.
+    /// </summary>
+    public static global::Majal.Outcome<Email> TryCreate(string value) =>
+        global::Majal.Outcome.Try(() => Create(value));
+
     /// <summary>Returns the sequence of components used for structural equality comparisons.</summary>
     private global::System.Collections.Generic.IEnumerable<object?> GetEqualityComponents() { yield return Value; }
 

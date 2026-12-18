@@ -21,7 +21,11 @@
   </ItemGroup>
   <ItemGroup Label="Majal (samples, from the local .artifacts feed)">
     <PackageVersion Include="Majal" Version="$(PackageVersion)" />
+    <PackageVersion Include="Majal.Abstractions" Version="$(PackageVersion)" />
+    <PackageVersion Include="Majal.Generators" Version="$(PackageVersion)" />
     <PackageVersion Include="Majal.EntityFrameworkCore" Version="$(PackageVersion)" />
+    <PackageVersion Include="Majal.AspNetCore" Version="$(PackageVersion)" />
+    <PackageVersion Include="Majal.DataProtection" Version="$(PackageVersion)" />
   </ItemGroup>
   <ItemGroup Label="Data">
     <PackageVersion Include="Microsoft.EntityFrameworkCore" Version="$(EfCoreVersion)" />

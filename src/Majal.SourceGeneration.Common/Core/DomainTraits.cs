@@ -15,17 +15,21 @@ public enum DomainTraits
     Translatable = 1 << 5,
     ValueObject = 1 << 6,
     Cached = 1 << 7,
+    Timeline = 1 << 8,
 
     /// <summary>Traits that make a type an entity (and give it an <c>Id</c> if <c>[Entity]</c> is not present).</summary>
     EntityOrAggregate = Entity | Aggregate,
 
     /// <summary>Traits that only make sense on an entity or aggregate; without either, nothing is generated (MJ001).</summary>
-    RequiresEntity = Auditable | SoftDeletable | Sortable | Translatable
+    RequiresEntity = Auditable | SoftDeletable | Sortable | Translatable,
+
+    /// <summary>All class-level entity and trait attributes handled by <c>DomainEntityGenerator</c>.</summary>
+    ClassLevelTraits = Entity | Aggregate | Auditable | SoftDeletable | Sortable | Translatable | Timeline
 }
 
 /// <summary>
 /// Metadata names of the attributes generators look for. The <c>`1</c> forms are the generic attributes. Kept in sync
-/// with <c>Majal.Types</c> by <c>ArchitectureTests</c>.
+/// with <c>Majal.Abstractions</c> by <c>ArchitectureTests</c>.
 /// </summary>
 public static class KnownAttributes
 {
@@ -44,6 +48,7 @@ public static class KnownAttributes
     public const string ValueObjectOfT = "Majal.ValueObjectAttribute`1";
     public const string ScopeKey = "Majal.ScopeKeyAttribute";
     public const string Cached = "Majal.CachedAttribute";
+    public const string Timeline = "Majal.TimelineAttribute";
 
     public const string EntityOptions = "Majal.EntityOptionsAttribute";
     public const string AggregateOptions = "Majal.AggregateOptionsAttribute";
@@ -52,7 +57,7 @@ public static class KnownAttributes
     public static readonly IReadOnlyList<string> All =
     [
         Entity, EntityOfT, Aggregate, AggregateOfT, Auditable, SoftDeletable, Sortable, Translatable, TranslatableOfT,
-        ValueObject, ValueObjectOfT, ScopeKey, Cached, EntityOptions, AggregateOptions,
+        ValueObject, ValueObjectOfT, ScopeKey, Cached, Timeline, EntityOptions, AggregateOptions,
         TranslatableOptions
     ];
 }
@@ -101,6 +106,7 @@ public static class DomainTraitReader
             "TranslatableAttribute" => DomainTraits.Translatable,
             "ValueObjectAttribute" => DomainTraits.ValueObject,
             "CachedAttribute" => DomainTraits.Cached,
+            "TimelineAttribute" => DomainTraits.Timeline,
             _ => DomainTraits.None
         };
     }

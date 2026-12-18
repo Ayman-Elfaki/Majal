@@ -51,6 +51,21 @@ public static partial class OrderStatusTransitions
     }
 
     /// <summary>
+    /// Returns <paramref name="target"/> when <paramref name="current"/> may move to it or is already there;
+    /// otherwise returns a <see cref="global::Majal.DomainError"/> with code <see cref="InvalidTransitionCode"/>
+    /// without throwing.
+    /// </summary>
+    public static global::Majal.Outcome<global::Shop.OrderStatus> TryTransitionTo(this global::Shop.OrderStatus current, global::Shop.OrderStatus target)
+    {
+        if (current == target || CanTransitionTo(current, target)) return target;
+
+        return new global::Majal.DomainError(InvalidTransitionCode, $"OrderStatus cannot change from {current} to {target}.")
+        {
+            Details = new { From = current.ToString(), To = target.ToString() },
+        };
+    }
+
+    /// <summary>
     /// Throws like <see cref="TransitionTo"/> unless <paramref name="current"/> may move to <paramref name="target"/>,
     /// for checking a command before doing its work.
     /// </summary>

@@ -63,6 +63,6 @@ public class TranslatableConventionTests
         public DbSet<Article> Articles => Set<Article>();
 
         protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder) =>
-            configurationBuilder.UseMajal(this);
+            configurationBuilder.UseMajal(this).UseMajalTranslatables(this);
     }
 }

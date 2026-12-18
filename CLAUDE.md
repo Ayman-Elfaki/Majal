@@ -1,8 +1,8 @@
 # Majal
 
-Roslyn source generators for DDD building blocks (`src/Majal`), with opt-in EF Core integration
-(`src/Majal.EntityFrameworkCore`). The attributes and interfaces
-users write against live in `src/Majal.Types`, all in the `Majal`
+Roslyn source generators for DDD building blocks (`src/Majal.Generators`, exposed via the `Majal` meta-package), with opt-in EF Core integration
+(`src/Majal.EntityFrameworkCore` + `src/Majal.EntityFrameworkCore.Generators`), ASP.NET Core integration (`src/Majal.AspNetCore`), and Data Protection (`src/Majal.DataProtection`). The attributes and interfaces
+users write against live in `src/Majal.Abstractions`, all in the `Majal`
 namespace. `samples/EShop` (API) and `samples/EShop.Web` (Nuxt) exercise every feature.
 
 ## Commands
@@ -40,21 +40,23 @@ The generated model follows the Hotel project's domain kernel:
   `GetAsync`/`GetOwnedAsync`/`EnsureUniqueAsync` replace hand-written queries.
 - **Scopes** (`[ScopeKey]`, `IScopedDbContext<TKey>`) are a named query filter read per query from the context.
 - **Domain event reactions** (`IDomainEventReaction<TEvent>`, or `IDomainEventReaction<TEvent, TContext>` which is
-  handed the saving context) run inside the save; events stay on the aggregate for
-  publishing after the commit. `[Cached]` entities invalidate their tags through `ICacheInvalidator` after the commit.
+  handed the saving context) run inside the save through zero-reflection `IMajalEventDispatcher`s; events stay on the
+  aggregate for publishing after the commit. `[Cached]` entities invalidate their tags through `ICacheInvalidator` after the commit.
 - **Status enums are state machines** (`[StateMachine]`, `[TransitionsTo]`): `TransitionTo` throws a `DomainException`
   with code `invalid_<enum>_transition`; staying in the same state is allowed.
 - **Timelines** (`[Timeline]`) are an append-only `IReadOnlyList<TimelineEntry>` that `Log` replaces on every append,
   stored as one JSON column through `MajalJsonConverter`/`MajalJsonComparer` (also offered as `HasJsonConversion()`).
 - **After-commit work** goes through `context.AfterCommit(...)`, which runs once the save or the explicit transaction
   commits and is dropped on failure or rollback.
-- **Reactions are registered by generated code**: each project gets `Add<Assembly>DomainEventReactions()`.
+- **Reactions and value-object conventions are registered by generated code**: each project gets
+  `Add<Assembly>DomainEventReactions()` (which also registers `IMajalEventDispatcher`s) and
+  `Add<Assembly>MajalValueObjects()` (which registers an `IMajalModelContributor`). Any `DbContext` can also compose
+  Majal without inheriting `MajalDbContext` via `options.UseMajal(...)` and `configurationBuilder.UseMajal(this)`.
 - **Paging is keyset-based** (`ToKeysetPageAsync`): opaque cursors carry the edge row's key values, the id is the final
   tie breaker, and nullable keys are refused.
 - **Edge cases are pinned by tests** in `tests/Majal.EntityFrameworkCore.Tests/DesignGapTests.cs`: reaction retries and
   re-entrant saves, scope writes, pooling, double registration, soft-delete cascades and uniqueness.
-- **No new package dependencies.** Generated code uses only the BCL and EF Core; app services such as reactions and
-  the cache invalidator are resolved from the context's application service provider.
+- **No new package dependencies.** `Majal.Abstractions` has zero external dependencies; `Majal.EntityFrameworkCore` depends only on `Majal.Abstractions` and EF Core; `Majal.AspNetCore` and `Majal.DataProtection` isolate ASP.NET Core and Data Protection integrations.
 - **No EF Core attributes in generated code.** Mapping lives in `MajalModelConvention` and the other conventions, so
   the generated members compile in any project, EF Core or not.
 
@@ -63,10 +65,12 @@ The generated model follows the Hotel project's domain kernel:
 ## Conventions
 
 - Generators are `sealed` and built on the shared core in `Majal.SourceGeneration.Common/Core`:
-  - `FeaturePipeline.Register(Feature<TFacts, TOptions, TModel>)` wires one attribute (generic and non-generic forms) to
-    one file per target: **Extract** (the only step that touches symbols) -> **Resolve** (with the feature's slice of
-    `MajalOptions`) -> **Render** (a pure function of the model). No `Collect()` unless the output really lists every
-    target (e.g. `ValueObjectExtensions`).
+  - `DomainEntityGenerator` consolidates class-level entity and trait generation (`[Entity]`, `[Aggregate]`, `[Auditable]`,
+    `[SoftDeletable]`, `[Sortable]`, `[Timeline]`, `[Translatable]`, and derived foreign keys) into one `{HintName}.Majal.g.cs`
+    per type. Standalone features (`ValueObjectGenerator`, `StateMachineGenerator`, `ScopeKeyGenerator`,
+    `EncapsulatedGenerator`, `ErrorCodeCatalogGenerator`) use `FeaturePipeline.Register(Feature<TFacts, TOptions, TModel>)`:
+    **Extract** (the only step that touches symbols) -> **Resolve** (with the feature's slice of `MajalOptions`) ->
+    **Render** (a pure function of the model). No `Collect()` unless the output really lists every target (e.g. `ValueObjectExtensions`).
   - `TypeShape` is a target's identity: namespace, containing types, keyword and a unique hint name. Templates open
     their partial with `OpenPartialType(shape, ...)`, which writes no accessibility modifier, so the user's declaration
     decides it, and handles nesting.

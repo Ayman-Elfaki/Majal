@@ -29,8 +29,12 @@ jobs:
       # Pack the projects first so the solution restore can resolve the package version used by the samples.
       - name: Pack NuGet packages
         run: |
+          dotnet pack src/Majal.Abstractions/Majal.Abstractions.csproj -c Release -o ./.artifacts
+          dotnet pack src/Majal.Generators/Majal.Generators.csproj -c Release -o ./.artifacts
           dotnet pack src/Majal/Majal.csproj -c Release -o ./.artifacts
           dotnet pack src/Majal.EntityFrameworkCore/Majal.EntityFrameworkCore.csproj -c Release -o ./.artifacts
+          dotnet pack src/Majal.AspNetCore/Majal.AspNetCore.csproj -c Release -o ./.artifacts
+          dotnet pack src/Majal.DataProtection/Majal.DataProtection.csproj -c Release -o ./.artifacts
 
       # Restore the project dependencies to ensure that all required packages are available for building and testing the project.
       - name: Restore dependencies

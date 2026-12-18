@@ -128,8 +128,8 @@ public sealed class HotelPatternTests : IDisposable
         connection.Open();
         await using var services = new ServiceCollection()
             .AddSingleton<SavingContexts>()
-            .AddScoped<IDomainEventReaction<StockRanLow, InventoryContext>, RestockInSavingContext>()
-            .AddScoped<IDomainEventReaction<StockRanLow, MajalDbContext>, RecordSavingContext>()
+            .AddMajalDomainEventReaction<StockRanLow, InventoryContext, RestockInSavingContext>()
+            .AddMajalDomainEventReaction<StockRanLow, MajalDbContext, RecordSavingContext>()
             .BuildServiceProvider();
         var options = new DbContextOptionsBuilder<InventoryContext>()
             .UseSqlite(connection)

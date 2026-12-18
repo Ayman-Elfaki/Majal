@@ -22,6 +22,13 @@ partial struct Permissions : global::System.IEquatable<Permissions>, global::Sys
     public static Permissions Create(global::Shop.Permission value) => new() { Value = value };
 
     /// <summary>
+    /// Creates a new <see cref="Permissions"/> wrapping <paramref name="value"/>, returning a
+    /// <see cref="global::Majal.DomainError"/> instead of throwing when validation fails.
+    /// </summary>
+    public static global::Majal.Outcome<Permissions> TryCreate(global::Shop.Permission value) =>
+        global::Majal.Outcome.Try(() => Create(value));
+
+    /// <summary>
     /// Represents the <see cref="global::Shop.Permission.None"/> value.
     /// </summary>
     public static readonly Permissions None = new() { Value = global::Shop.Permission.None };

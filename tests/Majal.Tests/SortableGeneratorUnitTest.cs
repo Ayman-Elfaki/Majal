@@ -1,5 +1,4 @@
-using Majal.Generators.Entities;
-using Majal.Generators.Sortables;
+using Majal.Generators.Domain;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 
@@ -7,7 +6,7 @@ namespace Majal.Tests;
 
 public class SortableGeneratorUnitTest
 {
-    private const string EntitiesNamespace = SortableGenerator.AttributeNamespace;
+    private const string EntitiesNamespace = DomainEntityGenerator.AttributeNamespace;
 
     [Fact]
     public void GeneratesSortableEntity()
@@ -23,23 +22,17 @@ public class SortableGeneratorUnitTest
 
         var compilation = CreateCompilation(source);
 
-        var driver = CSharpGeneratorDriver.Create(new SortableGenerator(), new EntityGenerator());
+        var driver = CSharpGeneratorDriver.Create(new DomainEntityGenerator());
         var result = driver.RunGenerators(compilation, TestContext.Current.CancellationToken);
 
         var runResult = result.GetRunResult();
         var generated = runResult.GeneratedTrees
-            .FirstOrDefault(t => t.FilePath.Contains("Sortable.g.cs", StringComparison.OrdinalIgnoreCase))
+            .FirstOrDefault(t => t.FilePath.Contains("Majal.g.cs", StringComparison.OrdinalIgnoreCase))
             ?.ToString();
 
-        string[] markers =
-        [
-            $"global::{EntitiesNamespace}.ISortable"
-        ];
-
-        var classDefinition = $"partial class SortableEntity : {string.Join(", ", markers)}";
-
         Assert.NotNull(generated);
-        Assert.Contains(classDefinition, generated);
+        Assert.Contains("partial class SortableEntity :", generated);
+        Assert.Contains($"global::{EntitiesNamespace}.ISortable", generated);
         Assert.Contains("public int SortOrder { get; private set; }", generated);
         Assert.Contains("public void MoveTo(int sortOrder)", generated);
     }
@@ -52,7 +45,7 @@ public class SortableGeneratorUnitTest
         [
             MetadataReference.CreateFromFile(typeof(object).Assembly.Location),
             MetadataReference.CreateFromFile(typeof(List<>).Assembly.Location),
-            MetadataReference.CreateFromFile(typeof(SortableGenerator).Assembly.Location),
+            MetadataReference.CreateFromFile(typeof(DomainEntityGenerator).Assembly.Location),
             MetadataReference.CreateFromFile(typeof(SortableAttribute).Assembly.Location),
             MetadataReference.CreateFromFile(System.Reflection.Assembly.Load("netstandard").Location),
             MetadataReference.CreateFromFile(System.Reflection.Assembly.Load("System.Runtime").Location),

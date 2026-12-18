@@ -554,6 +554,7 @@ public sealed class ProtectedColumnTests : IDisposable
         Microsoft.Extensions.DependencyInjection.EntityFrameworkServiceCollectionExtensions.AddDbContext<GatewayContext>(
             services, o => o.UseSqlite(_connection));
         Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddSingleton(services, _protection);
+        services.AddMajalDataProtection();
         return Microsoft.Extensions.DependencyInjection.ServiceCollectionContainerBuilderExtensions.BuildServiceProvider(services);
     }
 
@@ -590,8 +591,15 @@ public sealed class ProtectedColumnTests : IDisposable
     [Fact]
     public void AProtectedProperty_WithoutDataProtection_FailsAtModelBuilding()
     {
-        using var db = new GatewayContext(new DbContextOptionsBuilder<GatewayContext>().UseSqlite(_connection)
-            .ReplaceService<Microsoft.EntityFrameworkCore.Infrastructure.IModelCacheKeyFactory, NoModelCache>().Options);
+        var collection = new Microsoft.Extensions.DependencyInjection.ServiceCollection();
+        Microsoft.Extensions.DependencyInjection.EntityFrameworkServiceCollectionExtensions.AddDbContext<GatewayContext>(
+            collection,
+            o => o.UseSqlite(_connection)
+                .ReplaceService<Microsoft.EntityFrameworkCore.Infrastructure.IModelCacheKeyFactory, NoModelCache>());
+        collection.AddMajalDataProtection();
+        using var services = Microsoft.Extensions.DependencyInjection.ServiceCollectionContainerBuilderExtensions.BuildServiceProvider(collection);
+        using var scope = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.CreateScope(services);
+        var db = (GatewayContext)scope.ServiceProvider.GetService(typeof(GatewayContext))!;
 
         var error = Assert.Throws<InvalidOperationException>(() => db.Model);
         Assert.Contains("IDataProtectionProvider", error.Message);

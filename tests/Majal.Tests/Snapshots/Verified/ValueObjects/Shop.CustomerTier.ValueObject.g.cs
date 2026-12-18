@@ -22,6 +22,13 @@ partial struct CustomerTier : global::System.IEquatable<CustomerTier>, global::S
     public static CustomerTier Create(global::Shop.Tier value) => new() { Value = value };
 
     /// <summary>
+    /// Creates a new <see cref="CustomerTier"/> wrapping <paramref name="value"/>, returning a
+    /// <see cref="global::Majal.DomainError"/> instead of throwing when validation fails.
+    /// </summary>
+    public static global::Majal.Outcome<CustomerTier> TryCreate(global::Shop.Tier value) =>
+        global::Majal.Outcome.Try(() => Create(value));
+
+    /// <summary>
     /// Represents the <see cref="global::Shop.Tier.Bronze"/> value.
     /// </summary>
     public static readonly CustomerTier Bronze = new() { Value = global::Shop.Tier.Bronze };

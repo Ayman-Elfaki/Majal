@@ -21,6 +21,13 @@ partial struct Quantity : global::System.IEquatable<Quantity>, global::System.IC
     /// <returns>A new <see cref="Quantity"/> instance.</returns>
     public static Quantity Create(int value) => new() { Value = value };
 
+    /// <summary>
+    /// Creates a new <see cref="Quantity"/> wrapping <paramref name="value"/>, returning a
+    /// <see cref="global::Majal.DomainError"/> instead of throwing when validation fails.
+    /// </summary>
+    public static global::Majal.Outcome<Quantity> TryCreate(int value) =>
+        global::Majal.Outcome.Try(() => Create(value));
+
     /// <summary>Returns the sequence of components used for structural equality comparisons.</summary>
     private global::System.Collections.Generic.IEnumerable<object?> GetEqualityComponents() { yield return Value; }
 

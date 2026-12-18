@@ -53,8 +53,12 @@ PACKAGE_OUTPUT="${REPOSITORY_ROOT}/.artifacts"
 mkdir -p "$PACKAGE_OUTPUT"
 
 package_projects=(
+    "src/Majal.Abstractions/Majal.Abstractions.csproj"
+    "src/Majal.Generators/Majal.Generators.csproj"
     "src/Majal/Majal.csproj"
     "src/Majal.EntityFrameworkCore/Majal.EntityFrameworkCore.csproj"
+    "src/Majal.AspNetCore/Majal.AspNetCore.csproj"
+    "src/Majal.DataProtection/Majal.DataProtection.csproj"
 )
 
 sample_projects=(

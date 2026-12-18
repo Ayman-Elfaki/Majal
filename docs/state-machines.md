@@ -30,6 +30,7 @@ Majal generates `OrderStatusTransitions`, a static class of extension methods:
 | --- | --- |
 | `status.CanTransitionTo(target)` | Whether the move is declared. |
 | `status.TransitionTo(target)` | Returns `target` when the move is declared, or when the status is already `target` (so repeating a command is harmless). Otherwise throws a `DomainException`. |
+| `status.TryTransitionTo(target)` | Non-throwing variant returning `Outcome<TEnum>` (`target` or a `DomainError` with `InvalidTransitionCode` and `Details`). |
 | `status.EnsureCanTransitionTo(target)` | Throws like `TransitionTo`, for checking before doing a command's work. |
 | `status.NextStates()` | The states it may move to, in declaration order. |
 | `status.IsFinal()` | Whether no transition leaves it. |

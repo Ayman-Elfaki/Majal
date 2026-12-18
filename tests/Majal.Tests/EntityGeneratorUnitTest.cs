@@ -1,4 +1,4 @@
-using Majal.Generators.Entities;
+using Majal.Generators.Domain;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 
@@ -6,7 +6,7 @@ namespace Majal.Tests;
 
 public class EntityGeneratorUnitTest
 {
-    private const string EntitiesNamespace = EntityGenerator.AttributeNamespace;
+    private const string EntitiesNamespace = DomainEntityGenerator.AttributeNamespace;
 
     [Fact]
     public void GeneratesBasicEntity()
@@ -20,7 +20,7 @@ public class EntityGeneratorUnitTest
              """;
 
         var compilation = CreateCompilation(source);
-        var generator = new EntityGenerator();
+        var generator = new DomainEntityGenerator();
 
         var driver = CSharpGeneratorDriver.Create(generator);
         var result = driver.RunGenerators(compilation, TestContext.Current.CancellationToken);
@@ -31,7 +31,7 @@ public class EntityGeneratorUnitTest
         Assert.Empty(diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error));
 
         var generated = runResult.GeneratedTrees
-            .FirstOrDefault(t => t.FilePath.Contains("BasicEntity.Entity.g.cs", StringComparison.OrdinalIgnoreCase))
+            .FirstOrDefault(t => t.FilePath.Contains("BasicEntity.Majal.g.cs", StringComparison.OrdinalIgnoreCase))
             ?.ToString();
 
         string[] markers =
@@ -59,14 +59,14 @@ public class EntityGeneratorUnitTest
              """;
 
         var compilation = CreateCompilation(source);
-        var generator = new EntityGenerator();
+        var generator = new DomainEntityGenerator();
 
         var driver = CSharpGeneratorDriver.Create(generator);
         var result = driver.RunGenerators(compilation, TestContext.Current.CancellationToken);
 
         var runResult = result.GetRunResult();
         var generated = runResult.GeneratedTrees
-            .FirstOrDefault(t => t.FilePath.Contains("Entity.g.cs", StringComparison.OrdinalIgnoreCase))
+            .FirstOrDefault(t => t.FilePath.Contains("Majal.g.cs", StringComparison.OrdinalIgnoreCase))
             ?.ToString();
 
         string[] markers =
@@ -96,14 +96,14 @@ public class EntityGeneratorUnitTest
               """;
 
         var compilation = CreateCompilation(source);
-        var generator = new EntityGenerator();
+        var generator = new DomainEntityGenerator();
 
         var driver = CSharpGeneratorDriver.Create(generator);
         var result = driver.RunGenerators(compilation, TestContext.Current.CancellationToken);
 
         var runResult = result.GetRunResult();
         var generated = runResult.GeneratedTrees
-            .FirstOrDefault(t => t.FilePath.Contains("Entity.g.cs", StringComparison.OrdinalIgnoreCase))
+            .FirstOrDefault(t => t.FilePath.Contains("Majal.g.cs", StringComparison.OrdinalIgnoreCase))
             ?.ToString();
 
         Assert.NotNull(generated);
@@ -123,14 +123,14 @@ public class EntityGeneratorUnitTest
              """;
 
         var compilation = CreateCompilation(source);
-        var generator = new EntityGenerator();
+        var generator = new DomainEntityGenerator();
 
         var driver = CSharpGeneratorDriver.Create(generator);
         var result = driver.RunGenerators(compilation, TestContext.Current.CancellationToken);
 
         var runResult = result.GetRunResult();
         var generated = runResult.GeneratedTrees
-            .FirstOrDefault(t => t.FilePath.Contains("Entity.g.cs", StringComparison.OrdinalIgnoreCase))
+            .FirstOrDefault(t => t.FilePath.Contains("Majal.g.cs", StringComparison.OrdinalIgnoreCase))
             ?.ToString();
 
         Assert.NotNull(generated);
@@ -150,14 +150,14 @@ public class EntityGeneratorUnitTest
              """;
 
         var compilation = CreateCompilation(source);
-        var generator = new EntityGenerator();
+        var generator = new DomainEntityGenerator();
 
         var driver = CSharpGeneratorDriver.Create(generator);
         var result = driver.RunGenerators(compilation, TestContext.Current.CancellationToken);
 
         var runResult = result.GetRunResult();
         var generated = runResult.GeneratedTrees
-            .FirstOrDefault(t => t.FilePath.Contains("Entity.g.cs", StringComparison.OrdinalIgnoreCase))
+            .FirstOrDefault(t => t.FilePath.Contains("Majal.g.cs", StringComparison.OrdinalIgnoreCase))
             ?.ToString();
 
         Assert.NotNull(generated);
@@ -179,14 +179,14 @@ public class EntityGeneratorUnitTest
              """;
 
         var compilation = CreateCompilation(source);
-        var generator = new EntityGenerator();
+        var generator = new DomainEntityGenerator();
 
         var driver = CSharpGeneratorDriver.Create(generator);
         var result = driver.RunGenerators(compilation, TestContext.Current.CancellationToken);
 
         var runResult = result.GetRunResult();
         var generated = runResult.GeneratedTrees
-            .FirstOrDefault(t => t.FilePath.Contains("Entity.g.cs", StringComparison.OrdinalIgnoreCase))
+            .FirstOrDefault(t => t.FilePath.Contains("Majal.g.cs", StringComparison.OrdinalIgnoreCase))
             ?.ToString();
 
         Assert.NotNull(generated);
@@ -206,14 +206,14 @@ public class EntityGeneratorUnitTest
              """;
 
         var compilation = CreateCompilation(source);
-        var generator = new EntityGenerator();
+        var generator = new DomainEntityGenerator();
 
         var driver = CSharpGeneratorDriver.Create(generator);
         var result = driver.RunGenerators(compilation, TestContext.Current.CancellationToken);
 
         var runResult = result.GetRunResult();
         var generated = runResult.GeneratedTrees
-            .FirstOrDefault(t => t.FilePath.Contains("Entity.g.cs", StringComparison.OrdinalIgnoreCase))
+            .FirstOrDefault(t => t.FilePath.Contains("Majal.g.cs", StringComparison.OrdinalIgnoreCase))
             ?.ToString();
 
         Assert.NotNull(generated);
@@ -232,14 +232,14 @@ public class EntityGeneratorUnitTest
              """;
 
         var compilation = CreateCompilation(source);
-        var generator = new EntityGenerator();
+        var generator = new DomainEntityGenerator();
 
         var driver = CSharpGeneratorDriver.Create(generator);
         var result = driver.RunGenerators(compilation, TestContext.Current.CancellationToken);
 
         var runResult = result.GetRunResult();
         var generated = runResult.GeneratedTrees
-            .FirstOrDefault(t => t.FilePath.Contains("Entity.g.cs", StringComparison.OrdinalIgnoreCase))
+            .FirstOrDefault(t => t.FilePath.Contains("Majal.g.cs", StringComparison.OrdinalIgnoreCase))
             ?.ToString();
 
         Assert.NotNull(generated);
@@ -259,14 +259,14 @@ public class EntityGeneratorUnitTest
              """;
 
         var compilation = CreateCompilation(source);
-        var generator = new EntityGenerator();
+        var generator = new DomainEntityGenerator();
 
         var driver = CSharpGeneratorDriver.Create(generator);
         var result = driver.RunGenerators(compilation, TestContext.Current.CancellationToken);
 
         var runResult = result.GetRunResult();
         var generated = runResult.GeneratedTrees
-            .FirstOrDefault(t => t.FilePath.Contains("Entity.g.cs", StringComparison.OrdinalIgnoreCase))
+            .FirstOrDefault(t => t.FilePath.Contains("Majal.g.cs", StringComparison.OrdinalIgnoreCase))
             ?.ToString();
 
         Assert.NotNull(generated);
@@ -288,14 +288,14 @@ public class EntityGeneratorUnitTest
               """;
 
         var compilation = CreateCompilation(source);
-        var generator = new EntityGenerator();
+        var generator = new DomainEntityGenerator();
 
         var driver = CSharpGeneratorDriver.Create(generator);
         var result = driver.RunGenerators(compilation, TestContext.Current.CancellationToken);
 
         var runResult = result.GetRunResult();
         var generated = runResult.GeneratedTrees
-            .FirstOrDefault(t => t.FilePath.Contains("Entity.g.cs", StringComparison.OrdinalIgnoreCase))
+            .FirstOrDefault(t => t.FilePath.Contains("Majal.g.cs", StringComparison.OrdinalIgnoreCase))
             ?.ToString();
 
         Assert.NotNull(generated);
@@ -314,14 +314,14 @@ public class EntityGeneratorUnitTest
              """;
 
         var compilation = CreateCompilation(source);
-        var generator = new EntityGenerator();
+        var generator = new DomainEntityGenerator();
 
         var driver = CSharpGeneratorDriver.Create(generator);
         var result = driver.RunGenerators(compilation, TestContext.Current.CancellationToken);
 
         var runResult = result.GetRunResult();
         var generated = runResult.GeneratedTrees
-            .FirstOrDefault(t => t.FilePath.Contains("Entity.g.cs", StringComparison.OrdinalIgnoreCase))
+            .FirstOrDefault(t => t.FilePath.Contains("Majal.g.cs", StringComparison.OrdinalIgnoreCase))
             ?.ToString();
 
         Assert.NotNull(generated);
@@ -340,14 +340,14 @@ public class EntityGeneratorUnitTest
              """;
 
         var compilation = CreateCompilation(source);
-        var generator = new EntityGenerator();
+        var generator = new DomainEntityGenerator();
 
         var driver = CSharpGeneratorDriver.Create(generator);
         var result = driver.RunGenerators(compilation, TestContext.Current.CancellationToken);
 
         var runResult = result.GetRunResult();
         var generated = runResult.GeneratedTrees
-            .FirstOrDefault(t => t.FilePath.Contains("Entity.g.cs", StringComparison.OrdinalIgnoreCase))
+            .FirstOrDefault(t => t.FilePath.Contains("Majal.g.cs", StringComparison.OrdinalIgnoreCase))
             ?.ToString();
 
         Assert.NotNull(generated);
@@ -369,14 +369,14 @@ public class EntityGeneratorUnitTest
               """;
 
         var compilation = CreateCompilation(source);
-        var generator = new EntityGenerator();
+        var generator = new DomainEntityGenerator();
 
         var driver = CSharpGeneratorDriver.Create(generator);
         var result = driver.RunGenerators(compilation, TestContext.Current.CancellationToken);
 
         var runResult = result.GetRunResult();
         var generated = runResult.GeneratedTrees
-            .FirstOrDefault(t => t.FilePath.Contains("Entity.g.cs", StringComparison.OrdinalIgnoreCase))
+            .FirstOrDefault(t => t.FilePath.Contains("Majal.g.cs", StringComparison.OrdinalIgnoreCase))
             ?.ToString();
 
         Assert.NotNull(generated);
@@ -399,14 +399,14 @@ public class EntityGeneratorUnitTest
              """;
 
         var compilation = CreateCompilation(source);
-        var generator = new EntityGenerator();
+        var generator = new DomainEntityGenerator();
 
         var driver = CSharpGeneratorDriver.Create(generator);
         var result = driver.RunGenerators(compilation, TestContext.Current.CancellationToken);
 
         var runResult = result.GetRunResult();
         var generated = runResult.GeneratedTrees
-            .FirstOrDefault(t => t.FilePath.Contains("Entity.g.cs", StringComparison.OrdinalIgnoreCase))
+            .FirstOrDefault(t => t.FilePath.Contains("Majal.g.cs", StringComparison.OrdinalIgnoreCase))
             ?.ToString();
 
         Assert.NotNull(generated);
@@ -429,14 +429,14 @@ public class EntityGeneratorUnitTest
              """;
 
         var compilation = CreateCompilation(source);
-        var generator = new EntityGenerator();
+        var generator = new DomainEntityGenerator();
 
         var driver = CSharpGeneratorDriver.Create(generator);
         var result = driver.RunGenerators(compilation, TestContext.Current.CancellationToken);
 
         var runResult = result.GetRunResult();
         var generated = runResult.GeneratedTrees
-            .FirstOrDefault(t => t.FilePath.Contains("Entity.g.cs", StringComparison.OrdinalIgnoreCase))
+            .FirstOrDefault(t => t.FilePath.Contains("Majal.g.cs", StringComparison.OrdinalIgnoreCase))
             ?.ToString();
 
         Assert.NotNull(generated);
@@ -457,14 +457,14 @@ public class EntityGeneratorUnitTest
               """;
 
         var compilation = CreateCompilation(source);
-        var generator = new EntityGenerator();
+        var generator = new DomainEntityGenerator();
 
         var driver = CSharpGeneratorDriver.Create(generator);
         var result = driver.RunGenerators(compilation, TestContext.Current.CancellationToken);
 
         var runResult = result.GetRunResult();
         var generated = runResult.GeneratedTrees
-            .FirstOrDefault(t => t.FilePath.Contains("GenericEntity_1.Entity.g.cs", StringComparison.OrdinalIgnoreCase))
+            .FirstOrDefault(t => t.FilePath.Contains("GenericEntity_1.Majal.g.cs", StringComparison.OrdinalIgnoreCase))
             ?.ToString();
 
         Assert.NotNull(generated);
@@ -492,14 +492,14 @@ public class EntityGeneratorUnitTest
               """;
 
         var compilation = CreateCompilation(source);
-        var generator = new EntityGenerator();
+        var generator = new DomainEntityGenerator();
 
         var driver = CSharpGeneratorDriver.Create(generator);
         var result = driver.RunGenerators(compilation, TestContext.Current.CancellationToken);
 
         var runResult = result.GetRunResult();
         var generated = runResult.GeneratedTrees
-            .FirstOrDefault(t => t.FilePath.Contains("Book.Entity.g.cs", StringComparison.OrdinalIgnoreCase))
+            .FirstOrDefault(t => t.FilePath.Contains("Book.Majal.g.cs", StringComparison.OrdinalIgnoreCase))
             ?.ToString();
 
         Assert.NotNull(generated);
@@ -525,14 +525,14 @@ public class EntityGeneratorUnitTest
               """;
 
         var compilation = CreateCompilation(source);
-        var generator = new EntityGenerator();
+        var generator = new DomainEntityGenerator();
 
         var driver = CSharpGeneratorDriver.Create(generator);
         var result = driver.RunGenerators(compilation, TestContext.Current.CancellationToken);
 
         var runResult = result.GetRunResult();
         var generated = runResult.GeneratedTrees
-            .FirstOrDefault(t => t.FilePath.Contains("Book.Entity.g.cs", StringComparison.OrdinalIgnoreCase))
+            .FirstOrDefault(t => t.FilePath.Contains("Book.Majal.g.cs", StringComparison.OrdinalIgnoreCase))
             ?.ToString();
 
         Assert.NotNull(generated);
@@ -557,14 +557,14 @@ public class EntityGeneratorUnitTest
               """;
 
         var compilation = CreateCompilation(source);
-        var generator = new EntityGenerator();
+        var generator = new DomainEntityGenerator();
 
         var driver = CSharpGeneratorDriver.Create(generator);
         var result = driver.RunGenerators(compilation, TestContext.Current.CancellationToken);
 
         var runResult = result.GetRunResult();
         var generated = runResult.GeneratedTrees
-            .FirstOrDefault(t => t.FilePath.Contains("Product.Entity.g.cs", StringComparison.OrdinalIgnoreCase))
+            .FirstOrDefault(t => t.FilePath.Contains("Product.Majal.g.cs", StringComparison.OrdinalIgnoreCase))
             ?.ToString();
 
         Assert.NotNull(generated);
@@ -592,14 +592,14 @@ public class EntityGeneratorUnitTest
               """;
 
         var compilation = CreateCompilation(source);
-        var generator = new EntityGenerator();
+        var generator = new DomainEntityGenerator();
 
         var driver = CSharpGeneratorDriver.Create(generator);
         var result = driver.RunGenerators(compilation, TestContext.Current.CancellationToken);
 
         var runResult = result.GetRunResult();
         var generated = runResult.GeneratedTrees
-            .FirstOrDefault(t => t.FilePath.Contains("Product.Entity.g.cs", StringComparison.OrdinalIgnoreCase))
+            .FirstOrDefault(t => t.FilePath.Contains("Product.Majal.g.cs", StringComparison.OrdinalIgnoreCase))
             ?.ToString();
 
         Assert.NotNull(generated);
@@ -625,14 +625,14 @@ public class EntityGeneratorUnitTest
               """;
 
         var compilation = CreateCompilation(source);
-        var generator = new EntityGenerator();
+        var generator = new DomainEntityGenerator();
 
         var driver = CSharpGeneratorDriver.Create(generator);
         var result = driver.RunGenerators(compilation, TestContext.Current.CancellationToken);
 
         var runResult = result.GetRunResult();
         var generated = runResult.GeneratedTrees
-            .FirstOrDefault(t => t.FilePath.Contains("Book.Entity.g.cs", StringComparison.OrdinalIgnoreCase))
+            .FirstOrDefault(t => t.FilePath.Contains("Book.Majal.g.cs", StringComparison.OrdinalIgnoreCase))
             ?.ToString();
 
         Assert.NotNull(generated);
@@ -659,14 +659,14 @@ public class EntityGeneratorUnitTest
               """;
 
         var compilation = CreateCompilation(source);
-        var generator = new EntityGenerator();
+        var generator = new DomainEntityGenerator();
 
         var driver = CSharpGeneratorDriver.Create(generator);
         var result = driver.RunGenerators(compilation, TestContext.Current.CancellationToken);
 
         var runResult = result.GetRunResult();
         var generated = runResult.GeneratedTrees
-            .FirstOrDefault(t => t.FilePath.Contains("Order.Entity.g.cs", StringComparison.OrdinalIgnoreCase))
+            .FirstOrDefault(t => t.FilePath.Contains("Order.Majal.g.cs", StringComparison.OrdinalIgnoreCase))
             ?.ToString();
 
         Assert.NotNull(generated);
@@ -691,14 +691,14 @@ public class EntityGeneratorUnitTest
               """;
 
         var compilation = CreateCompilation(source);
-        var generator = new EntityGenerator();
+        var generator = new DomainEntityGenerator();
 
         var driver = CSharpGeneratorDriver.Create(generator);
         var result = driver.RunGenerators(compilation, TestContext.Current.CancellationToken);
 
         var runResult = result.GetRunResult();
         var generated = runResult.GeneratedTrees
-            .FirstOrDefault(t => t.FilePath.Contains("Book.Entity.g.cs", StringComparison.OrdinalIgnoreCase))
+            .FirstOrDefault(t => t.FilePath.Contains("Book.Majal.g.cs", StringComparison.OrdinalIgnoreCase))
             ?.ToString();
 
         Assert.NotNull(generated);
@@ -725,14 +725,14 @@ public class EntityGeneratorUnitTest
               """;
 
         var compilation = CreateCompilation(source);
-        var generator = new EntityGenerator();
+        var generator = new DomainEntityGenerator();
 
         var driver = CSharpGeneratorDriver.Create(generator);
         var result = driver.RunGenerators(compilation, TestContext.Current.CancellationToken);
 
         var runResult = result.GetRunResult();
         var generated = runResult.GeneratedTrees
-            .FirstOrDefault(t => t.FilePath.Contains("Book.Entity.g.cs", StringComparison.OrdinalIgnoreCase))
+            .FirstOrDefault(t => t.FilePath.Contains("Book.Majal.g.cs", StringComparison.OrdinalIgnoreCase))
             ?.ToString();
 
         Assert.NotNull(generated);
@@ -759,14 +759,14 @@ public class EntityGeneratorUnitTest
               """;
 
         var compilation = CreateCompilation(source);
-        var generator = new EntityGenerator();
+        var generator = new DomainEntityGenerator();
 
         var driver = CSharpGeneratorDriver.Create(generator);
         var result = driver.RunGenerators(compilation, TestContext.Current.CancellationToken);
 
         var runResult = result.GetRunResult();
         var generated = runResult.GeneratedTrees
-            .FirstOrDefault(t => t.FilePath.Contains("Book.Entity.g.cs", StringComparison.OrdinalIgnoreCase))
+            .FirstOrDefault(t => t.FilePath.Contains("Book.Majal.g.cs", StringComparison.OrdinalIgnoreCase))
             ?.ToString();
 
         Assert.NotNull(generated);
@@ -796,14 +796,14 @@ public class EntityGeneratorUnitTest
               """;
 
         var compilation = CreateCompilation(source);
-        var generator = new EntityGenerator();
+        var generator = new DomainEntityGenerator();
 
         var driver = CSharpGeneratorDriver.Create(generator);
         var result = driver.RunGenerators(compilation, TestContext.Current.CancellationToken);
 
         var runResult = result.GetRunResult();
         var generated = runResult.GeneratedTrees
-            .FirstOrDefault(t => t.FilePath.Contains("Book.Entity.g.cs", StringComparison.OrdinalIgnoreCase))
+            .FirstOrDefault(t => t.FilePath.Contains("Book.Majal.g.cs", StringComparison.OrdinalIgnoreCase))
             ?.ToString();
 
         Assert.NotNull(generated);
@@ -833,7 +833,7 @@ public class EntityGeneratorUnitTest
               }
               """;
 
-        var generated = GetGenerated(source, "OrderLine.Entity.g.cs");
+        var generated = GetGenerated(source, "OrderLine.Majal.g.cs");
 
         Assert.NotNull(generated);
         Assert.Contains("public global::System.Guid BookId { get; set; }", generated);
@@ -862,7 +862,7 @@ public class EntityGeneratorUnitTest
               }
               """;
 
-        var generated = GetGenerated(source, "OrderLine.Entity.g.cs");
+        var generated = GetGenerated(source, "OrderLine.Majal.g.cs");
 
         Assert.NotNull(generated);
         Assert.Contains("public long BookId { get; set; }", generated);
@@ -888,7 +888,7 @@ public class EntityGeneratorUnitTest
               }
               """;
 
-        var generated = GetGenerated(source, "Book.Entity.g.cs");
+        var generated = GetGenerated(source, "Book.Majal.g.cs");
 
         Assert.NotNull(generated);
         Assert.Contains("partial class Book", generated);
@@ -919,7 +919,7 @@ public class EntityGeneratorUnitTest
               }
               """;
 
-        var generated = GetGenerated(source, "Book.Entity.g.cs");
+        var generated = GetGenerated(source, "Book.Majal.g.cs");
 
         Assert.Null(generated);
     }
@@ -943,7 +943,7 @@ public class EntityGeneratorUnitTest
               }
               """;
 
-        Assert.Null(GetGenerated(source, "Book.Entity.g.cs"));
+        Assert.Null(GetGenerated(source, "Book.Majal.g.cs"));
     }
 
     [Fact]
@@ -965,13 +965,13 @@ public class EntityGeneratorUnitTest
               }
               """;
 
-        Assert.Null(GetGenerated(source, "Book.Entity.g.cs"));
+        Assert.Null(GetGenerated(source, "Book.Majal.g.cs"));
     }
 
     private static string? GetGenerated(string source, string fileName)
     {
         var compilation = CreateCompilation(source);
-        var driver = CSharpGeneratorDriver.Create(new EntityGenerator());
+        var driver = CSharpGeneratorDriver.Create(new DomainEntityGenerator());
         var result = driver.RunGenerators(compilation, TestContext.Current.CancellationToken);
 
         return result.GetRunResult().GeneratedTrees
@@ -990,7 +990,7 @@ public class EntityGeneratorUnitTest
              partial class DefaultIdEntity;
              """;
 
-        var driver = CSharpGeneratorDriver.Create(new EntityGenerator());
+        var driver = CSharpGeneratorDriver.Create(new DomainEntityGenerator());
         var generated = driver.RunGenerators(CreateCompilation(source), TestContext.Current.CancellationToken)
             .GetRunResult().GeneratedTrees.Single().ToString();
 
@@ -1009,7 +1009,7 @@ public class EntityGeneratorUnitTest
              public sealed partial class SealedEntity;
              """;
 
-        var driver = CSharpGeneratorDriver.Create(new EntityGenerator());
+        var driver = CSharpGeneratorDriver.Create(new DomainEntityGenerator());
         var generated = driver.RunGenerators(CreateCompilation(source), TestContext.Current.CancellationToken)
             .GetRunResult().GeneratedTrees.Single().ToString();
 
@@ -1034,7 +1034,7 @@ public class EntityGeneratorUnitTest
              }
              """;
 
-        var driver = CSharpGeneratorDriver.Create(new EntityGenerator(), new Majal.Generators.Scopes.ScopeKeyGenerator());
+        var driver = CSharpGeneratorDriver.Create(new DomainEntityGenerator(), new Majal.Generators.Scopes.ScopeKeyGenerator());
         driver.RunGeneratorsAndUpdateCompilation(CreateCompilation(source), out var output, out _,
             TestContext.Current.CancellationToken);
 
@@ -1053,7 +1053,7 @@ public class EntityGeneratorUnitTest
         [
             MetadataReference.CreateFromFile(typeof(object).Assembly.Location),
             MetadataReference.CreateFromFile(typeof(List<>).Assembly.Location),
-            MetadataReference.CreateFromFile(typeof(EntityGenerator).Assembly.Location),
+            MetadataReference.CreateFromFile(typeof(DomainEntityGenerator).Assembly.Location),
             MetadataReference.CreateFromFile(typeof(EntityAttribute<>).Assembly.Location),
             MetadataReference.CreateFromFile(System.Reflection.Assembly.Load("netstandard").Location),
             MetadataReference.CreateFromFile(System.Reflection.Assembly.Load("System.Runtime").Location),

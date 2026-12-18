@@ -21,6 +21,13 @@ partial struct Code : global::System.IEquatable<Code>, global::System.IComparabl
     /// <returns>A new <see cref="Code"/> instance.</returns>
     public static Code Create(string value) => new() { Value = value };
 
+    /// <summary>
+    /// Creates a new <see cref="Code"/> wrapping <paramref name="value"/>, returning a
+    /// <see cref="global::Majal.DomainError"/> instead of throwing when validation fails.
+    /// </summary>
+    public static global::Majal.Outcome<Code> TryCreate(string value) =>
+        global::Majal.Outcome.Try(() => Create(value));
+
     /// <summary>Returns the sequence of components used for structural equality comparisons.</summary>
     private global::System.Collections.Generic.IEnumerable<object?> GetEqualityComponents() { yield return Value; }
 

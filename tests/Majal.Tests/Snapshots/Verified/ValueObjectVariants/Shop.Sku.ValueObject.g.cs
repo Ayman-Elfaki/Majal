@@ -14,6 +14,13 @@ partial struct Sku : global::System.IEquatable<Sku>, global::System.IComparable,
     /// <summary>Gets the underlying primitive value encapsulated by this value object.</summary>
     public required string Value { get; init; }
 
+    /// <summary>
+    /// Creates a new <see cref="Sku"/> wrapping <paramref name="value"/>, returning a
+    /// <see cref="global::Majal.DomainError"/> instead of throwing when validation fails.
+    /// </summary>
+    public static global::Majal.Outcome<Sku> TryCreate(string value) =>
+        global::Majal.Outcome.Try(() => Create(value));
+
     /// <summary>Returns the sequence of components used for structural equality comparisons.</summary>
     private global::System.Collections.Generic.IEnumerable<object?> GetEqualityComponents() { yield return Value; }
 

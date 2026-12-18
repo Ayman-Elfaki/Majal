@@ -1,11 +1,9 @@
 using System.Collections.Immutable;
 using Majal.Common.Analyzers;
 using Majal.EntityFrameworkCore.Analyzers;
-using Majal.Generators.Aggregates;
-using Majal.Generators.Entities;
+using Majal.Generators.Domain;
 using Majal.Generators.Events;
 using Majal.Generators.StateMachines;
-using Majal.Generators.Timelines;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.Diagnostics;
@@ -128,9 +126,9 @@ public class HotelPatternGeneratorTests
             public partial class Stay;
             """;
 
-        var generated = Generate(source, new TimelineGenerator(), new EntityGenerator());
-        var visit = generated.Single(t => t.Contains("partial class Visit : global::Majal.ITimelined"));
-        var stay = generated.Single(t => t.Contains("partial class Stay : global::Majal.ITimelined"));
+        var generated = Generate(source, new DomainEntityGenerator());
+        var visit = generated.Single(t => t.Contains("partial class Visit :") && t.Contains("global::Majal.ITimelined"));
+        var stay = generated.Single(t => t.Contains("partial class Stay :") && t.Contains("global::Majal.ITimelined"));
 
         Assert.Contains("public global::System.Collections.Generic.IReadOnlyList<global::Majal.TimelineEntry> Timeline { get; private set; }", visit);
         Assert.Contains("private void Log(global::System.DateTimeOffset at,", visit);
@@ -151,7 +149,7 @@ public class HotelPatternGeneratorTests
             public sealed partial class Till;
             """;
 
-        var generated = Generate(source, new AggregateGenerator(), new EntityGenerator()).Single(t => t.Contains("IAggregate<"));
+        var generated = Generate(source, new DomainEntityGenerator()).Single(t => t.Contains("IAggregate<"));
 
         Assert.Contains("private void Touch()", generated);
         Assert.Contains("private void Raise(global::Majal.IDomainEvent domainEvent)", generated);
@@ -284,7 +282,7 @@ public class HotelPatternGeneratorTests
             }
             """;
 
-        var compilation = Compile([source], "Shop", new AggregateGenerator(), new EntityGenerator());
+        var compilation = Compile([source], "Shop", new DomainEntityGenerator());
         var diagnostics = await compilation.WithAnalyzers([new UnhandledDomainEventAnalyzer()])
             .GetAnalyzerDiagnosticsAsync(TestContext.Current.CancellationToken);
 

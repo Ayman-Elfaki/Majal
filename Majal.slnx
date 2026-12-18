@@ -34,10 +34,13 @@
         <File Path="scripts/build.sh" />
     </Folder>
     <Folder Name="/src/">
-        <Project Path="src/Majal.EntityFrameworkCore.Runtime/Majal.EntityFrameworkCore.Runtime.csproj" />
+        <Project Path="src/Majal.Abstractions/Majal.Abstractions.csproj" />
+        <Project Path="src/Majal.AspNetCore/Majal.AspNetCore.csproj" />
+        <Project Path="src/Majal.DataProtection/Majal.DataProtection.csproj" />
+        <Project Path="src/Majal.EntityFrameworkCore.Generators/Majal.EntityFrameworkCore.Generators.csproj" />
         <Project Path="src/Majal.EntityFrameworkCore/Majal.EntityFrameworkCore.csproj" />
+        <Project Path="src/Majal.Generators/Majal.Generators.csproj" />
         <Project Path="src/Majal.SourceGeneration.Common/Majal.SourceGeneration.Common.csproj" />
-        <Project Path="src/Majal.Types/Majal.Types.csproj" />
         <Project Path="src/Majal/Majal.csproj" />
     </Folder>
     <Folder Name="/tests/">

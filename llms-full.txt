@@ -841,7 +841,7 @@ The `[ValueObject]` generator produces a partial class that:
     *   Overrides `GetHashCode()` from the equality components.
 3.  **Implements Comparison**: Implements `IComparable` and `IComparable<TValueObject>` by comparing equality components in sequence.
 4.  **Helper Methods**:
-    *   **Generic Variant**: Adds a `Value` property, an implicit conversion operator, and a `ToString()` override that returns the underlying value's string representation.
+    *   **Generic Variant**: Adds a `Value` property, `Create(value)` and non-throwing `TryCreate(value)` (`Outcome<T>`) factory methods, an implicit conversion operator, and a `ToString()` override that returns the underlying value's string representation.
     *   **Complex Variant**: Adds a `ToString()` override that displays all property names and values.
 
 ## Benefits
@@ -1393,25 +1393,34 @@ app.UseExceptionHandler();
 
 The EShop sample does exactly this (`samples/EShop/Common/Errors`).
 
-## Errors as values (.NET 11)
+## Errors as values (`Outcome<T>`)
 
-On .NET 11, Majal also offers its errors as values, through a C# 15 union, for code that would rather switch on an
-outcome than catch. It sits beside the exceptions; `Guard` and the generated code still throw.
+Majal offers its errors as values across all target frameworks, for code that would rather inspect or switch on an
+outcome than catch. On .NET 11, `Outcome<T>` is a C# 15 `union`; on `netstandard2.0` / .NET 10, it is a matching
+`readonly struct` with `Succeeded`, `TryGetValue`, `Match`, and `GetValueOrThrow()`. It sits beside the exceptions;
+non-throwing `Guard.Check.*` helpers and generated `TryCreate` / `TryTransitionTo` methods return `Outcome<T>` or
+`DomainError?` directly.
 
 ```csharp
+#if NET11_0_OR_GREATER
 public union Outcome<T>(T, DomainError, NotFoundError);
+#else
+public readonly struct Outcome<T> { ... }
+#endif
 ```
 
-| Type | Stands for |
+| Type / Helper | Stands for |
 | --- | --- |
 | `DomainError(Code, Message, Kind)` | A `DomainException`; `Kind` is `Rule`, `Conflict` or `Forbidden`, and `Details` carries over |
 | `NotFoundError(Resource, Key)` | A `NotFoundException` |
+| `Guard.Check.*` | Non-throwing equivalents of `Guard.*` returning `Outcome<T>` or `DomainError?` |
 
 - `Outcome.Try(() => ...)` and `Outcome.TryAsync(...)` run code that throws Majal's exceptions and return an outcome;
   any other exception still propagates.
 - `outcome.GetValueOrThrow()` turns an outcome back into the value or the exception it stands for, and
   `DomainError.ToException()` / `NotFoundError.ToException()` give the exception itself.
 - `TryGetAsync(id)` is `GetAsync(id)` with the miss returned as a `NotFoundError`.
+- On any target framework, use `outcome.TryGetValue(out var value)` or `outcome.Match(onValue, onDomainError, onNotFound)`.
 
 A `switch` over an outcome must name every case, so a new case can't be forgotten:
 
@@ -1463,6 +1472,7 @@ Majal generates `OrderStatusTransitions`, a static class of extension methods:
 | --- | --- |
 | `status.CanTransitionTo(target)` | Whether the move is declared. |
 | `status.TransitionTo(target)` | Returns `target` when the move is declared, or when the status is already `target` (so repeating a command is harmless). Otherwise throws a `DomainException`. |
+| `status.TryTransitionTo(target)` | Non-throwing variant returning `Outcome<TEnum>` (`target` or a `DomainError` with `InvalidTransitionCode` and `Details`). |
 | `status.EnsureCanTransitionTo(target)` | Throws like `TransitionTo`, for checking before doing a command's work. |
 | `status.NextStates()` | The states it may move to, in declaration order. |
 | `status.IsFinal()` | Whether no transition leaves it. |
@@ -1883,8 +1893,7 @@ A `MajalDbContext` is read-only when its `IsReadOnly` is `true`: its queries don
 no change detection), and `SaveChanges` throws a `MajalReadOnlyException` before any reaction runs, so a read endpoint
 that writes by mistake fails loudly instead of committing.
 
-It starts as the scope's `IMajalReadOnlyHint` says. In an ASP.NET Core project, one call registers a hint that treats
-`GET`, `HEAD` and `OPTIONS` requests as read-only:
+Install the `Majal.AspNetCore` package to register a hint that treats `GET`, `HEAD` and `OPTIONS` requests as read-only:
 
 ```csharp
 builder.Services.AddDbContext<AppDbContext>(...);
@@ -1895,11 +1904,11 @@ Outside a request (a background job), the hint says nothing and the context trac
 still opt out (`db.IsReadOnly = false`), or opt in without a hint (`db.IsReadOnly = true`). For other hosts, such as a
 message handler that only reads, register your own hint with `services.AddMajalReadOnlyHint<THint>()`.
 
-`AddMajalReadOnlyRequests` and `MajalReadOnlyRequestHint` are emitted only into projects that reference ASP.NET Core
-(`Microsoft.AspNetCore.App`), so `Majal.EntityFrameworkCore` itself does not depend on it. The hint is read when the
-context is created by `AddDbContext` (or a scoped factory), and again whenever `Services` is set. A pooled context,
-or one from a singleton factory, is created from the root provider, which is in no request: it starts writable and
-takes the read-only state only from `Services`, set per lease, and ends it when it goes back to the pool.
+`AddMajalReadOnlyRequests` and `MajalReadOnlyRequestHint` live in the `Majal.AspNetCore` package so `Majal.EntityFrameworkCore`
+itself does not depend on ASP.NET Core. The hint is read when the context is created by `AddDbContext` (or a scoped
+factory), and again whenever `Services` is set. A pooled context, or one from a singleton factory, is created from the
+root provider, which is in no request: it starts writable and takes the read-only state only from `Services`, set per
+lease, and ends it when it goes back to the pool.
 
 ## One context per scope
 
@@ -2008,6 +2017,7 @@ public partial class PaymentGateway
 }
 
 builder.Services.AddDataProtection();          // persist the keys (PersistKeysTo...) in production
+builder.Services.AddMajalDataProtection();
 builder.Services.AddDbContext<AppDbContext>(...);
 ```
 
@@ -2023,14 +2033,38 @@ or the values stored so far no longer open.
 - A value that no longer opens (its key was lost) throws a `CryptographicException` when the row loads.
 - The ciphertext changes on every save, so the column can't be searched, compared or uniquely indexed by its value.
 
-This support is emitted only into projects that reference Data Protection (`Microsoft.AspNetCore.App`, or the
-`Microsoft.AspNetCore.DataProtection` package), so `Majal.EntityFrameworkCore` itself does not depend on it.
+This support lives in the optional `Majal.DataProtection` package so `Majal.EntityFrameworkCore` itself does not depend on Data Protection.
 
 ## Value Objects
 
-Majal generates EF Core value converters for all your `[ValueObject]` types and registers them through `UseMajal(...)`.
-The converters build values through your `Create` method, so a value that breaks its rules can't be read back from
-the database or from JSON either.
+Majal generates EF Core value converters for all your `[ValueObject]` types. Register your assembly's `IMajalModelContributor`
+in dependency injection with `services.Add<Assembly>MajalValueObjects()`, or call
+`configurationBuilder.RegisterValueObjectsConventions()` directly inside `ConfigureConventions` when creating contexts
+without DI. The converters build values through your `Create` method, so a value that breaks its rules can't be read back
+from the database or from JSON either.
+
+## Composing Majal on any `DbContext`
+
+You don't have to inherit from `MajalDbContext<TLocale>` (for example, when using ASP.NET Core `IdentityDbContext`):
+
+```csharp
+builder.Services.AddDbContext<AppDbContext>(options =>
+    options.UseNpgsql(connectionString).UseMajal(m => m.TimeProvider = TimeProvider.System));
+```
+
+Then in your context's `ConfigureConventions`:
+
+```csharp
+protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
+{
+    base.ConfigureConventions(configurationBuilder);
+    configurationBuilder.UseMajal(this);
+}
+```
+
+If the context also implements `ITranslatableDbContext<TLocale>`, call `configurationBuilder.UseMajalTranslatables(this);`
+there as well. Any `IMajalModelContributor` registered in DI (such as `Add<Assembly>MajalValueObjects()` and
+`AddMajalDataProtection()`) is applied automatically.
 
 ## JSON columns
 

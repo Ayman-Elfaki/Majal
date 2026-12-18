@@ -255,8 +255,7 @@ A `MajalDbContext` is read-only when its `IsReadOnly` is `true`: its queries don
 no change detection), and `SaveChanges` throws a `MajalReadOnlyException` before any reaction runs, so a read endpoint
 that writes by mistake fails loudly instead of committing.
 
-It starts as the scope's `IMajalReadOnlyHint` says. In an ASP.NET Core project, one call registers a hint that treats
-`GET`, `HEAD` and `OPTIONS` requests as read-only:
+Install the `Majal.AspNetCore` package to register a hint that treats `GET`, `HEAD` and `OPTIONS` requests as read-only:
 
 ```csharp
 builder.Services.AddDbContext<AppDbContext>(...);
@@ -267,11 +266,11 @@ Outside a request (a background job), the hint says nothing and the context trac
 still opt out (`db.IsReadOnly = false`), or opt in without a hint (`db.IsReadOnly = true`). For other hosts, such as a
 message handler that only reads, register your own hint with `services.AddMajalReadOnlyHint<THint>()`.
 
-`AddMajalReadOnlyRequests` and `MajalReadOnlyRequestHint` are emitted only into projects that reference ASP.NET Core
-(`Microsoft.AspNetCore.App`), so `Majal.EntityFrameworkCore` itself does not depend on it. The hint is read when the
-context is created by `AddDbContext` (or a scoped factory), and again whenever `Services` is set. A pooled context,
-or one from a singleton factory, is created from the root provider, which is in no request: it starts writable and
-takes the read-only state only from `Services`, set per lease, and ends it when it goes back to the pool.
+`AddMajalReadOnlyRequests` and `MajalReadOnlyRequestHint` live in the `Majal.AspNetCore` package so `Majal.EntityFrameworkCore`
+itself does not depend on ASP.NET Core. The hint is read when the context is created by `AddDbContext` (or a scoped
+factory), and again whenever `Services` is set. A pooled context, or one from a singleton factory, is created from the
+root provider, which is in no request: it starts writable and takes the read-only state only from `Services`, set per
+lease, and ends it when it goes back to the pool.
 
 ## One context per scope
 
@@ -380,6 +379,7 @@ public partial class PaymentGateway
 }
 
 builder.Services.AddDataProtection();          // persist the keys (PersistKeysTo...) in production
+builder.Services.AddMajalDataProtection();
 builder.Services.AddDbContext<AppDbContext>(...);
 ```
 
@@ -395,14 +395,38 @@ or the values stored so far no longer open.
 - A value that no longer opens (its key was lost) throws a `CryptographicException` when the row loads.
 - The ciphertext changes on every save, so the column can't be searched, compared or uniquely indexed by its value.
 
-This support is emitted only into projects that reference Data Protection (`Microsoft.AspNetCore.App`, or the
-`Microsoft.AspNetCore.DataProtection` package), so `Majal.EntityFrameworkCore` itself does not depend on it.
+This support lives in the optional `Majal.DataProtection` package so `Majal.EntityFrameworkCore` itself does not depend on Data Protection.
 
 ## Value Objects
 
-Majal generates EF Core value converters for all your `[ValueObject]` types and registers them through `UseMajal(...)`.
-The converters build values through your `Create` method, so a value that breaks its rules can't be read back from
-the database or from JSON either.
+Majal generates EF Core value converters for all your `[ValueObject]` types. Register your assembly's `IMajalModelContributor`
+in dependency injection with `services.Add<Assembly>MajalValueObjects()`, or call
+`configurationBuilder.RegisterValueObjectsConventions()` directly inside `ConfigureConventions` when creating contexts
+without DI. The converters build values through your `Create` method, so a value that breaks its rules can't be read back
+from the database or from JSON either.
+
+## Composing Majal on any `DbContext`
+
+You don't have to inherit from `MajalDbContext<TLocale>` (for example, when using ASP.NET Core `IdentityDbContext`):
+
+```csharp
+builder.Services.AddDbContext<AppDbContext>(options =>
+    options.UseNpgsql(connectionString).UseMajal(m => m.TimeProvider = TimeProvider.System));
+```
+
+Then in your context's `ConfigureConventions`:
+
+```csharp
+protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
+{
+    base.ConfigureConventions(configurationBuilder);
+    configurationBuilder.UseMajal(this);
+}
+```
+
+If the context also implements `ITranslatableDbContext<TLocale>`, call `configurationBuilder.UseMajalTranslatables(this);`
+there as well. Any `IMajalModelContributor` registered in DI (such as `Add<Assembly>MajalValueObjects()` and
+`AddMajalDataProtection()`) is applied automatically.
 
 ## JSON columns
 

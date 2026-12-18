@@ -1,6 +1,5 @@
 using System.Globalization;
-using Majal.Generators.Entities;
-using Majal.Generators.Translatables;
+using Majal.Generators.Domain;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 
@@ -8,7 +7,7 @@ namespace Majal.Tests;
 
 public class TranslatableGeneratorUnitTest
 {
-    private const string MajalNamespace = TranslatableGenerator.AttributeNamespace;
+    private const string MajalNamespace = DomainEntityGenerator.AttributeNamespace;
 
     [Fact]
     public void GeneratesTranslatableEntity()
@@ -24,23 +23,17 @@ public class TranslatableGeneratorUnitTest
 
         var compilation = CreateCompilation(source);
 
-        var driver = CSharpGeneratorDriver.Create(new EntityGenerator(),new TranslatableGenerator());
+        var driver = CSharpGeneratorDriver.Create(new DomainEntityGenerator());
         var result = driver.RunGenerators(compilation, TestContext.Current.CancellationToken);
 
         var runResult = result.GetRunResult();
         var generated = runResult.GeneratedTrees
-            .FirstOrDefault(t => t.FilePath.Contains("Translatable.g.cs", StringComparison.OrdinalIgnoreCase))
-            ?.ToString();
-
-        string[] markers =
-        [
-            $"global::{MajalNamespace}.ITranslatable"
-        ];
-
-        var classDefinition = $"partial class TranslatableEntity : {string.Join(", ", markers)}";
+            .FirstOrDefault(t => t.FilePath.Contains("Majal.g.cs", StringComparison.OrdinalIgnoreCase))?
+            .ToString();
 
         Assert.NotNull(generated);
-        Assert.Contains(classDefinition, generated);
+        Assert.Contains("partial class TranslatableEntity :", generated);
+        Assert.Contains($"global::{MajalNamespace}.ITranslatable", generated);
         Assert.Contains("public required string Locale { get; set; }", generated);
     }
 
@@ -56,7 +49,7 @@ public class TranslatableGeneratorUnitTest
 
         var compilation = CreateCompilation(source);
 
-        var driver = CSharpGeneratorDriver.Create(new TranslatableGenerator());
+        var driver = CSharpGeneratorDriver.Create(new DomainEntityGenerator());
         var result = driver.RunGenerators(compilation, TestContext.Current.CancellationToken);
 
         var runResult = result.GetRunResult();
@@ -84,7 +77,7 @@ public class TranslatableGeneratorUnitTest
 
         var compilation = CreateCompilation(source);
 
-        var driver = CSharpGeneratorDriver.Create(new TranslatableGenerator());
+        var driver = CSharpGeneratorDriver.Create(new DomainEntityGenerator());
         var result = driver.RunGenerators(compilation, TestContext.Current.CancellationToken);
 
         var runResult = result.GetRunResult();
@@ -113,7 +106,7 @@ public class TranslatableGeneratorUnitTest
 
         var compilation = CreateCompilation(source);
 
-        var driver = CSharpGeneratorDriver.Create(new EntityGenerator(), new TranslatableGenerator());
+        var driver = CSharpGeneratorDriver.Create(new DomainEntityGenerator());
         var result = driver.RunGenerators(compilation, TestContext.Current.CancellationToken);
 
         var runResult = result.GetRunResult();
@@ -141,7 +134,7 @@ public class TranslatableGeneratorUnitTest
 
         var compilation = CreateCompilation(source);
 
-        var driver = CSharpGeneratorDriver.Create(new TranslatableGenerator());
+        var driver = CSharpGeneratorDriver.Create(new DomainEntityGenerator());
         driver.RunGeneratorsAndUpdateCompilation(compilation, out var outputCompilation, out var diagnostics,
             TestContext.Current.CancellationToken);
 
@@ -169,7 +162,7 @@ public class TranslatableGeneratorUnitTest
              }
              """;
 
-        var driver = CSharpGeneratorDriver.Create(new TranslatableGenerator());
+        var driver = CSharpGeneratorDriver.Create(new DomainEntityGenerator());
         driver.RunGeneratorsAndUpdateCompilation(CreateCompilation(source), out var output, out var diagnostics,
             TestContext.Current.CancellationToken);
         Assert.Empty(diagnostics);
@@ -200,7 +193,7 @@ public class TranslatableGeneratorUnitTest
              [assembly: TranslatableOptions("en", "ar", GenerateLocalizedText = false)]
              """;
 
-        var driver = CSharpGeneratorDriver.Create(new TranslatableGenerator());
+        var driver = CSharpGeneratorDriver.Create(new DomainEntityGenerator());
         var result = driver.RunGenerators(CreateCompilation(source), TestContext.Current.CancellationToken);
 
         Assert.DoesNotContain(result.GetRunResult().GeneratedTrees,
@@ -224,7 +217,7 @@ public class TranslatableGeneratorUnitTest
 
         var compilation = CreateCompilation(source);
 
-        var driver = CSharpGeneratorDriver.Create(new EntityGenerator(), new TranslatableGenerator());
+        var driver = CSharpGeneratorDriver.Create(new DomainEntityGenerator());
         driver.RunGeneratorsAndUpdateCompilation(compilation, out var outputCompilation, out var diagnostics, TestContext.Current.CancellationToken);
 
         Assert.Empty(diagnostics);
@@ -248,16 +241,17 @@ public class TranslatableGeneratorUnitTest
 
         var compilation = CreateCompilation(source);
 
-        var driver = CSharpGeneratorDriver.Create(new EntityGenerator(), new TranslatableGenerator());
+        var driver = CSharpGeneratorDriver.Create(new DomainEntityGenerator());
         var result = driver.RunGenerators(compilation, TestContext.Current.CancellationToken);
 
         var runResult = result.GetRunResult();
         var generated = runResult.GeneratedTrees
-            .FirstOrDefault(t => t.FilePath.Contains("Translatable.g.cs", StringComparison.OrdinalIgnoreCase))
-            ?.ToString();
+            .FirstOrDefault(t => t.FilePath.Contains("Majal.g.cs", StringComparison.OrdinalIgnoreCase))?
+            .ToString();
 
         Assert.NotNull(generated);
-        Assert.Contains("partial class TranslatableEntity : global::Majal.ITranslatable<int>", generated);
+        Assert.Contains("partial class TranslatableEntity :", generated);
+        Assert.Contains("global::Majal.ITranslatable<int>", generated);
         Assert.Contains("public required int Locale { get; set; }", generated);
     }
 
@@ -277,20 +271,21 @@ public class TranslatableGeneratorUnitTest
 
         var compilation = CreateCompilation(source);
 
-        var driver = CSharpGeneratorDriver.Create(new EntityGenerator(), new TranslatableGenerator());
+        var driver = CSharpGeneratorDriver.Create(new DomainEntityGenerator());
         var result = driver.RunGenerators(compilation, TestContext.Current.CancellationToken);
 
         var runResult = result.GetRunResult();
         var entityGenerated = runResult.GeneratedTrees
-            .FirstOrDefault(t => t.FilePath.Contains("Translatable.g.cs", StringComparison.OrdinalIgnoreCase))
-            ?.ToString();
+            .FirstOrDefault(t => t.FilePath.Contains("Majal.g.cs", StringComparison.OrdinalIgnoreCase))?
+            .ToString();
 
         var extGenerated = runResult.GeneratedTrees
             .FirstOrDefault(t => t.FilePath.Contains("TranslatableExtensions.g.cs", StringComparison.OrdinalIgnoreCase))
             ?.ToString();
 
         Assert.NotNull(entityGenerated);
-        Assert.Contains("partial class TranslatableEntity : global::Majal.ITranslatable<int>", entityGenerated);
+        Assert.Contains("partial class TranslatableEntity :", entityGenerated);
+        Assert.Contains("global::Majal.ITranslatable<int>", entityGenerated);
         Assert.Contains("public required int Locale { get; set; }", entityGenerated);
 
         Assert.NotNull(extGenerated);
@@ -310,7 +305,7 @@ public class TranslatableGeneratorUnitTest
 
         var compilation = CreateCompilation(source);
 
-        var driver = CSharpGeneratorDriver.Create(new TranslatableGenerator());
+        var driver = CSharpGeneratorDriver.Create(new DomainEntityGenerator());
         var result = driver.RunGenerators(compilation, TestContext.Current.CancellationToken);
 
         var runResult = result.GetRunResult();
@@ -334,7 +329,7 @@ public class TranslatableGeneratorUnitTest
             MetadataReference.CreateFromFile(typeof(object).Assembly.Location),
             MetadataReference.CreateFromFile(typeof(List<>).Assembly.Location),
             MetadataReference.CreateFromFile(typeof(Enumerable).Assembly.Location),
-            MetadataReference.CreateFromFile(typeof(TranslatableGenerator).Assembly.Location),
+            MetadataReference.CreateFromFile(typeof(DomainEntityGenerator).Assembly.Location),
             MetadataReference.CreateFromFile(typeof(CultureInfo).Assembly.Location),
             MetadataReference.CreateFromFile(typeof(TranslatableAttribute).Assembly.Location),
             MetadataReference.CreateFromFile(System.Reflection.Assembly.Load("netstandard").Location),

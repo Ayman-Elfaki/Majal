@@ -30,9 +30,9 @@
     </ItemGroup>
 
     <ItemGroup>
-        <ProjectReference Include="..\..\src\Majal\Majal.csproj" />
-        <ProjectReference Include="..\..\src\Majal.EntityFrameworkCore\Majal.EntityFrameworkCore.csproj" />
-        <ProjectReference Include="..\..\src\Majal.Types\Majal.Types.csproj" />
+        <ProjectReference Include="..\..\src\Majal.Generators\Majal.Generators.csproj" />
+        <ProjectReference Include="..\..\src\Majal.EntityFrameworkCore.Generators\Majal.EntityFrameworkCore.Generators.csproj" />
+        <ProjectReference Include="..\..\src\Majal.Abstractions\Majal.Abstractions.csproj" />
         <ProjectReference Include="..\..\src\Majal.SourceGeneration.Common\Majal.SourceGeneration.Common.csproj" />
     </ItemGroup>
 

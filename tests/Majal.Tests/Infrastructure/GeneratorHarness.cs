@@ -1,14 +1,8 @@
 using System.Collections.Immutable;
-using Majal.Generators.Aggregates;
-using Majal.Generators.Auditables;
 using Majal.Generators.Collections;
-using Majal.Generators.Entities;
+using Majal.Generators.Domain;
 using Majal.Generators.Scopes;
-using Majal.Generators.SoftDeletables;
-using Majal.Generators.Sortables;
 using Majal.Generators.StateMachines;
-using Majal.Generators.Timelines;
-using Majal.Generators.Translatables;
 using Majal.Generators.ValueObjects;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -39,9 +33,8 @@ public static class GeneratorHarness
     /// <summary>Per-target generators in the Majal package.</summary>
     public static IIncrementalGenerator[] CoreGenerators() =>
     [
-        new EntityGenerator(), new AggregateGenerator(), new AuditableGenerator(), new SoftDeletableGenerator(),
-        new SortableGenerator(), new TranslatableGenerator(), new ValueObjectGenerator(), new ScopeKeyGenerator(),
-        new StateMachineGenerator(), new TimelineGenerator(), new EncapsulatedGenerator()
+        new DomainEntityGenerator(), new ValueObjectGenerator(), new ScopeKeyGenerator(),
+        new StateMachineGenerator(), new EncapsulatedGenerator()
     ];
 
     public static CSharpCompilation Compile(params string[] sources) =>

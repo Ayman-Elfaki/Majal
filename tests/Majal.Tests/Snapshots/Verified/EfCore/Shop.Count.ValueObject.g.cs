@@ -21,6 +21,13 @@ partial struct Count : global::System.IEquatable<Count>, global::System.ICompara
     /// <returns>A new <see cref="Count"/> instance.</returns>
     public static Count Create(int value) => new() { Value = value };
 
+    /// <summary>
+    /// Creates a new <see cref="Count"/> wrapping <paramref name="value"/>, returning a
+    /// <see cref="global::Majal.DomainError"/> instead of throwing when validation fails.
+    /// </summary>
+    public static global::Majal.Outcome<Count> TryCreate(int value) =>
+        global::Majal.Outcome.Try(() => Create(value));
+
     /// <summary>Returns the sequence of components used for structural equality comparisons.</summary>
     private global::System.Collections.Generic.IEnumerable<object?> GetEqualityComponents() { yield return Value; }
 

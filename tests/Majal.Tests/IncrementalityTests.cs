@@ -67,13 +67,13 @@ public sealed class IncrementalityTests
             new CSharpParseOptions(LanguageVersion.Preview), path: orderTree.FilePath, cancellationToken: TestContext.Current.CancellationToken));
 
         var entity = driver.RunGenerators(edited, TestContext.Current.CancellationToken).GetRunResult().Results
-            .Single(r => r.Generator.GetGeneratorType().Name == "EntityGenerator");
+            .Single(r => r.Generator.GetGeneratorType().Name == "DomainEntityGenerator");
 
         var resolved = entity.TrackedSteps[TrackingNames.Resolve]
             .SelectMany(s => s.Outputs)
-            .Where(o => o.Value is Extracted<Majal.Generators.Entities.EntityGenerator.EntityModel> { Model: not null })
+            .Where(o => o.Value is Extracted<Majal.Generators.Domain.DomainEntityGenerator.DomainEntityModel> { Model: not null })
             .ToDictionary(
-                o => ((Extracted<Majal.Generators.Entities.EntityGenerator.EntityModel>)o.Value).Model!.Value.Shape.Name,
+                o => ((Extracted<Majal.Generators.Domain.DomainEntityGenerator.DomainEntityModel>)o.Value).Model!.Value.Shape.Name,
                 o => o.Reason);
 
         Assert.Equal(IncrementalStepRunReason.Cached, resolved["Customer"]);
@@ -86,9 +86,9 @@ public sealed class IncrementalityTests
         Type[] forbidden = [typeof(ISymbol), typeof(Compilation), typeof(SyntaxNode), typeof(SyntaxTree),
             typeof(SemanticModel), typeof(Location), typeof(AttributeData)];
 
-        var modelTypes = typeof(Majal.Generators.Entities.EntityGenerator).Assembly.GetTypes()
+        var modelTypes = typeof(Majal.Generators.Domain.DomainEntityGenerator).Assembly.GetTypes()
             .Concat(typeof(TypeShape).Assembly.GetTypes())
-            .Concat(typeof(Majal.EntityFrameworkCore.Generators.StaticArtifactsGenerator).Assembly.GetTypes())
+            .Concat(typeof(Majal.Generators.Events.DomainEventReactionRegistrationGenerator).Assembly.GetTypes())
             .Where(t => t.Name.EndsWith("Facts", StringComparison.Ordinal) ||
                         t.Name.EndsWith("Model", StringComparison.Ordinal) ||
                         t.Name.EndsWith("Data", StringComparison.Ordinal) ||

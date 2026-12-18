@@ -17,6 +17,12 @@ public sealed class TestDbContext(
     public DbSet<Basket> Baskets => Set<Basket>();
 
     protected override TimeProvider TimeProvider => clock ?? TimeProvider.System;
+
+    protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
+    {
+        base.ConfigureConventions(configurationBuilder);
+        configurationBuilder.RegisterValueObjectsConventions();
+    }
 }
 
 /// <summary>A clock that only moves when told to.</summary>

@@ -4,8 +4,12 @@ $PSNativeCommandUseErrorActionPreference = $true
 $repositoryRoot = Split-Path -Parent $PSScriptRoot
 $packageOutput = Join-Path $repositoryRoot '.artifacts'
 $packageProjects = @(
+    'src/Majal.Abstractions/Majal.Abstractions.csproj',
+    'src/Majal.Generators/Majal.Generators.csproj',
     'src/Majal/Majal.csproj',
-    'src/Majal.EntityFrameworkCore/Majal.EntityFrameworkCore.csproj'
+    'src/Majal.EntityFrameworkCore/Majal.EntityFrameworkCore.csproj',
+    'src/Majal.AspNetCore/Majal.AspNetCore.csproj',
+    'src/Majal.DataProtection/Majal.DataProtection.csproj'
 )
 $sampleProjects = @(
     'samples/EShop/EShop.csproj'

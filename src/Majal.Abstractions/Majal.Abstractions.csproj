@@ -1,0 +1,38 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <PropertyGroup>
+        <!-- netstandard2.0 for every app; net11.0 adds the C# 15 unions (Outcome<T>), which need the .NET 11 runtime. -->
+        <TargetFrameworks>netstandard2.0;net11.0</TargetFrameworks>
+        <Nullable>enable</Nullable>
+        <LangVersion>latest</LangVersion>
+        <RootNamespace>Majal</RootNamespace>
+        <GenerateDocumentationFile>true</GenerateDocumentationFile>
+        <Deterministic>true</Deterministic>
+        <ContinuousIntegrationBuild>true</ContinuousIntegrationBuild>
+        <DebugType>embedded</DebugType>
+        <EmbedUntrackedSources>true</EmbedUntrackedSources>
+        <IsAotCompatible Condition="'$(TargetFramework)' == 'net11.0'">true</IsAotCompatible>
+    </PropertyGroup>
+
+    <PropertyGroup>
+        <PackageId>Majal.Abstractions</PackageId>
+        <Authors>Ayman Elfaki</Authors>
+        <Description>Core contracts, attributes, value types, and domain exceptions for Majal DDD modeling.</Description>
+        <PackageTags>Domain-Driven Design;DDD;Aggregate;AggregateRoot;Entity;ValueObject</PackageTags>
+        <RepositoryType>git</RepositoryType>
+        <RepositoryUrl>https://github.com/Ayman-Elfaki/Majal</RepositoryUrl>
+        <PackageProjectUrl>https://github.com/Ayman-Elfaki/Majal</PackageProjectUrl>
+        <Copyright>Copyright (c) Ayman Elfaki 2026</Copyright>
+        <PackageReadmeFile>Readme.md</PackageReadmeFile>
+        <PackageLicenseFile>LICENSE</PackageLicenseFile>
+        <PackageIcon>logo.png</PackageIcon>
+        <IsPackable>true</IsPackable>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <None Include="..\..\Readme.md" Pack="true" PackagePath="\" />
+        <None Include="..\..\LICENSE" Pack="true" PackagePath="\" />
+        <None Include="..\..\assets\logo.png" Pack="true" PackagePath="\" />
+    </ItemGroup>
+
+</Project>

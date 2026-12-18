@@ -129,6 +129,12 @@ public sealed class FolderContext(DbContextOptions<FolderContext> options) : Maj
     public DbSet<BaseShape> Shapes => Set<BaseShape>();
     public DbSet<ShippingOrder> Shipments => Set<ShippingOrder>();
 
+    protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
+    {
+        base.ConfigureConventions(configurationBuilder);
+        configurationBuilder.RegisterValueObjectsConventions();
+    }
+
     protected override void OnModelCreating(ModelBuilder builder)
     {
         builder.Entity<Folder>().HasIndex(f => f.Slug).IsUnique();
@@ -204,8 +210,8 @@ public sealed class DesignGapTests : IDisposable
         FlakyReaction.Calls = 0;
         CountingReaction.Calls = 0;
         using var provider = Services(s => s
-            .AddScoped<IDomainEventReaction<OrderPlaced>, CountingReaction>()
-            .AddScoped<IDomainEventReaction<OrderPlaced>, FlakyReaction>());
+            .AddMajalDomainEventReaction<OrderPlaced, CountingReaction>()
+            .AddMajalDomainEventReaction<OrderPlaced, FlakyReaction>());
         using var scope = provider.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<InventoryContext>();
 
@@ -220,7 +226,7 @@ public sealed class DesignGapTests : IDisposable
     [Fact]
     public async Task AReactionThatSaves_IsRefused_AndNothingIsWritten()
     {
-        using var provider = Services(s => s.AddScoped<IDomainEventReaction<OrderPlaced>, SavingReaction>());
+        using var provider = Services(s => s.AddMajalDomainEventReaction<OrderPlaced, SavingReaction>());
         await using (var scope = provider.CreateAsyncScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<InventoryContext>();
@@ -240,7 +246,7 @@ public sealed class DesignGapTests : IDisposable
     {
         CountingReaction.Calls = 0;
         using var provider = new ServiceCollection()
-            .AddScoped<IDomainEventReaction<OrderPlaced>, CountingReaction>()
+            .AddMajalDomainEventReaction<OrderPlaced, CountingReaction>()
             .BuildServiceProvider();
         using var db = new InventoryContext(new DbContextOptionsBuilder<InventoryContext>().UseSqlite(_connection).Options)
         {
@@ -495,7 +501,8 @@ public sealed class DesignGapTests : IDisposable
     {
         using var provider = new ServiceCollection()
             .AddDbContext<StructEventContext>(o => o.UseSqlite(_connection))
-            .AddScoped<IDomainEventReaction<StructPing>, StructPingReaction>()
+            .AddMajalEntityFrameworkCoreTestsMajalValueObjects()
+            .AddMajalDomainEventReaction<StructPing, StructPingReaction>()
             .BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
 
         using var scope = provider.CreateScope();
