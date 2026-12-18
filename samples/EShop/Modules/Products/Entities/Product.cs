@@ -11,13 +11,11 @@ namespace EShop.Modules.Products.Entities;
 [SoftDeletable, Auditable, Sortable]
 public abstract partial class Product
 {
-    public ProductSku Sku { get; protected init; }
+    public uint StockQuantity { get; protected set; }
     public Money Price { get; protected init; }
+    public ProductSku Sku { get; protected init; }
     public Category Category { get; protected init; } = null!;
-
     public ProductTags TagList { get; protected init; }
 
     public List<ProductTranslation> Translations { get; protected init; } = [];
-
-    public uint StockQuantity { get; protected set; }
 }

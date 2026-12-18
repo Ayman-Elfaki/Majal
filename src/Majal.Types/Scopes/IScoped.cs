@@ -30,10 +30,10 @@ public sealed class DataScope<TKey> : IDataScope<TKey>
     }
 
     /// <summary>A scope that sees everything, such as for background jobs or hotel-wide staff.</summary>
-    public static DataScope<TKey> Unrestricted { get; } = new(false, new TKey[0]);
+    public static DataScope<TKey> Unrestricted { get; } = new(false, []);
 
     /// <summary>A scope limited to <paramref name="keys"/>.</summary>
-    public static DataScope<TKey> To(IEnumerable<TKey> keys) => new(true, keys.Distinct().ToArray());
+    public static DataScope<TKey> To(IEnumerable<TKey> keys) => new(true, [.. keys.Distinct()]);
 
     /// <summary>A scope limited to <paramref name="keys"/>.</summary>
     public static DataScope<TKey> To(params TKey[] keys) => To((IEnumerable<TKey>)keys);
