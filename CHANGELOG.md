@@ -8,8 +8,7 @@
   (`lib/net11.0`). Before, a project on EF Core 11 failed to build its model as soon as an entity had a
   `[References<T>]` id (`MissingMethodException` for `IConventionIndex.get_Properties()`).
 - **Choosing conventions.** `MajalConventionOptions` turns single conventions off (`MajalConventions`) and sets their
-  options, through `MajalDbContext.ConfigureMajal`, `UseMajal(..., configure)`, or `UseMajalConventions(...)` on any
-  `DbContext`.
+  options, through `MajalDbContext.ConfigureMajal` or `UseMajal(this, configure)` on any `DbContext`.
 - **Collections as jsonb.** `options.Collections` sets the JSON column type, the serializer options, and whether lists
   of primitives are stored as JSON too.
 - **Indexes for your own contracts.** `options.Indexes.Index<T>(properties)` and `IndexMarked<TAttribute>()` index an
@@ -20,9 +19,26 @@
 - **Your own exception for blank localized text.** `TranslatableOptions.RequiredTextException` names the exception the
   generated `LocalizedText` throws.
 
+### Removed
+
+Features that duplicated another way of doing the same thing. The migration table in `docs/ef-core.md` lists each
+replacement; none of them changes the database schema.
+
+- `IgnoreSoftDeleteFilter()` and `IgnoreTranslatableFilter()`: use the named filters,
+  `IgnoreQueryFilters(MajalQueryFilters.SoftDeleteOnly)` and `IgnoreQueryFilters(MajalQueryFilters.TranslationOnly)`,
+  the same way as the scope filter.
+- `UseMajal<TLocale, TContext>(this)`, its `configure` overload and `UseMajalConventions(...)`: one
+  `UseMajal(this, configure)` now covers every context. It adds the scope filter for an `IScopedDbContext<TKey>` and
+  the locale filter for an `ITranslatableDbContext<TLocale>`, so the type arguments are no longer needed.
+- `OptionalLocalizedText`: use `Localized<string?>`, which now trims text and stores blanks as `null` the same way and
+  is stored as the same JSON.
+- `new TableNamingConvention(TableNamingAttribute)` and the two-argument `TableNamingConvention.TableName`: use the
+  `TableNamingOptions` constructor and the optional `pluralize` argument.
+
 ### Fixed
 
 - `LocalizedValueConvention` no longer leaves its `Majal:LocalizedValueJson` marker in the model, so it doesn't show up
   in migration snapshots.
 - `EncapsulatedCollectionConvention` no longer calls EF Core's internal `SetElementType` (EF1001).
 - MJ020 is listed in the analyzer release tracking file (RS2000).
+- The MJ013 and MJ014 analyzers' docs named the wrong diagnostic ids.

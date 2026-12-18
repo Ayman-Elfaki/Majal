@@ -134,7 +134,7 @@ public class TranslatableGeneratorUnitTest
 
              public static class Usage
              {
-                 public static string Read(LocalizedText text, OptionalLocalizedText optional, Localized<int?> logo) =>
+                 public static string Read(LocalizedText text, Localized<string?> optional, Localized<int?> logo) =>
                      text.En + text.PtBr + text.Ar + text.In("pt") + optional.In("ar") + logo.PtBr + logo.In("ar");
              }
              """;

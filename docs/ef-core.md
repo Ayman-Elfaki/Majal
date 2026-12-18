@@ -49,7 +49,7 @@ public sealed class AppDbContext(
 ```
 
 Without the base class, call `optionsBuilder.AddMajalInterceptors(clock)` in `OnConfiguring` and
-`configurationBuilder.UseMajal<TLocale, TContext>(this)` in `ConfigureConventions`.
+`configurationBuilder.UseMajal(this)` in `ConfigureConventions`.
 
 ## Choosing conventions
 
@@ -63,13 +63,13 @@ protected override void ConfigureMajal(MajalConventionOptions options)
 }
 ```
 
-A context that doesn't derive from `MajalDbContext` (and isn't an `ITranslatableDbContext<TLocale>`) picks the ones it
-wants with `UseMajalConventions`. The locale filter needs `UseMajal<TLocale, TContext>`, and the scope filter needs the
-context passed as `dbContext`:
+A context that doesn't derive from `MajalDbContext` picks the ones it wants with `UseMajal(this, configure)`. The
+scope filter needs the context to be an `IScopedDbContext<TKey>` and the locale filter an `ITranslatableDbContext<TLocale>`;
+without a context (`UseMajal(configure: ...)`) both are left out:
 
 ```csharp
 protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder) =>
-    configurationBuilder.UseMajalConventions(majal =>
+    configurationBuilder.UseMajal(this, majal =>
     {
         majal.Conventions = MajalConventions.Model | MajalConventions.LocalizedValues | MajalConventions.TableNaming |
                             MajalConventions.InferredIndexes | MajalConventions.EncapsulatedCollections;
@@ -166,7 +166,7 @@ update, or mark the enum `[StoredAsNumber]` to keep the numbers.
 
 ### Localized values are JSON columns
 
-`LocalizedValueConvention` maps every `LocalizedText`, `OptionalLocalizedText` and `Localized<T>` property (they
+`LocalizedValueConvention` maps every `LocalizedText` and `Localized<T>` property (they
 implement `ILocalizedValue`) as a complex property stored in one JSON column named after the property, so you no longer
 write `builder.ComplexProperty(x => x.Name, c => c.ToJson())`. Configuring it yourself wins:
 `ComplexProperty(x => x.Name)` without `ToJson()` keeps one column per locale, and `Ignore(x => x.Name)` leaves it
@@ -425,9 +425,9 @@ Majal's filters are **named**, so lifting one keeps the others (including your o
 
 | Filter | Name | Hides | Lift it with |
 | --- | --- | --- | --- |
-| Soft delete | `MajalQueryFilters.SoftDelete` | rows with a `DeletedAt` | `IgnoreSoftDeleteFilter()` |
+| Soft delete | `MajalQueryFilters.SoftDelete` | rows with a `DeletedAt` | `IgnoreQueryFilters(MajalQueryFilters.SoftDeleteOnly)` |
 | Scope | `MajalQueryFilters.Scope` | rows outside the context's `Scope` ([Scopes Guide](scopes.md)) | `IgnoreQueryFilters(MajalQueryFilters.ScopeOnly)` |
-| Translation | `MajalQueryFilters.Translation` | rows in other locales | `IgnoreTranslatableFilter()` |
+| Translation | `MajalQueryFilters.Translation` | rows in other locales | `IgnoreQueryFilters(MajalQueryFilters.TranslationOnly)` |
 
 ```csharp
 var everything = await db.Products
@@ -582,7 +582,7 @@ For inline `LocalizedText` and `Localized<T>` values, see the [Translatables Gui
 | Before | Now |
 | --- | --- |
 | `[Archivable]`, `IsArchived`, `ArchivedOn` | `[SoftDeletable]`, `DeletedAt`, `Delete(now)`, `Restore()` |
-| `IgnoreArchivableFilter()` | `IgnoreSoftDeleteFilter()` |
+| `IgnoreArchivableFilter()` | `IgnoreQueryFilters(MajalQueryFilters.SoftDeleteOnly)` |
 | `[Ordinal]`, `uint Ordinal` | `[Sortable]`, `int SortOrder`, `MoveTo(int)` |
 | `CreatedOn`, `UpdatedOn?` (settable) | `CreatedAt`, `UpdatedAt` (stamped on save) |
 | `Publish(e)`, `Events`, `Clear()` | `Raise(e)`, `DomainEvents`, `DequeueDomainEvents()` |
@@ -598,6 +598,10 @@ For inline `LocalizedText` and `Localized<T>` values, see the [Translatables Gui
 | `[assembly: SortableOptions(...)]` | Removed; pass `batchSize` directly to `ReorderAsync(idsInOrder, batchSize, ct)` (defaults to `1000`) |
 | `[assembly: TranslatableOptions(typeof(Ex), ...)]` / `ExceptionType` | Removed; `ThrowIfMissingTranslations()` throws `DomainException` with code `missing_translations` |
 | `Actor<TId>` | Non-generic `Actor` (`Actor.Of(name, id)`) |
+| `IgnoreSoftDeleteFilter()`, `IgnoreTranslatableFilter()` | `IgnoreQueryFilters(MajalQueryFilters.SoftDeleteOnly)`, `IgnoreQueryFilters(MajalQueryFilters.TranslationOnly)` |
+| `UseMajal<TLocale, TContext>(this)`, `UseMajalConventions(configure, this)` | `UseMajal(this)`, `UseMajal(this, configure)` |
+| `OptionalLocalizedText`, `OptionalLocalizedText.Empty` | `Localized<string?>`, `Localized<string?>.Empty` (same JSON, so no migration) |
+| `new TableNamingConvention(naming)` | `new TableNamingConvention(new TableNamingOptions { Fallback = naming })` |
 | `[Entity, Aggregate]` required together | `[Aggregate]` now implies `[Entity]`; `[Entity<TId>]` remains optional for custom id types |
 
 Columns change name and type (`ArchivedOn` → `DeletedAt`, `Ordinal` → `SortOrder`, `CreatedOn` → `CreatedAt`, plus

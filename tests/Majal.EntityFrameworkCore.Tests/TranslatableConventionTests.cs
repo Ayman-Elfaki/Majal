@@ -32,6 +32,37 @@ public class TranslatableConventionTests
         Assert.Equal("Bonjour", frArticles[0].Title);
 
         using var ignoreContext = new TestDbContext(options, "en-US");
-        Assert.Equal(2, ignoreContext.Articles.IgnoreTranslatableFilter().Count());
+        Assert.Equal(2, ignoreContext.Articles.IgnoreQueryFilters(MajalQueryFilters.TranslationOnly).Count());
+    }
+
+    [Fact]
+    public void UseMajal_AddsTheLocaleFilter_ToAPlainTranslatableContext()
+    {
+        using var connection = new SqliteConnection("Data Source=:memory:");
+        connection.Open();
+        var options = new DbContextOptionsBuilder<PlainTranslatableContext>().UseSqlite(connection).Options;
+
+        using (var seed = new PlainTranslatableContext(options, "en-US"))
+        {
+            seed.Database.EnsureCreated();
+            seed.Articles.Add(new Article { Title = "Hello", Locale = "en-US" });
+            seed.Articles.Add(new Article { Title = "Bonjour", Locale = "fr-FR" });
+            seed.SaveChanges();
+        }
+
+        using var fr = new PlainTranslatableContext(options, "fr-FR");
+        Assert.Equal("Bonjour", Assert.Single(fr.Articles.ToList()).Title);
+        Assert.Equal(2, fr.Articles.IgnoreQueryFilters(MajalQueryFilters.TranslationOnly).Count());
+    }
+
+    private sealed class PlainTranslatableContext(DbContextOptions<PlainTranslatableContext> options, string locale)
+        : DbContext(options), ITranslatableDbContext<string>
+    {
+        public string Locale { get; } = locale;
+
+        public DbSet<Article> Articles => Set<Article>();
+
+        protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder) =>
+            configurationBuilder.UseMajal(this);
     }
 }

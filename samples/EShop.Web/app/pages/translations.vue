@@ -18,7 +18,7 @@ const columns: TableColumn<AdminProductTranslation>[] = [
         Product translations
       </h1>
       <p class="text-muted">
-        Every product translation across every locale, via <code>IgnoreTranslatableFilter()</code>.
+        Every product translation across every locale, via <code>IgnoreQueryFilters(MajalQueryFilters.TranslationOnly)</code>.
       </p>
     </div>
 

@@ -27,7 +27,7 @@ public class SoftDeletableInterceptorTests
 
         Assert.Empty(context.Notes.ToList());
 
-        var deleted = context.Notes.IgnoreSoftDeleteFilter().Single();
+        var deleted = context.Notes.IgnoreQueryFilters(MajalQueryFilters.SoftDeleteOnly).Single();
         Assert.True(deleted.IsDeleted);
         Assert.Equal(Start, deleted.DeletedAt);
     }

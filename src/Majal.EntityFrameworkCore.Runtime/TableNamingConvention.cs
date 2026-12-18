@@ -13,19 +13,11 @@ public sealed class TableNamingConvention : global::Microsoft.EntityFrameworkCor
     private readonly global::System.Func<string, string?>? _pluralize;
 
     /// <summary>Creates the convention.</summary>
-    /// <param name="fallback">The naming for entities whose assembly declares no <see cref="TableNamingAttribute"/>.</param>
-    public TableNamingConvention(TableNamingAttribute? fallback = null)
-    {
-        _fallback = fallback;
-    }
-
-    /// <summary>Creates the convention.</summary>
     /// <param name="options">The fallback naming and the plurals of irregular words.</param>
-    public TableNamingConvention(TableNamingOptions options)
+    public TableNamingConvention(TableNamingOptions? options = null)
     {
-        if (options is null) throw new global::System.ArgumentNullException(nameof(options));
-        _fallback = options.Fallback;
-        _pluralize = options.Pluralize;
+        _fallback = options?.Fallback;
+        _pluralize = options?.Pluralize;
     }
 
     /// <inheritdoc />
@@ -61,14 +53,11 @@ public sealed class TableNamingConvention : global::Microsoft.EntityFrameworkCor
         }
     }
 
-    /// <summary>The table name <paramref name="typeName"/> gets under <paramref name="naming"/>.</summary>
-    public static string TableName(string typeName, TableNamingAttribute naming) => TableName(typeName, naming, null);
-
     /// <summary>
     /// The table name <paramref name="typeName"/> gets under <paramref name="naming"/>, with <paramref name="pluralize"/>
     /// giving the plural of irregular last words (it returns <see langword="null"/> for the English rules).
     /// </summary>
-    public static string TableName(string typeName, TableNamingAttribute naming, global::System.Func<string, string?>? pluralize)
+    public static string TableName(string typeName, TableNamingAttribute naming, global::System.Func<string, string?>? pluralize = null)
     {
         if (naming is null) throw new global::System.ArgumentNullException(nameof(naming));
 

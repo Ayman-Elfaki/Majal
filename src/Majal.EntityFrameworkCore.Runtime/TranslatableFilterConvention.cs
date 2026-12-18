@@ -50,16 +50,3 @@ public class TranslatableFilterConvention<TLocale,TContext>(TContext dbContext)
         }
     }
 }
-
-/// <summary>Provides EF Core extension methods for working with translatable query filters.</summary>
-public static class TranslatableEfCoreExtensions
-{
-    /// <summary>Returns a queryable that ignores the global translatable locale filter, returning all locales.</summary>
-    public static global::System.Linq.IQueryable<TEntity> IgnoreTranslatableFilter<TEntity>(
-        this global::System.Linq.IQueryable<TEntity> source)
-                 where TEntity : class
-    {
-        return global::Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions
-            .IgnoreQueryFilters(source, MajalQueryFilters.TranslationOnly);
-    }
-}

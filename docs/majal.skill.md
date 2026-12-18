@@ -62,13 +62,13 @@ public readonly partial struct Money
 - `[Auditable]`: Adds `CreatedAt` and `UpdatedAt` (private setters). The EF Core interceptor stamps them on save from the
   context's `TimeProvider`; never set them by hand.
 - `[SoftDeletable]`: Adds `DeletedAt`, `IsDeleted`, `Delete(now)` and `Restore()`. A named `soft-delete` query filter
-  hides deleted rows; `IgnoreSoftDeleteFilter()` lifts only that filter.
+  hides deleted rows; `IgnoreQueryFilters(MajalQueryFilters.SoftDeleteOnly)` lifts only that filter.
 
 ### 4. Multi-language Support
 Use `[Translatable<TLocale>]` (usually `TLocale` is `CultureInfo` or `string`) for translation rows.
 - **Generation**: Adds a `Locale` property of type `TLocale`.
-- With `[assembly: TranslatableOptions("en", "ar")]`, Majal also generates `LocalizedText` / `OptionalLocalizedText`
-  records (`En`, `Ar`, `In(locale)`) for text stored inline on the entity. EF Core stores them as JSON columns with no
+- With `[assembly: TranslatableOptions("en", "ar")]`, Majal also generates `LocalizedText` (required) and `Localized<T>`
+  (`Localized<string?>` for optional text) records (`En`, `Ar`, `In(locale)`) for text stored inline on the entity. EF Core stores them as JSON columns with no
   configuration.
 
 ### 5. Sorting
@@ -115,7 +115,7 @@ Use `[Translatable<TLocale>]` (usually `TLocale` is `CultureInfo` or `string`) f
     - Enable by adding `<PackageReference Include="Majal.EntityFrameworkCore" />` alongside `Majal` in the `.csproj` (no MSBuild property needed — the package reference itself is the opt-in).
     - Prefer inheriting from `MajalDbContext<TLocale>` so conventions and interceptors are registered automatically via `UseMajal(...)` and `AddMajalInterceptors()`.
     - If you need custom conversions or extra conventions, call `base.ConfigureConventions(builder)` and add your custom configuration afterward.
-    - Turn single conventions off in `ConfigureMajal(MajalConventionOptions options)` (`options.Conventions &= ~MajalConventions.EnumsAsNames`). A plain `DbContext` picks them with `configurationBuilder.UseMajalConventions(majal => ...)`; options set jsonb collections (`majal.Collections`), the app's own indexed interfaces (`majal.Indexes.Index<T>(...)`) and irregular plurals (`majal.Tables.Pluralize`).
+    - Turn single conventions off in `ConfigureMajal(MajalConventionOptions options)` (`options.Conventions &= ~MajalConventions.EnumsAsNames`). A plain `DbContext` picks them with `configurationBuilder.UseMajal(this, majal => ...)`; options set jsonb collections (`majal.Collections`), the app's own indexed interfaces (`majal.Indexes.Index<T>(...)`) and irregular plurals (`majal.Tables.Pluralize`).
     - A missing reference throws the context's own exception when it implements `IMissingReferenceErrors`.
     - Refer to `docs/ef-core.md` for full details.
 

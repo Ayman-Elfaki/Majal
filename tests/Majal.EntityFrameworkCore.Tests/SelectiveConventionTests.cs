@@ -80,7 +80,7 @@ public sealed class PlainPaletteContext(DbContextOptions<PlainPaletteContext> op
     public DbSet<OutgoingMessage> Outbox => Set<OutgoingMessage>();
 
     protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder) =>
-        configurationBuilder.UseMajalConventions(majal =>
+        configurationBuilder.UseMajal(configure: majal =>
         {
             majal.Conventions = MajalConventions.Model | MajalConventions.LocalizedValues | MajalConventions.TableNaming |
                                 MajalConventions.InferredIndexes | MajalConventions.EncapsulatedCollections;

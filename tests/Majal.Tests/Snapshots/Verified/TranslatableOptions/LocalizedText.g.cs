@@ -58,65 +58,22 @@ public sealed record LocalizedText : global::Majal.ILocalizedValue
 }
 
 /// <summary>
-/// Localized text that may be left empty in any locale. Reading a missing locale falls back to another one.
-/// </summary>
-public sealed record OptionalLocalizedText : global::Majal.ILocalizedValue
-{
-    /// <summary>Text that is empty in every locale.</summary>
-    public static readonly OptionalLocalizedText Empty = new(null, null, null);
-
-    /// <summary>For EF Core: reading a stored value keeps it as stored.</summary>
-    private OptionalLocalizedText()
-    {
-    }
-
-    /// <summary>Creates the text; blank values are stored as <see langword="null"/>.</summary>
-    public OptionalLocalizedText(string? en, string? ar, string? fr)
-    {
-        En = string.IsNullOrWhiteSpace(en) ? null : en!.Trim();
-        Ar = string.IsNullOrWhiteSpace(ar) ? null : ar!.Trim();
-        Fr = string.IsNullOrWhiteSpace(fr) ? null : fr!.Trim();
-    }
-
-    /// <summary>Gets the text in <c>en</c>, if any.</summary>
-    public string? En { get; init; }
-
-    /// <summary>Gets the text in <c>ar</c>, if any.</summary>
-    public string? Ar { get; init; }
-
-    /// <summary>Gets the text in <c>fr</c>, if any.</summary>
-    public string? Fr { get; init; }
-
-    /// <summary>Gets whether every locale is empty.</summary>
-    public bool IsEmpty => En is null && Ar is null && Fr is null;
-
-    /// <summary>
-    /// Gets the text for <paramref name="locale"/>, or the first non-empty locale in the configured order.
-    /// </summary>
-    public string? In(string? locale) => LocalizedTextLocales.Normalize(locale) switch
-    {
-        "ar" => Ar ?? En ?? Fr,
-        "fr" => Fr ?? En ?? Ar,
-        _ => En ?? Ar ?? Fr,
-    };
-}
-
-/// <summary>
-/// A value that differs per locale, such as an image with lettering in each language. A locale is missing when
-/// it is <see langword="null"/> (or a blank string), so use a nullable <typeparamref name="T"/> such as
-/// <c>Localized&lt;Guid?&gt;</c> when a locale may have none. Reading a missing locale falls back to another one.
+/// A value that differs per locale, such as optional text (<c>Localized&lt;string?&gt;</c>) or an image with
+/// lettering in each language (<c>Localized&lt;Guid?&gt;</c>). A locale is missing when it is <see langword="null"/>
+/// or a blank string, so use a nullable <typeparamref name="T"/> when a locale may have none. Reading a missing
+/// locale falls back to another one. Text is trimmed, and blank text is stored as <see langword="null"/>.
 /// </summary>
 public sealed record Localized<T> : global::Majal.ILocalizedValue
 {
     /// <summary>A value that is missing in every locale.</summary>
     public static readonly Localized<T> Empty = new(default!, default!, default!);
 
-    /// <summary>Creates the value.</summary>
+    /// <summary>Creates the value; text is trimmed, and blank text is stored as <see langword="null"/>.</summary>
     public Localized(T en, T ar, T fr)
     {
-        En = en;
-        Ar = ar;
-        Fr = fr;
+        En = Clean(en);
+        Ar = Clean(ar);
+        Fr = Clean(fr);
     }
 
     /// <summary>Gets the value in <c>en</c>.</summary>
@@ -152,6 +109,10 @@ public sealed record Localized<T> : global::Majal.ILocalizedValue
     }
 
     private static bool IsMissing(T value) => value is null || value is string text && string.IsNullOrWhiteSpace(text);
+
+    private static T Clean(T value) => value is string text
+        ? string.IsNullOrWhiteSpace(text) ? default! : (T)(object)text.Trim()
+        : value;
 }
 
 internal static class LocalizedTextLocales

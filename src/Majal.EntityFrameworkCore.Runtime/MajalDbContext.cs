@@ -131,7 +131,7 @@ public abstract partial class MajalDbContext<TLocale> : Microsoft.EntityFramewor
     protected override void ConfigureConventions(Microsoft.EntityFrameworkCore.ModelConfigurationBuilder configurationBuilder)
     {
         base.ConfigureConventions(configurationBuilder);
-        configurationBuilder.UseMajal<TLocale, MajalDbContext<TLocale>>(this, ConfigureMajal);
+        configurationBuilder.UseMajal(this, ConfigureMajal);
         MajalEfCoreRegistry.ApplyConventions(configurationBuilder, Services ?? _applicationServices);
     }
 
@@ -203,67 +203,25 @@ public static class MajalEfCoreExtensions
         return optionsBuilder;
     }
 
-    /// <summary>Applies Majal's model conventions, enums stored as names, declared string lengths, value object and timeline conversions, soft-delete-aware unique indexes, and the soft-delete, scope and locale query filters.</summary>
-    /// <typeparam name="TLocale">The locale type used by the translatable entities.</typeparam>
-    /// <typeparam name="TContext">The DbContext type implementing <see cref="ITranslatableDbContext{TLocale}"/>.</typeparam>
-    /// <param name="configurationBuilder">The EF Core model configuration builder.</param>
-    /// <param name="dbContext">The current context instance used to resolve the locale.</param>
-    /// <returns>The same configuration builder instance.</returns>
-    public static Microsoft.EntityFrameworkCore.ModelConfigurationBuilder UseMajal<TLocale, TContext>(this Microsoft.EntityFrameworkCore.ModelConfigurationBuilder configurationBuilder, TContext dbContext)
-        where TContext : Microsoft.EntityFrameworkCore.DbContext, ITranslatableDbContext<TLocale> =>
-        UseMajal<TLocale, TContext>(configurationBuilder, dbContext, configure: null);
-
     /// <summary>
-    /// Applies the Majal conventions <paramref name="configure"/> keeps (every one by default), including the scope and
-    /// locale query filters.
-    /// </summary>
-    /// <typeparam name="TLocale">The locale type used by the translatable entities.</typeparam>
-    /// <typeparam name="TContext">The DbContext type implementing <see cref="ITranslatableDbContext{TLocale}"/>.</typeparam>
-    /// <param name="configurationBuilder">The EF Core model configuration builder.</param>
-    /// <param name="dbContext">The current context instance used to resolve the locale.</param>
-    /// <param name="configure">Turns conventions off and sets their options.</param>
-    /// <returns>The same configuration builder instance.</returns>
-    public static Microsoft.EntityFrameworkCore.ModelConfigurationBuilder UseMajal<TLocale, TContext>(
-        this Microsoft.EntityFrameworkCore.ModelConfigurationBuilder configurationBuilder,
-        TContext dbContext,
-        global::System.Action<MajalConventionOptions>? configure)
-        where TContext : Microsoft.EntityFrameworkCore.DbContext, ITranslatableDbContext<TLocale>
-    {
-        if (configurationBuilder is null)
-            throw new System.ArgumentNullException(nameof(configurationBuilder));
-
-        if (dbContext is null)
-            throw new System.ArgumentNullException(nameof(dbContext));
-
-        var options = new MajalConventionOptions();
-        configure?.Invoke(options);
-        Apply(configurationBuilder, options, dbContext);
-        if (options.Uses(MajalConventions.TranslationFilter))
-            configurationBuilder.Conventions.Add(_ => new TranslatableFilterConvention<TLocale, TContext>(dbContext));
-        return configurationBuilder;
-    }
-
-    /// <summary>
-    /// Applies the Majal conventions <paramref name="configure"/> keeps (every one by default) to any context, one
-    /// that derives from neither <see cref="MajalDbContext{TLocale}"/> nor implements
-    /// <see cref="ITranslatableDbContext{TLocale}"/>. The locale filter needs <see cref="UseMajal{TLocale, TContext}(Microsoft.EntityFrameworkCore.ModelConfigurationBuilder, TContext)"/>,
-    /// and the scope filter needs <paramref name="dbContext"/>, so both are left out without them:
+    /// Applies the Majal conventions <paramref name="configure"/> keeps (every one by default) to any context: the model
+    /// conventions, enums stored as names, declared string lengths, value object and timeline conversions,
+    /// soft-delete-aware unique indexes, and the soft-delete, scope and locale query filters. The scope filter needs an
+    /// <see cref="IScopedDbContext{TKey}"/> and the locale filter an <see cref="ITranslatableDbContext{TLocale}"/> as
+    /// <paramref name="dbContext"/>, so both are left out without one. <see cref="MajalDbContext{TLocale}"/> calls it for you.
     /// <code>
-    /// configurationBuilder.UseMajalConventions(majal =>
-    /// {
-    ///     majal.Conventions = MajalConventions.LocalizedValues | MajalConventions.TableNaming | MajalConventions.InferredIndexes;
-    ///     majal.Indexes.Index&lt;IBranchScoped&gt;("BranchId");
-    /// });
+    /// protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder) =>
+    ///     configurationBuilder.UseMajal(this, majal => majal.Conventions &amp;= ~MajalConventions.EnumsAsNames);
     /// </code>
     /// </summary>
     /// <param name="configurationBuilder">The EF Core model configuration builder.</param>
+    /// <param name="dbContext">The context being configured, for its scope and locale filters.</param>
     /// <param name="configure">Turns conventions off and sets their options.</param>
-    /// <param name="dbContext">The context, for the scope filter of an <see cref="IScopedDbContext{TKey}"/>.</param>
     /// <returns>The same configuration builder instance.</returns>
-    public static Microsoft.EntityFrameworkCore.ModelConfigurationBuilder UseMajalConventions(
+    public static Microsoft.EntityFrameworkCore.ModelConfigurationBuilder UseMajal(
         this Microsoft.EntityFrameworkCore.ModelConfigurationBuilder configurationBuilder,
-        global::System.Action<MajalConventionOptions>? configure = null,
-        Microsoft.EntityFrameworkCore.DbContext? dbContext = null)
+        Microsoft.EntityFrameworkCore.DbContext? dbContext = null,
+        global::System.Action<MajalConventionOptions>? configure = null)
     {
         if (configurationBuilder is null)
             throw new System.ArgumentNullException(nameof(configurationBuilder));
@@ -271,7 +229,23 @@ public static class MajalEfCoreExtensions
         var options = new MajalConventionOptions();
         configure?.Invoke(options);
         Apply(configurationBuilder, options, dbContext);
+        if (options.Uses(MajalConventions.TranslationFilter) && dbContext is not null && TranslationFilterFor(dbContext) is { } translation)
+            configurationBuilder.Conventions.Add(_ => translation);
         return configurationBuilder;
+    }
+
+    private static Microsoft.EntityFrameworkCore.Metadata.Conventions.IConvention? TranslationFilterFor(Microsoft.EntityFrameworkCore.DbContext dbContext)
+    {
+        var contextType = dbContext.GetType();
+        foreach (var contract in contextType.GetInterfaces())
+        {
+            if (!contract.IsGenericType || contract.GetGenericTypeDefinition() != typeof(ITranslatableDbContext<>)) continue;
+
+            var convention = typeof(TranslatableFilterConvention<,>).MakeGenericType(contract.GetGenericArguments()[0], contextType);
+            return (Microsoft.EntityFrameworkCore.Metadata.Conventions.IConvention)global::System.Activator.CreateInstance(convention, dbContext)!;
+        }
+
+        return null;
     }
 
     private static void Apply(

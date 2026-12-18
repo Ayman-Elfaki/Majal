@@ -35,7 +35,7 @@ public sealed partial class Route
 
     public LocalizedText Title { get; private set; } = null!;
 
-    public OptionalLocalizedText Notes { get; private set; } = OptionalLocalizedText.Empty;
+    public Localized<string?> Notes { get; private set; } = Localized<string?>.Empty;
 
     public LocalizedText Banner { get; private set; } = null!;
 
@@ -113,7 +113,7 @@ public sealed class NamingContext(DbContextOptions<NamingContext> options) : Maj
     {
         base.ConfigureConventions(configurationBuilder);
         configurationBuilder.Conventions.Remove(typeof(TableNamingConvention));
-        configurationBuilder.Conventions.Add(_ => new TableNamingConvention(new TableNamingAttribute()));
+        configurationBuilder.Conventions.Add(_ => new TableNamingConvention(new TableNamingOptions { Fallback = new TableNamingAttribute() }));
     }
 
     protected override void OnModelCreating(ModelBuilder builder) => builder.Entity<Fee>().ToTable("charges");

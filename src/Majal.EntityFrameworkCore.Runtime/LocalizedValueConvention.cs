@@ -3,8 +3,8 @@ namespace Majal;
 #nullable enable
 
 /// <summary>
-/// Maps every property of an <see cref="ILocalizedValue"/> type (the generated <c>LocalizedText</c>,
-/// <c>OptionalLocalizedText</c> and <c>Localized&lt;T&gt;</c>) as a complex property stored in one JSON column named
+/// Maps every property of an <see cref="ILocalizedValue"/> type (the generated <c>LocalizedText</c>
+/// and <c>Localized&lt;T&gt;</c>) as a complex property stored in one JSON column named
 /// after the property, so <c>builder.ComplexProperty(x => x.Name, c => c.ToJson())</c> is no longer needed. Explicit
 /// configuration wins: <c>ComplexProperty(...)</c> without <c>ToJson</c> keeps the values in separate columns, and
 /// <c>Ignore(...)</c> leaves the property unmapped.

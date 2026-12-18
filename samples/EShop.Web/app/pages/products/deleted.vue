@@ -20,7 +20,7 @@ const columns: TableColumn<DeletedProductItem>[] = [
         Deleted products
       </h1>
       <p class="text-muted">
-        Uses <code>IgnoreSoftDeleteFilter()</code> to bypass the default query filter, and a whole-type
+        Uses <code>IgnoreQueryFilters(MajalQueryFilters.SoftDeleteOnly)</code> to bypass the default query filter, and a whole-type
         <code>[DtoIgnoreType&lt;ProductTranslation&gt;]</code> so this listing has no translations.
       </p>
     </div>

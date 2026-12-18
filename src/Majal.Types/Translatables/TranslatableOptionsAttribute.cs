@@ -26,7 +26,7 @@ public sealed class TranslatableOptionsAttribute(params string[] supportedLocale
     public string? Namespace { get; set; }
 
     /// <summary>
-    /// Whether to generate the inline <c>LocalizedText</c>, <c>OptionalLocalizedText</c>, and <c>Localized&lt;T&gt;</c>
+    /// Whether to generate the inline <c>LocalizedText</c> and <c>Localized&lt;T&gt;</c>
     /// records, with one property per supported locale, next to <c>TranslatableExtensions</c>. Defaults to
     /// <see langword="true"/>; turn it off if your project already has types with those names.
     /// </summary>
