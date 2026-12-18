@@ -15,6 +15,23 @@ public sealed record EntityReference(
     global::System.Type IdType,
     bool IsCollection);
 
+/// <summary>A reference <see cref="MajalReferences.EnsureReferencesExistAsync(global::Microsoft.EntityFrameworkCore.DbContext, object, global::System.Threading.CancellationToken)"/> found missing.</summary>
+/// <param name="Entity">The entity whose reference was checked.</param>
+/// <param name="Reference">The <see cref="ReferencesAttribute"/> property that names a missing row.</param>
+/// <param name="Code">Majal's error code, <c>unknown_&lt;entity&gt;</c> in snake case, such as <c>unknown_branch</c>.</param>
+/// <param name="Message">Majal's message, such as <c>The chosen branch does not exist.</c></param>
+public sealed record MissingReference(object Entity, EntityReference Reference, string Code, string Message);
+
+/// <summary>
+/// Implemented by a <c>DbContext</c> to choose the exception <see cref="MajalReferences.EnsureReferencesExistAsync(global::Microsoft.EntityFrameworkCore.DbContext, object, global::System.Threading.CancellationToken)"/>
+/// throws for a missing reference, such as the application's own domain exception with its own error codes.
+/// </summary>
+public interface IMissingReferenceErrors
+{
+    /// <summary>The exception to throw for <paramref name="missing"/>.</summary>
+    global::System.Exception MissingReference(MissingReference missing);
+}
+
 /// <summary>Reads <see cref="ReferencesAttribute"/> declarations and checks that referenced entities exist.</summary>
 public static class MajalReferences
 {
@@ -55,11 +72,31 @@ public static class MajalReferences
     /// Throws a <see cref="DomainException"/> unless every id in the <see cref="ReferencesAttribute"/> properties of
     /// <paramref name="entity"/> names a row the context can see: soft-deleted rows and rows outside the current scope
     /// count as missing. Empty ids (<see langword="null"/>, <c>Guid.Empty</c>, an empty list) are skipped. The code is
-    /// <c>unknown_&lt;entity&gt;</c> in snake case, such as <c>unknown_branch</c>.
+    /// <c>unknown_&lt;entity&gt;</c> in snake case, such as <c>unknown_branch</c>. A context that implements
+    /// <see cref="IMissingReferenceErrors"/> throws its own exception instead.
     /// </summary>
+    public static global::System.Threading.Tasks.Task EnsureReferencesExistAsync(
+        this global::Microsoft.EntityFrameworkCore.DbContext context,
+        object entity,
+        global::System.Threading.CancellationToken cancellationToken = default) =>
+        EnsureReferencesExistAsync(context, entity, onMissing: null, cancellationToken);
+
+    /// <summary>
+    /// Checks every <see cref="ReferencesAttribute"/> id of <paramref name="entity"/> as
+    /// <see cref="EnsureReferencesExistAsync(global::Microsoft.EntityFrameworkCore.DbContext, object, global::System.Threading.CancellationToken)"/>
+    /// does, and throws the exception <paramref name="onMissing"/> makes for the first missing reference.
+    /// </summary>
+    /// <param name="context">The context to look the rows up in.</param>
+    /// <param name="entity">The entity whose references to check.</param>
+    /// <param name="onMissing">
+    /// Makes the exception for a missing reference; when <see langword="null"/>, the context's
+    /// <see cref="IMissingReferenceErrors"/>, or else a <see cref="DomainException"/>.
+    /// </param>
+    /// <param name="cancellationToken">The cancellation token.</param>
     public static async global::System.Threading.Tasks.Task EnsureReferencesExistAsync(
         this global::Microsoft.EntityFrameworkCore.DbContext context,
         object entity,
+        global::System.Func<MissingReference, global::System.Exception>? onMissing,
         global::System.Threading.CancellationToken cancellationToken = default)
     {
         if (context is null) throw new global::System.ArgumentNullException(nameof(context));
@@ -90,7 +127,10 @@ public static class MajalReferences
             var message = reference.IsCollection
                 ? $"One or more of the chosen {name} records do not exist."
                 : $"The chosen {name} does not exist.";
-            throw new DomainException(message, "unknown_" + name.Replace(' ', '_'));
+            var missing = new MissingReference(entity, reference, "unknown_" + name.Replace(' ', '_'), message);
+            throw onMissing?.Invoke(missing)
+                  ?? (context as IMissingReferenceErrors)?.MissingReference(missing)
+                  ?? new DomainException(missing.Message, missing.Code);
         }
     }
 

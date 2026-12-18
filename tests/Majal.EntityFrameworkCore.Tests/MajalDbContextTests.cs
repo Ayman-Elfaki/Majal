@@ -38,6 +38,6 @@ public class MajalDbContextTests
         Assert.Equal("Bonjour", frArticles[0].Title);
 
         using var ignoreContext = new MajalTestDbContext(options, "en-US");
-        Assert.Equal(2, ignoreContext.Articles.IgnoreTranslatableFilter().Count());
+        Assert.Equal(2, ignoreContext.Articles.IgnoreQueryFilters(MajalQueryFilters.TranslationOnly).Count());
     }
 }

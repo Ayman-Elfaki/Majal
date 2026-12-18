@@ -73,16 +73,3 @@ public static class MajalQueryFilters
     /// </summary>
     public static readonly string[] All = [SoftDelete, Translation, Scope];
 }
-
-/// <summary>Provides EF Core extension methods for working with the soft-delete query filter.</summary>
-public static class SoftDeletableEfCoreExtensions
-{
-    /// <summary>Returns a queryable that includes soft-deleted rows, keeping every other query filter.</summary>
-    public static global::System.Linq.IQueryable<TEntity> IgnoreSoftDeleteFilter<TEntity>(
-        this global::System.Linq.IQueryable<TEntity> source)
-                 where TEntity : class
-    {
-        return global::Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions
-            .IgnoreQueryFilters(source, MajalQueryFilters.SoftDeleteOnly);
-    }
-}

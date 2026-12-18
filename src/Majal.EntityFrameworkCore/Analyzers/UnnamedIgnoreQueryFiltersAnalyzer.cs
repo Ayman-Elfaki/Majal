@@ -6,7 +6,7 @@ using Microsoft.CodeAnalysis.Operations;
 namespace Majal.EntityFrameworkCore.Analyzers;
 
 /// <summary>
-/// Reports <c>IgnoreQueryFilters()</c> without filter names in a project that uses Majal's named filters (MJ010). It
+/// Reports <c>IgnoreQueryFilters()</c> without filter names in a project that uses Majal's named filters (MJ013). It
 /// lifts every filter, including ones added later, so a query meant to show deleted rows also leaves the data scope.
 /// </summary>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]

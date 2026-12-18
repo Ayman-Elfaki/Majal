@@ -10,6 +10,8 @@ namespace Majal;
 /// <item>a removed <see cref="ISoftDeletable"/> is kept and marked deleted instead, and the children it holds are
 /// soft-deleted with it (or kept, when they are not soft-deletable) instead of cascade-deleted;</item>
 /// <item>an added <see cref="IAuditable"/> gets both timestamps, and a modified one gets <c>UpdatedAt</c>;</item>
+/// <item>an added, modified or touched <see cref="IAggregate"/> has its invariants checked
+/// (<see cref="IAggregate.EnsureInvariants"/>) before any entry changes;</item>
 /// <item>an <see cref="IAggregate"/> whose child changed (<c>Touch()</c>) is saved as modified;</item>
 /// <item>a modified <see cref="IAggregate"/> gets its <c>Version</c> incremented.</item>
 /// </list>
@@ -57,6 +59,17 @@ public sealed class MajalSaveChangesInterceptor : global::Microsoft.EntityFramew
         foreach (var entry in entries)
             MajalScopes.EnsureWritable(context, entry);
 
+        // Read the touched markers and check the invariants of every root being written before mutating any entry,
+        // so a broken rule leaves the ChangeTracker as the command left it.
+        var touchedRoots = new global::System.Collections.Generic.HashSet<object>(global::System.Collections.Generic.ReferenceEqualityComparer.Instance);
+        foreach (var entry in entries)
+        {
+            if (entry.Entity is IAggregate root && root.ConsumeTouched())
+                touchedRoots.Add(entry.Entity);
+        }
+
+        EnsureInvariants(entries, touchedRoots);
+
         var now = _timeProvider.GetUtcNow();
         var softDeleteVisited = new global::System.Collections.Generic.HashSet<object>(global::System.Collections.Generic.ReferenceEqualityComparer.Instance);
 
@@ -65,7 +78,7 @@ public sealed class MajalSaveChangesInterceptor : global::Microsoft.EntityFramew
             if (entry.State == global::Microsoft.EntityFrameworkCore.EntityState.Deleted && entry.Entity is ISoftDeletable)
                 SoftDelete(entry, now, softDeleteVisited, entries);
 
-            var touched = entry.Entity is IAggregate root && root.ConsumeTouched();
+            var touched = touchedRoots.Contains(entry.Entity);
             if (entry.State == global::Microsoft.EntityFrameworkCore.EntityState.Added)
             {
                 (entry.Entity as IAuditable)?.StampCreated(now);
@@ -86,6 +99,34 @@ public sealed class MajalSaveChangesInterceptor : global::Microsoft.EntityFramew
                 aggregate.IncrementVersion();
                 entry.Property(nameof(IAggregate.Version)).IsModified = true;
             }
+        }
+    }
+
+    private static void EnsureInvariants(
+        global::System.Collections.Generic.List<global::Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry> entries,
+        global::System.Collections.Generic.HashSet<object> touchedRoots)
+    {
+        try
+        {
+            foreach (var entry in entries)
+            {
+                if (entry.Entity is not IAggregate aggregate) continue;
+                if (entry.State is global::Microsoft.EntityFrameworkCore.EntityState.Added or global::Microsoft.EntityFrameworkCore.EntityState.Modified ||
+                    touchedRoots.Contains(entry.Entity))
+                    aggregate.EnsureInvariants();
+            }
+        }
+        catch
+        {
+            // The touched markers were read already. Keep what they meant, so that a save after the command fixes the
+            // aggregate still writes its root (and moves its version and timestamp).
+            foreach (var entry in entries)
+            {
+                if (entry.State == global::Microsoft.EntityFrameworkCore.EntityState.Unchanged && touchedRoots.Contains(entry.Entity))
+                    entry.Property(nameof(IAggregate.Version)).IsModified = true;
+            }
+
+            throw;
         }
     }
 

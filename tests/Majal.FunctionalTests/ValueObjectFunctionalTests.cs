@@ -117,8 +117,8 @@ public class ValueObjectFunctionalTests
         var shorter = Bag.Create(["a"]);
         Assert.False(longer.Equals(shorter));
         Assert.False(shorter.Equals(longer));
-        Assert.True(longer is IValueObject);
-        Assert.True(Status.Active is IValueObject);
+        Assert.IsAssignableFrom<IValueObject>(longer);
+        Assert.IsAssignableFrom<IValueObject>(Status.Active);
     }
 
     [Fact]

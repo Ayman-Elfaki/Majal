@@ -20,6 +20,15 @@ public interface IAggregate
     bool ConsumeTouched();
 
     /// <summary>
+    /// Checks the aggregate's invariants: the rules that must hold whenever it is saved, whichever methods changed it.
+    /// Throws (usually a <see cref="DomainException"/>) when one is broken. The generated implementation calls the
+    /// aggregate's <c>partial void EnsureInvariants()</c>, and does nothing when the aggregate doesn't implement it.
+    /// The EF Core integration calls it on save for every added, modified or touched aggregate, after the domain event
+    /// reactions and before anything is written.
+    /// </summary>
+    void EnsureInvariants();
+
+    /// <summary>
     /// Increments <see cref="Version"/>. Called by the persistence layer when the aggregate is saved with changes.
     /// </summary>
     void IncrementVersion();

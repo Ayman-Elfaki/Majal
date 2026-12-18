@@ -21,14 +21,46 @@ public class AggregateFunctionalTests
     [Fact]
     public void Touch_IsConsumedOnce()
     {
-        var cart = Cart.Open();
+        IAggregate cart = Cart.Open();
 
         Assert.False(cart.ConsumeTouched());
 
-        cart.AddItem("Laptop");
+        ((Cart)cart).AddItem("Laptop");
 
         Assert.True(cart.ConsumeTouched());
         Assert.False(cart.ConsumeTouched());
+    }
+
+    [Fact]
+    public void SavePlumbing_IsNotPartOfTheAggregatesOwnSurface()
+    {
+        var methods = typeof(Cart).GetMethods().Select(m => m.Name).ToHashSet();
+
+        Assert.DoesNotContain(nameof(IAggregate.ConsumeTouched), methods);
+        Assert.DoesNotContain(nameof(IAggregate.IncrementVersion), methods);
+        Assert.DoesNotContain(nameof(IAggregate.EnsureInvariants), methods);
+    }
+
+    [Fact]
+    public void EnsureInvariants_RunsTheAggregatesOwnRules()
+    {
+        var wallet = Wallet.Open();
+        wallet.Spend(30);
+
+        ((IAggregate)wallet).EnsureInvariants();
+
+        wallet.Spend(100);
+
+        var broken = Assert.Throws<DomainException>(() => ((IAggregate)wallet).EnsureInvariants());
+        Assert.Equal("wallet_overdrawn", broken.Code);
+    }
+
+    [Fact]
+    public void EnsureInvariants_DoesNothing_WhenTheAggregateDeclaresNoRules()
+    {
+        IAggregate cart = Cart.Open();
+
+        cart.EnsureInvariants();
     }
 
     [Fact]
@@ -77,6 +109,22 @@ public sealed partial class Cart
         _items.Add(item);
         Touch();
         Raise(new ItemAdded(Id, item));
+    }
+}
+
+/// <summary>An aggregate whose rule spans its methods: the balance never goes below zero, however it is spent.</summary>
+[Aggregate]
+public partial class Wallet
+{
+    public decimal Balance { get; private set; }
+
+    public static Wallet Open() => new() { Balance = 100 };
+
+    public void Spend(decimal amount) => Balance -= amount;
+
+    partial void EnsureInvariants()
+    {
+        if (Balance < 0) throw new DomainException($"The wallet is overdrawn by {-Balance}.", "wallet_overdrawn");
     }
 }
 

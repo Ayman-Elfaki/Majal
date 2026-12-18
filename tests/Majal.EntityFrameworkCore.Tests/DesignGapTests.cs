@@ -487,7 +487,7 @@ public sealed class DesignGapTests : IDisposable
 
         Assert.Equal(["Ada Lovelace"], db.Customers.Search("love").Select(c => (string)c.Name).ToList());
         Assert.Single(db.Shapes.ToList());
-        Assert.Equal(2, db.Shapes.IgnoreSoftDeleteFilter().Count());
+        Assert.Equal(2, db.Shapes.IgnoreQueryFilters(MajalQueryFilters.SoftDeleteOnly).Count());
     }
 
     [Fact]

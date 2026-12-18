@@ -292,13 +292,13 @@ public readonly partial struct Money
 - `[Auditable]`: Adds `CreatedAt` and `UpdatedAt` (private setters). The EF Core interceptor stamps them on save from the
   context's `TimeProvider`; never set them by hand.
 - `[SoftDeletable]`: Adds `DeletedAt`, `IsDeleted`, `Delete(now)` and `Restore()`. A named `soft-delete` query filter
-  hides deleted rows; `IgnoreSoftDeleteFilter()` lifts only that filter.
+  hides deleted rows; `IgnoreQueryFilters(MajalQueryFilters.SoftDeleteOnly)` lifts only that filter.
 
 ### 4. Multi-language Support
 Use `[Translatable<TLocale>]` (usually `TLocale` is `CultureInfo` or `string`) for translation rows.
 - **Generation**: Adds a `Locale` property of type `TLocale`.
-- With `[assembly: TranslatableOptions("en", "ar")]`, Majal also generates `LocalizedText` / `OptionalLocalizedText`
-  records (`En`, `Ar`, `In(locale)`) for text stored inline on the entity. EF Core stores them as JSON columns with no
+- With `[assembly: TranslatableOptions("en", "ar")]`, Majal also generates `LocalizedText` (required) and `Localized<T>`
+  (`Localized<string?>` for optional text) records (`En`, `Ar`, `In(locale)`) for text stored inline on the entity. EF Core stores them as JSON columns with no
   configuration.
 
 ### 5. Sorting
@@ -345,6 +345,8 @@ Use `[Translatable<TLocale>]` (usually `TLocale` is `CultureInfo` or `string`) f
     - Enable by adding `<PackageReference Include="Majal.EntityFrameworkCore" />` alongside `Majal` in the `.csproj` (no MSBuild property needed — the package reference itself is the opt-in).
     - Prefer inheriting from `MajalDbContext<TLocale>` so conventions and interceptors are registered automatically via `UseMajal(...)` and `AddMajalInterceptors()`.
     - If you need custom conversions or extra conventions, call `base.ConfigureConventions(builder)` and add your custom configuration afterward.
+    - Turn single conventions off in `ConfigureMajal(MajalConventionOptions options)` (`options.Conventions &= ~MajalConventions.EnumsAsNames`). A plain `DbContext` picks them with `configurationBuilder.UseMajal(this, majal => ...)`; options set jsonb collections (`majal.Collections`), the app's own indexed interfaces (`majal.Indexes.Index<T>(...)`) and irregular plurals (`majal.Tables.Pluralize`).
+    - A missing reference throws the context's own exception when it implements `IMissingReferenceErrors`.
     - Refer to `docs/ef-core.md` for full details.
 
 ## Common Patterns
@@ -446,17 +448,23 @@ partial class Product : IEntity<Guid>, IComparable, IComparable<Product>
 }
 ```
 
+A type that declares any constructor of its own gets no generated one. An entity that is only ever built in one
+place with an object initializer, such as an append-only log row, can declare `public SignInAttempt() { }` and use
+`init` properties: `new SignInAttempt { Email = email, Outcome = outcome }`. MJ018 reports the public constructor as
+information; suppress it for that type.
+
 Two entities are equal when they have the same runtime type and the same id. A transient entity (one whose id is
 still the default, such as an `int` id before the first save) is equal only to itself.
 
 ## Encapsulation
 
-An entity is in charge of its own state. Two analyzers suggest it (both `Info` by default):
+An entity is in charge of its own state. Three analyzers suggest it (both `Info` by default):
 
 | Rule | Reports | Instead |
 | --- | --- | --- |
 | MJ017 | A public `set` or `init` accessor on an `[Entity]` or `[Aggregate]` (or a type derived from one) | A method that keeps the rules, with a `private set`. The code fix makes the accessor private. |
 | MJ018 | A public constructor (or primary constructor) on a concrete entity | A static factory (`Create`) that validates its input, and a private constructor for EF Core. |
+| MJ021 | A navigation (or collection) from an entity or aggregate to another aggregate root | Its id, marked `[References<T>]` (see [Aggregates](aggregates.md#referencing-other-aggregates)). |
 
 A setter an interface requires, a static property, a `required` member (no code fix) and the constructors of an
 abstract entity are left alone. To enforce the rules, raise them in `.editorconfig`:
@@ -465,6 +473,7 @@ abstract entity are left alone. To enforce the rules, raise them in `.editorconf
 [*.cs]
 dotnet_diagnostic.MJ017.severity = warning
 dotnet_diagnostic.MJ018.severity = warning
+dotnet_diagnostic.MJ021.severity = warning
 ```
 
 ## Foreign keys
@@ -590,14 +599,86 @@ partial class Cart : global::Majal.IAggregate<global::Majal.IDomainEvent>
 
     public IReadOnlyCollection<IDomainEvent> DomainEvents { get; }
     public IReadOnlyList<IDomainEvent> DequeueDomainEvents();   // returns and clears the queue
-    public bool ConsumeTouched();                               // read and reset by the EF Core interceptor
-
     protected void Raise(IDomainEvent domainEvent);
     protected void Touch();
+    partial void EnsureInvariants();                            // yours to implement, see below
+
+    // Save plumbing, implemented explicitly so it isn't part of the aggregate's own API:
+    bool IAggregate.ConsumeTouched();                           // read and reset by the EF Core interceptor
+    void IAggregate.EnsureInvariants();                         // calls your EnsureInvariants()
+    void IAggregate.IncrementVersion();
 }
 ```
 
-`Raise` and `Touch` are `protected`: only the aggregate decides what happened to it.
+`Raise` and `Touch` are `protected`: only the aggregate decides what happened to it. `ConsumeTouched`,
+`EnsureInvariants` and `IncrementVersion` are reached only through `IAggregate`, so application code can't call them
+on an `Order` by accident.
+
+## Invariants
+
+An invariant is a rule that must hold whenever the aggregate is saved, whichever of its methods changed it: an order
+has at least one line, a basket holds at most three lines, a wallet's balance never goes below zero. Checking it in
+every method repeats it, and a new method can forget it. Implement the generated `partial void EnsureInvariants()`
+once instead, and throw a `DomainException` (or use `Guard`) when a rule is broken:
+
+```csharp
+[Aggregate]
+public sealed partial class Order
+{
+    private readonly List<OrderLine> _lines = [];
+
+    partial void EnsureInvariants()
+    {
+        Guard.Against(_lines.Count == 0, "An order needs at least one line.", "order_without_lines");
+        Guard.Against(_lines.Sum(l => l.Quantity) > 100, "An order holds at most 100 items.", "order_too_large");
+    }
+}
+```
+
+With the EF Core integration, `MajalSaveChangesInterceptor` calls it on every save for each aggregate that is added,
+modified, or touched (`Touch()`), after the domain event reactions have run and before any row is written or stamped.
+A broken rule aborts the whole save and leaves the change tracker as the command left it, so the command can fix the
+aggregate and save again. Aggregates the save doesn't write are not checked, so rows stored before a rule existed
+don't fail unrelated commands.
+
+Keep checks that need only the arguments (a blank name, a negative amount) in the method or value object that takes
+them: they fail earlier, closer to the cause. `EnsureInvariants` is for rules about the aggregate as a whole.
+
+The rules read the aggregate as it is loaded, so **load the aggregate whole**. A query that leaves out a child
+collection gives `EnsureInvariants` an empty list. Configure the children to load with the root, as the EShop sample
+does for an order's lines:
+
+```csharp
+builder.Navigation(o => o.LineItems).AutoInclude();
+```
+
+Without the EF Core integration (or with your own save interceptor), call `((IAggregate)aggregate).EnsureInvariants()`
+before writing. An aggregate that doesn't implement the partial method has no rules, and the call does nothing.
+
+## Referencing other aggregates
+
+An aggregate is a consistency boundary: one command changes one aggregate, and other aggregates are referenced by
+id. A navigation from one root to another (or from a child to another root) lets a command load, change and save both
+in one transaction, so the boundary stops meaning anything. The analyzer `MJ021` (info) reports it:
+
+```csharp
+[Aggregate]
+public partial class Order
+{
+    public Customer Customer { get; private set; }         // MJ021: Customer is another aggregate
+
+    [References<Customer>]
+    public Guid CustomerId { get; private set; }            // instead: by id
+}
+```
+
+Navigations to the entity's own type (a tree, such as a category's parent) and from a child entity back to the root
+that holds it are fine. Raise it to a warning in `.editorconfig` to enforce the rule:
+
+```ini
+[*.cs]
+dotnet_diagnostic.MJ021.severity = warning
+```
 
 ## With EF Core
 
@@ -817,8 +898,6 @@ A single `DeletedAt` column says both whether and when; there is no separate fla
   filter (a tenant or branch filter, the translation filter):
 
   ```csharp
-  var all = await db.Categories.IgnoreSoftDeleteFilter().ToListAsync(ct);
-  // same as
   var all = await db.Categories.IgnoreQueryFilters(MajalQueryFilters.SoftDeleteOnly).ToListAsync(ct);
   ```
 
@@ -984,7 +1063,8 @@ descriptions.ThrowIfMissingTranslations(); // Throws DomainException (code "miss
 
 A translation table suits content with many fields or many languages. For a short name or title in a fixed set of
 languages, it is simpler to keep every language on the entity itself. When `SupportedLocales` is set, Majal also
-generates two records for that, with one property per locale:
+generates two records for that, with one property per locale: `LocalizedText` for required text and `Localized<T>`
+for anything optional or not text:
 
 ```csharp
 [assembly: TranslatableOptions("en", "ar")]
@@ -993,7 +1073,7 @@ generates two records for that, with one property per locale:
 public sealed partial class Room
 {
     public LocalizedText Name { get; private set; } = null!;          // required in every locale
-    public OptionalLocalizedText Story { get; private set; } = null!; // may be empty
+    public Localized<string?> Story { get; private set; } = Localized<string?>.Empty; // may be empty
 }
 
 var name = new LocalizedText(en: "Garden Suite", ar: "جناح الحديقة");
@@ -1003,8 +1083,10 @@ name.In("ar-SA");   // "جناح الحديقة"; matched on the language, unkno
 
 - `LocalizedText` trims each value and throws (`DomainException` with code `required`) when one is blank, so
   new values are never empty. Reading a stored value does not re-run the check, so one bad row cannot break a query.
-- `OptionalLocalizedText` stores blanks as `null`, and `In(...)` falls back to another locale that has text.
-  `OptionalLocalizedText.Empty` has none.
+  To throw your own exception instead, name it on the options; it is constructed with the message and the code:
+  `[assembly: TranslatableOptions("en", "ar", RequiredTextException = typeof(AppDomainException))]`.
+- `Localized<string?>` is optional text: it trims each value, stores blanks as `null`, and `In(...)` falls back to
+  another locale that has text. `Localized<string?>.Empty` has none.
 - Locale codes become property names: `en` → `En`, `pt-BR` → `PtBr`.
 
 Both are records (value equality). With Majal's EF Core integration they are stored as a JSON column named after the
@@ -1014,7 +1096,8 @@ property without any configuration (see [EF Core](ef-core.md#localized-values-ar
 
 ### Other values per locale (`Localized<T>`)
 
-`Localized<T>` holds any other value that differs per language, such as an image with lettering in each language:
+`Localized<T>` holds any value that differs per language, such as optional text (`Localized<string?>`, above) or an image
+with lettering in each language:
 
 ```csharp
 public Localized<Guid?> Logo { get; private set; } = Localized<Guid?>.Empty;
@@ -1024,7 +1107,7 @@ logo.In("ar");     // englishLogoId: a missing locale falls back to the first pr
 logo.Values();     // the distinct present values, e.g. to check that every referenced asset exists
 ```
 
-A locale is missing when it is `null` (or a blank string), so use a nullable `T` when a locale may have no value; a `0`
+A locale is missing when it is `null` (or a blank string, which is stored as `null`), so use a nullable `T` when a locale may have no value; a `0`
 in a `Localized<int>` is a value. Map it like `LocalizedText`, as a JSON or complex column.
 
 ## Benefits
@@ -1523,6 +1606,9 @@ EF Core support ships as a separate package, `Majal.EntityFrameworkCore`. Refere
 <PackageReference Include="Microsoft.EntityFrameworkCore" Version="<VERSION>" />
 ```
 
+The runtime ships one build per EF Core major version: `lib/net10.0` for EF Core 10 and `lib/net11.0` for EF Core 11.
+A project on .NET 11 and EF Core 11 gets the EF Core 11 build.
+
 `Majal.EntityFrameworkCore` requires `Majal` to already be referenced, since the generated interceptors/conventions target the attributes and interfaces (`[SoftDeletable]`, `[Auditable]`, `[Translatable<T>]`, `[ValueObject<T>]`, `ITranslatableDbContext<T>`, etc.) that `Majal` provides. It does not bring in an EF Core package dependency itself — you still add whichever EF Core provider package (`Microsoft.EntityFrameworkCore.Sqlite`, `.SqlServer`, etc.) your project needs.
 
 ## Base DbContext
@@ -1557,7 +1643,53 @@ public sealed class AppDbContext(
 ```
 
 Without the base class, call `optionsBuilder.AddMajalInterceptors(clock)` in `OnConfiguring` and
-`configurationBuilder.UseMajal<TLocale, TContext>(this)` in `ConfigureConventions`.
+`configurationBuilder.UseMajal(this)` in `ConfigureConventions`.
+
+## Choosing conventions
+
+Every convention below is on by default. Override `ConfigureMajal` to turn some off or to set their options:
+
+```csharp
+protected override void ConfigureMajal(MajalConventionOptions options)
+{
+    options.Conventions &= ~(MajalConventions.EnumsAsNames | MajalConventions.SoftDeleteFilter);
+    options.Collections.ColumnType = "jsonb";
+}
+```
+
+A context that doesn't derive from `MajalDbContext` picks the ones it wants with `UseMajal(this, configure)`. The
+scope filter needs the context to be an `IScopedDbContext<TKey>` and the locale filter an `ITranslatableDbContext<TLocale>`;
+without a context (`UseMajal(configure: ...)`) both are left out:
+
+```csharp
+protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder) =>
+    configurationBuilder.UseMajal(this, majal =>
+    {
+        majal.Conventions = MajalConventions.Model | MajalConventions.LocalizedValues | MajalConventions.TableNaming |
+                            MajalConventions.InferredIndexes | MajalConventions.EncapsulatedCollections;
+        majal.Collections.ColumnType = "jsonb";             // PostgreSQL
+        majal.Collections.PrimitivesAsJson = true;          // lists of ids as JSON too, not arrays
+        majal.Collections.JsonOptions = AppJson.Options;    // the serializer options the rows were written with
+        majal.Indexes.Index<IBranchScoped>(nameof(IBranchScoped.BranchId));
+        majal.Tables.Pluralize = word => word == "Sms" ? word : null;
+    });
+```
+
+| `MajalConventions` | Convention |
+| --- | --- |
+| `Model` | `MajalModelConvention`: `DomainEvents` unmapped, `Guid` ids never generated by the database |
+| `VersionToken` | An aggregate's `Version` is a concurrency token; turn it off when you map it yourself (to `xmin`) |
+| `EnumsAsNames` | `EnumStorageConvention` |
+| `LocalizedValues` | `LocalizedValueConvention` |
+| `EncapsulatedCollections` | `EncapsulatedCollectionConvention`, with `options.Collections` |
+| `DeclaredMaxLengths` | `DeclaredMaxLengthConvention` |
+| `InferredIndexes` | `InferredIndexConvention`, with `options.Indexes` |
+| `TableNaming` | `TableNamingConvention`, with `options.Tables` |
+| `SoftDeleteFilter` | The `soft-delete` query filter |
+| `SoftDeleteUniqueIndexes` | `SoftDeleteUniqueIndexConvention` |
+| `ValueConversions` | Value object converters and the timeline JSON conversion |
+| `ScopeFilters` | The `scope` query filter of an `IScopedDbContext<TKey>` |
+| `TranslationFilter` | The `translation` query filter |
 
 ## Model conventions
 
@@ -1628,7 +1760,7 @@ update, or mark the enum `[StoredAsNumber]` to keep the numbers.
 
 ### Localized values are JSON columns
 
-`LocalizedValueConvention` maps every `LocalizedText`, `OptionalLocalizedText` and `Localized<T>` property (they
+`LocalizedValueConvention` maps every `LocalizedText` and `Localized<T>` property (they
 implement `ILocalizedValue`) as a complex property stored in one JSON column named after the property, so you no longer
 write `builder.ComplexProperty(x => x.Name, c => c.ToJson())`. Configuring it yourself wins:
 `ComplexProperty(x => x.Name)` without `ToJson()` keeps one column per locale, and `Ignore(x => x.Name)` leaves it
@@ -1642,6 +1774,11 @@ a primitive collection, as EF Core would map them; any other element (a record, 
 primitives, is stored as one JSON column named after the property, with a comparer that sees items added or removed in
 place. Configuring the property yourself wins.
 
+`options.Collections` changes how: `ColumnType` sets the JSON column's store type (`"jsonb"` on PostgreSQL),
+`JsonOptions` the serializer options (System.Text.Json's web defaults otherwise; pass the ones existing rows were
+written with), and `PrimitivesAsJson` stores lists of primitives as JSON too instead of as primitive collections
+(arrays on PostgreSQL).
+
 ### Inferred indexes
 
 `InferredIndexConvention` indexes the columns Majal knows queries filter or order on, unless an index or key already
@@ -1652,7 +1789,18 @@ starts with the column:
   `Indexed = false`);
 - `(SortOrder, Id)` on an `ISortable` entity, the order its lists are read in.
 
-Declare your own index that starts with the column (a composite or unique one) to replace the inferred one.
+Declare your own index that starts with the column (a composite or unique one) to replace the inferred one. Inferred
+indexes get EF Core's default names, the same as an unnamed `HasIndex`, so replacing such a `HasIndex` with the
+convention leaves the schema as it is.
+
+`options.Indexes` indexes an application's own contracts the same way:
+
+```csharp
+majal.Indexes
+    .Index<IBranchScoped>(nameof(IBranchScoped.BranchId))     // every root entity that implements it
+    .Index<IOrdered>(nameof(IOrdered.Position), "Id")         // composite, in order
+    .IndexMarked<TenantKeyAttribute>();                       // every property with the attribute
+```
 
 ### Table and schema names
 
@@ -1671,7 +1819,15 @@ public sealed partial class LoginAttempt;
 `categories`, `box` to `boxes`); set `SnakeCase = false` or `Plural = false` to change that. A schema comes from the
 entity's own `[DatabaseSchema]`, otherwise from the longest matching namespace. Explicit configuration (`ToTable`,
 `[Table]`) wins, derived types in a hierarchy keep their root's table, and views, SQL queries, functions, owned and
-shared-type entities are left alone. Irregular plurals (`person`) need `ToTable`.
+shared-type entities are left alone. Name one entity's table with `[Table("sms")]` (it keeps the schema from
+`[DatabaseSchema]`; when entities in different schemas share a table name, as one `settings` table per module, give
+the schema too, `[Table("settings", Schema = "billing")]`, or EF Core first sees them as one shared table and marks
+their columns as generated on update), or give the plurals of irregular words in `options.Tables.Pluralize`, which is handed the last word
+of the type name as spelled there and returns `null` for the English rules:
+
+```csharp
+majal.Tables.Pluralize = word => word switch { "Person" => "People", "Sms" => "Sms", _ => null };
+```
 
 ## Saving: `MajalSaveChangesInterceptor`
 
@@ -1863,9 +2019,9 @@ Majal's filters are **named**, so lifting one keeps the others (including your o
 
 | Filter | Name | Hides | Lift it with |
 | --- | --- | --- | --- |
-| Soft delete | `MajalQueryFilters.SoftDelete` | rows with a `DeletedAt` | `IgnoreSoftDeleteFilter()` |
+| Soft delete | `MajalQueryFilters.SoftDelete` | rows with a `DeletedAt` | `IgnoreQueryFilters(MajalQueryFilters.SoftDeleteOnly)` |
 | Scope | `MajalQueryFilters.Scope` | rows outside the context's `Scope` ([Scopes Guide](#scopes-guide)) | `IgnoreQueryFilters(MajalQueryFilters.ScopeOnly)` |
-| Translation | `MajalQueryFilters.Translation` | rows in other locales | `IgnoreTranslatableFilter()` |
+| Translation | `MajalQueryFilters.Translation` | rows in other locales | `IgnoreQueryFilters(MajalQueryFilters.TranslationOnly)` |
 
 ```csharp
 var everything = await db.Products
@@ -1919,6 +2075,19 @@ missing). It replaces one `Guard.Against(!await db.X.AnyAsync(...))` per referen
 ```csharp
 var pricing = Pricing.Create(command.Name, command.BranchId, command.RoomIds);
 await db.EnsureReferencesExistAsync(pricing, ct);   // DomainException "unknown_branch" or "unknown_room"
+```
+
+To throw your own exception, with your own codes, implement `IMissingReferenceErrors` on the context, or pass a factory
+for one call. Both are handed a `MissingReference` with the entity, the reference, and Majal's code and message:
+
+```csharp
+public sealed class AppDbContext : DbContext, IMissingReferenceErrors
+{
+    public Exception MissingReference(MissingReference missing) =>
+        new AppDomainException(missing.Message, missing.Reference.EntityType.Name.ToLowerInvariant() + "_not_found");
+}
+
+await db.EnsureReferencesExistAsync(pricing, missing => new AppDomainException("Pick another room.", "room_gone"), ct);
 ```
 
 Empty ids (`null`, `Guid.Empty`, an empty list) are skipped. To show the names behind ids, `LookupAsync` runs one query
@@ -2007,7 +2176,7 @@ For inline `LocalizedText` and `Localized<T>` values, see the [Translatables Gui
 | Before | Now |
 | --- | --- |
 | `[Archivable]`, `IsArchived`, `ArchivedOn` | `[SoftDeletable]`, `DeletedAt`, `Delete(now)`, `Restore()` |
-| `IgnoreArchivableFilter()` | `IgnoreSoftDeleteFilter()` |
+| `IgnoreArchivableFilter()` | `IgnoreQueryFilters(MajalQueryFilters.SoftDeleteOnly)` |
 | `[Ordinal]`, `uint Ordinal` | `[Sortable]`, `int SortOrder`, `MoveTo(int)` |
 | `CreatedOn`, `UpdatedOn?` (settable) | `CreatedAt`, `UpdatedAt` (stamped on save) |
 | `Publish(e)`, `Events`, `Clear()` | `Raise(e)`, `DomainEvents`, `DequeueDomainEvents()` |
@@ -2023,7 +2192,13 @@ For inline `LocalizedText` and `Localized<T>` values, see the [Translatables Gui
 | `[assembly: SortableOptions(...)]` | Removed; pass `batchSize` directly to `ReorderAsync(idsInOrder, batchSize, ct)` (defaults to `1000`) |
 | `[assembly: TranslatableOptions(typeof(Ex), ...)]` / `ExceptionType` | Removed; `ThrowIfMissingTranslations()` throws `DomainException` with code `missing_translations` |
 | `Actor<TId>` | Non-generic `Actor` (`Actor.Of(name, id)`) |
+| `IgnoreSoftDeleteFilter()`, `IgnoreTranslatableFilter()` | `IgnoreQueryFilters(MajalQueryFilters.SoftDeleteOnly)`, `IgnoreQueryFilters(MajalQueryFilters.TranslationOnly)` |
+| `UseMajal<TLocale, TContext>(this)`, `UseMajalConventions(configure, this)` | `UseMajal(this)`, `UseMajal(this, configure)` |
+| `OptionalLocalizedText`, `OptionalLocalizedText.Empty` | `Localized<string?>`, `Localized<string?>.Empty` (same JSON, so no migration) |
+| `new TableNamingConvention(naming)` | `new TableNamingConvention(new TableNamingOptions { Fallback = naming })` |
 | `[Entity, Aggregate]` required together | `[Aggregate]` now implies `[Entity]`; `[Entity<TId>]` remains optional for custom id types |
+| `aggregate.ConsumeTouched()` (public on the aggregate) | `((IAggregate)aggregate).ConsumeTouched()`; only save interceptors need it |
+| `IAggregate` implemented by hand | Also implement `void EnsureInvariants()` (empty when the aggregate has no rules) |
 
 Columns change name and type (`ArchivedOn` → `DeletedAt`, `Ordinal` → `SortOrder`, `CreatedOn` → `CreatedAt`, plus
 `Version` on aggregates), so add a migration. Keep `[assembly: EntityOptions(DefaultIdType = typeof(int))]` if your
@@ -2049,8 +2224,8 @@ hand-mirrors EShop's actual JSON shapes.
 |---|---|
 | `/categories` | `[Aggregate]` root with `[Translatable]` translations and keyset paging |
 | `/products` | Physical vs. digital product creation, `[Sortable]` reordering, soft-delete |
-| `/products/deleted` | `IgnoreSoftDeleteFilter()` |
-| `/translations` | `IgnoreTranslatableFilter()` |
+| `/products/deleted` | `IgnoreQueryFilters(MajalQueryFilters.SoftDeleteOnly)` |
+| `/translations` | `IgnoreQueryFilters(MajalQueryFilters.TranslationOnly)` |
 | `/customers` | `GET /customers` with `?search=` escaped with `LikePattern`, and an order count kept by an `IDomainEventReaction` |
 | `/orders` | Polymorphic `PaymentMethod` DTOs, domain events published with `AfterCommit`, status badges |
 | `/orders/{id}` | The `[StateMachine]` order status (buttons from `NextStates`), `AssertVersion` (a stale page gets a 409), and the `[Timeline]` history |

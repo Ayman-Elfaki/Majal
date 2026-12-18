@@ -65,7 +65,8 @@ public sealed class TranslatableGenerator : IIncrementalGenerator
             var localizedText = new LocalizedTextTemplate
             {
                 Namespace = ns,
-                Locales = [.. locales]
+                Locales = [.. locales],
+                RequiredTextException = options.RequiredTextException ?? "global::Majal.DomainException"
             };
             productionContext.AddSource("LocalizedText.g.cs",
                 SourceText.From(localizedText.TransformText(), Encoding.UTF8));

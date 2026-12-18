@@ -6,7 +6,7 @@ using Microsoft.CodeAnalysis.Diagnostics;
 namespace Majal.EntityFrameworkCore.Analyzers;
 
 /// <summary>
-/// Reports domain events that no <c>IDomainEventReaction&lt;TEvent&gt;</c> in the project handles (MJ011). Reactions run
+/// Reports domain events that no <c>IDomainEventReaction&lt;TEvent&gt;</c> in the project handles (MJ014). Reactions run
 /// by the event's exact type, so a reaction to a base event type doesn't count. It is informational: events can also be
 /// published after the commit instead.
 /// </summary>

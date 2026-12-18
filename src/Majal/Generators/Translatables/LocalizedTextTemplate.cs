@@ -4,13 +4,16 @@ using Majal.Common.Abstractions;
 namespace Majal.Generators.Translatables;
 
 /// <summary>
-/// Emits <c>LocalizedText</c>, <c>OptionalLocalizedText</c> and <c>Localized&lt;T&gt;</c>: inline values with one property per supported
+/// Emits <c>LocalizedText</c> and <c>Localized&lt;T&gt;</c>: inline values with one property per supported
 /// locale, for text stored on the entity itself (a JSON or complex column) instead of in a translation table.
 /// </summary>
 public sealed class LocalizedTextTemplate : BaseTemplate
 {
     public string Namespace { get; init; } = "Majal";
     public string[] Locales { get; init; } = [];
+
+    /// <summary>The exception a blank required text throws, constructed with (message, code).</summary>
+    public string RequiredTextException { get; init; } = "global::Majal.DomainException";
 
     public override string TransformText()
     {
@@ -19,7 +22,7 @@ public sealed class LocalizedTextTemplate : BaseTemplate
             .ToArray();
         var fallback = members[0];
         var others = members.Skip(1).ToArray();
-        const string requiredThrow = "throw new global::Majal.DomainException($\"The text in '{locale}' is required.\", \"required\");";
+        var requiredThrow = $"throw new {RequiredTextException}($\"The text in '{{locale}}' is required.\", \"required\");";
 
         WriteFileHeader();
         WriteLines($$"""
@@ -66,52 +69,20 @@ public sealed class LocalizedTextTemplate : BaseTemplate
             }
 
             /// <summary>
-            /// Localized text that may be left empty in any locale. Reading a missing locale falls back to another one.
-            /// </summary>
-            public sealed record OptionalLocalizedText : global::Majal.ILocalizedValue
-            {
-                /// <summary>Text that is empty in every locale.</summary>
-                public static readonly OptionalLocalizedText Empty = new({{string.Join(", ", members.Select(_ => "null"))}});
-
-                /// <summary>For EF Core: reading a stored value keeps it as stored.</summary>
-                private OptionalLocalizedText()
-                {
-                }
-
-                /// <summary>Creates the text; blank values are stored as <see langword="null"/>.</summary>
-                public OptionalLocalizedText({{string.Join(", ", members.Select(m => $"string? {m.Parameter}"))}})
-                {
-                    {{Each(members, m => $"{m.Property} = string.IsNullOrWhiteSpace({m.Parameter}) ? null : {m.Parameter}!.Trim();", 2)}}
-                }
-
-                {{Each(members, m => $"/// <summary>Gets the text in <c>{m.Locale}</c>, if any.</summary>\npublic string? {m.Property} {{ get; init; }}\n", 1)}}
-                /// <summary>Gets whether every locale is empty.</summary>
-                public bool IsEmpty => {{string.Join(" && ", members.Select(m => $"{m.Property} is null"))}};
-
-                /// <summary>
-                /// Gets the text for <paramref name="locale"/>, or the first non-empty locale in the configured order.
-                /// </summary>
-                public string? In(string? locale) => LocalizedTextLocales.Normalize(locale) switch
-                {
-                    {{Each(others, m => $"\"{m.Locale}\" => {Coalesce(members, m)},", 2)}}
-                    _ => {{Coalesce(members, fallback)}},
-                };
-            }
-
-            /// <summary>
-            /// A value that differs per locale, such as an image with lettering in each language. A locale is missing when
-            /// it is <see langword="null"/> (or a blank string), so use a nullable <typeparamref name="T"/> such as
-            /// <c>Localized&lt;Guid?&gt;</c> when a locale may have none. Reading a missing locale falls back to another one.
+            /// A value that differs per locale, such as optional text (<c>Localized&lt;string?&gt;</c>) or an image with
+            /// lettering in each language (<c>Localized&lt;Guid?&gt;</c>). A locale is missing when it is <see langword="null"/>
+            /// or a blank string, so use a nullable <typeparamref name="T"/> when a locale may have none. Reading a missing
+            /// locale falls back to another one. Text is trimmed, and blank text is stored as <see langword="null"/>.
             /// </summary>
             public sealed record Localized<T> : global::Majal.ILocalizedValue
             {
                 /// <summary>A value that is missing in every locale.</summary>
                 public static readonly Localized<T> Empty = new({{string.Join(", ", members.Select(_ => "default!"))}});
 
-                /// <summary>Creates the value.</summary>
+                /// <summary>Creates the value; text is trimmed, and blank text is stored as <see langword="null"/>.</summary>
                 public Localized({{string.Join(", ", members.Select(m => $"T {m.Parameter}"))}})
                 {
-                    {{Each(members, m => $"{m.Property} = {m.Parameter};", 2)}}
+                    {{Each(members, m => $"{m.Property} = Clean({m.Parameter});", 2)}}
                 }
 
                 {{Each(members, m => $"/// <summary>Gets the value in <c>{m.Locale}</c>.</summary>\npublic T {m.Property} {{ get; init; }}\n", 1)}}
@@ -136,6 +107,10 @@ public sealed class LocalizedTextTemplate : BaseTemplate
                 }
 
                 private static bool IsMissing(T value) => value is null || value is string text && string.IsNullOrWhiteSpace(text);
+
+                private static T Clean(T value) => value is string text
+                    ? string.IsNullOrWhiteSpace(text) ? default! : (T)(object)text.Trim()
+                    : value;
             }
 
             internal static class LocalizedTextLocales

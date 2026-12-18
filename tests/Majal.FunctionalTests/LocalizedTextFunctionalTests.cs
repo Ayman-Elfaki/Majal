@@ -41,14 +41,15 @@ public class LocalizedTextFunctionalTests
     }
 
     [Fact]
-    public void OptionalLocalizedText_FallsBackToAnotherLocale()
+    public void OptionalText_FallsBackToAnotherLocale_AndStoresBlanksAsNull()
     {
-        var text = new OptionalLocalizedText(null, "مرحبا");
+        var text = new Localized<string?>("  ", " مرحبا ");
 
         Assert.Equal("مرحبا", text.In("en"));
         Assert.Null(text.En);
-        Assert.True(OptionalLocalizedText.Empty.IsEmpty);
-        Assert.Null(OptionalLocalizedText.Empty.In("ar"));
+        Assert.Equal("مرحبا", text.Ar);
+        Assert.True(Localized<string?>.Empty.IsEmpty);
+        Assert.Null(Localized<string?>.Empty.In("ar"));
     }
 
     [Fact]

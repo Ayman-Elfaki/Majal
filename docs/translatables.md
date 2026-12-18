@@ -92,7 +92,8 @@ descriptions.ThrowIfMissingTranslations(); // Throws DomainException (code "miss
 
 A translation table suits content with many fields or many languages. For a short name or title in a fixed set of
 languages, it is simpler to keep every language on the entity itself. When `SupportedLocales` is set, Majal also
-generates two records for that, with one property per locale:
+generates two records for that, with one property per locale: `LocalizedText` for required text and `Localized<T>`
+for anything optional or not text:
 
 ```csharp
 [assembly: TranslatableOptions("en", "ar")]
@@ -101,7 +102,7 @@ generates two records for that, with one property per locale:
 public sealed partial class Room
 {
     public LocalizedText Name { get; private set; } = null!;          // required in every locale
-    public OptionalLocalizedText Story { get; private set; } = null!; // may be empty
+    public Localized<string?> Story { get; private set; } = Localized<string?>.Empty; // may be empty
 }
 
 var name = new LocalizedText(en: "Garden Suite", ar: "جناح الحديقة");
@@ -111,8 +112,10 @@ name.In("ar-SA");   // "جناح الحديقة"; matched on the language, unkno
 
 - `LocalizedText` trims each value and throws (`DomainException` with code `required`) when one is blank, so
   new values are never empty. Reading a stored value does not re-run the check, so one bad row cannot break a query.
-- `OptionalLocalizedText` stores blanks as `null`, and `In(...)` falls back to another locale that has text.
-  `OptionalLocalizedText.Empty` has none.
+  To throw your own exception instead, name it on the options; it is constructed with the message and the code:
+  `[assembly: TranslatableOptions("en", "ar", RequiredTextException = typeof(AppDomainException))]`.
+- `Localized<string?>` is optional text: it trims each value, stores blanks as `null`, and `In(...)` falls back to
+  another locale that has text. `Localized<string?>.Empty` has none.
 - Locale codes become property names: `en` → `En`, `pt-BR` → `PtBr`.
 
 Both are records (value equality). With Majal's EF Core integration they are stored as a JSON column named after the
@@ -122,7 +125,8 @@ property without any configuration (see [EF Core](ef-core.md#localized-values-ar
 
 ### Other values per locale (`Localized<T>`)
 
-`Localized<T>` holds any other value that differs per language, such as an image with lettering in each language:
+`Localized<T>` holds any value that differs per language, such as optional text (`Localized<string?>`, above) or an image
+with lettering in each language:
 
 ```csharp
 public Localized<Guid?> Logo { get; private set; } = Localized<Guid?>.Empty;
@@ -132,7 +136,7 @@ logo.In("ar");     // englishLogoId: a missing locale falls back to the first pr
 logo.Values();     // the distinct present values, e.g. to check that every referenced asset exists
 ```
 
-A locale is missing when it is `null` (or a blank string), so use a nullable `T` when a locale may have no value; a `0`
+A locale is missing when it is `null` (or a blank string, which is stored as `null`), so use a nullable `T` when a locale may have no value; a `0`
 in a `Localized<int>` is a value. Map it like `LocalizedText`, as a JSON or complex column.
 
 ## Benefits

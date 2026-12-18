@@ -22,7 +22,7 @@ public static class ListProductTranslationsQuery
     public static async Task<IResult> List([FromServices] EShopDbContext db, CancellationToken ct)
     {
         var translations = await db.Set<ProductTranslation>()
-            .IgnoreTranslatableFilter()
+            .IgnoreQueryFilters(MajalQueryFilters.TranslationOnly)
             .ToListAsync(ct);
 
         var result = translations.Select(t => new ProductTranslationDto

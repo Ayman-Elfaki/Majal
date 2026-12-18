@@ -26,9 +26,16 @@ public sealed class TranslatableOptionsAttribute(params string[] supportedLocale
     public string? Namespace { get; set; }
 
     /// <summary>
-    /// Whether to generate the inline <c>LocalizedText</c>, <c>OptionalLocalizedText</c>, and <c>Localized&lt;T&gt;</c>
+    /// Whether to generate the inline <c>LocalizedText</c> and <c>Localized&lt;T&gt;</c>
     /// records, with one property per supported locale, next to <c>TranslatableExtensions</c>. Defaults to
     /// <see langword="true"/>; turn it off if your project already has types with those names.
     /// </summary>
     public bool GenerateLocalizedText { get; set; } = true;
+
+    /// <summary>
+    /// The exception the generated <c>LocalizedText</c> throws for a blank text, such as the application's own domain
+    /// exception; it is constructed with a message and the code <c>required</c>, so it needs a <c>(string, string)</c>
+    /// constructor. Defaults to <see cref="DomainException"/>.
+    /// </summary>
+    public Type? RequiredTextException { get; set; }
 }

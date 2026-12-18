@@ -14,8 +14,8 @@ hand-mirrors EShop's actual JSON shapes.
 |---|---|
 | `/categories` | `[Aggregate]` root with `[Translatable]` translations and keyset paging |
 | `/products` | Physical vs. digital product creation, `[Sortable]` reordering, soft-delete |
-| `/products/deleted` | `IgnoreSoftDeleteFilter()` |
-| `/translations` | `IgnoreTranslatableFilter()` |
+| `/products/deleted` | `IgnoreQueryFilters(MajalQueryFilters.SoftDeleteOnly)` |
+| `/translations` | `IgnoreQueryFilters(MajalQueryFilters.TranslationOnly)` |
 | `/customers` | `GET /customers` with `?search=` escaped with `LikePattern`, and an order count kept by an `IDomainEventReaction` |
 | `/orders` | Polymorphic `PaymentMethod` DTOs, domain events published with `AfterCommit`, status badges |
 | `/orders/{id}` | The `[StateMachine]` order status (buttons from `NextStates`), `AssertVersion` (a stale page gets a 409), and the `[Timeline]` history |

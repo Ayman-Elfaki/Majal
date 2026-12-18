@@ -28,6 +28,10 @@ The generated model follows the Hotel project's domain kernel:
   sealed types). Equality is by runtime type and id.
 - **Aggregates** (`[Aggregate]`, which implies `[Entity]` when `[Entity]` is omitted) raise `IDomainEvent`s through a protected `Raise`, mark child-only changes with a protected `Touch()`,
   and carry a `Version` concurrency token. Callers dequeue events after saving.
+- **Invariants are checked at the boundary.** Aggregates implement the generated `partial void EnsureInvariants()`;
+  `MajalSaveChangesInterceptor` calls `IAggregate.EnsureInvariants()` for every added, modified or touched aggregate
+  before it changes any entry. Save plumbing (`ConsumeTouched`, `EnsureInvariants`, `IncrementVersion`) is implemented
+  explicitly, and MJ021 reports navigations to another aggregate root (reference it by id with `[References<T>]`).
 - **Persistence state is never set by callers.** `CreatedAt`/`UpdatedAt`, `DeletedAt` and `Version` have private
   setters and change through explicit methods (`IAuditable.StampCreated`, `Delete(now)`, `IAggregate.IncrementVersion`)
   that `MajalSaveChangesInterceptor` calls with one time per save from an injected `TimeProvider`.

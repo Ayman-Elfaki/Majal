@@ -131,8 +131,17 @@ public abstract partial class MajalDbContext<TLocale> : Microsoft.EntityFramewor
     protected override void ConfigureConventions(Microsoft.EntityFrameworkCore.ModelConfigurationBuilder configurationBuilder)
     {
         base.ConfigureConventions(configurationBuilder);
-        configurationBuilder.UseMajal<TLocale, MajalDbContext<TLocale>>(this);
+        configurationBuilder.UseMajal(this, ConfigureMajal);
         MajalEfCoreRegistry.ApplyConventions(configurationBuilder, Services ?? _applicationServices);
+    }
+
+    /// <summary>
+    /// Chooses which of Majal's conventions the model uses, and their options. Every convention is on unless turned
+    /// off here: <c>options.Conventions &amp;= ~MajalConventions.EnumsAsNames;</c>
+    /// </summary>
+    /// <param name="options">The options to change.</param>
+    protected virtual void ConfigureMajal(MajalConventionOptions options)
+    {
     }
 
     /// <inheritdoc />
@@ -194,36 +203,90 @@ public static class MajalEfCoreExtensions
         return optionsBuilder;
     }
 
-    /// <summary>Applies Majal's model conventions, enums stored as names, declared string lengths, value object and timeline conversions, soft-delete-aware unique indexes, and the soft-delete, scope and locale query filters.</summary>
-    /// <typeparam name="TLocale">The locale type used by the translatable entities.</typeparam>
-    /// <typeparam name="TContext">The DbContext type implementing <see cref="ITranslatableDbContext{TLocale}"/>.</typeparam>
+    /// <summary>
+    /// Applies the Majal conventions <paramref name="configure"/> keeps (every one by default) to any context: the model
+    /// conventions, enums stored as names, declared string lengths, value object and timeline conversions,
+    /// soft-delete-aware unique indexes, and the soft-delete, scope and locale query filters. The scope filter needs an
+    /// <see cref="IScopedDbContext{TKey}"/> and the locale filter an <see cref="ITranslatableDbContext{TLocale}"/> as
+    /// <paramref name="dbContext"/>, so both are left out without one. <see cref="MajalDbContext{TLocale}"/> calls it for you.
+    /// <code>
+    /// protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder) =>
+    ///     configurationBuilder.UseMajal(this, majal => majal.Conventions &amp;= ~MajalConventions.EnumsAsNames);
+    /// </code>
+    /// </summary>
     /// <param name="configurationBuilder">The EF Core model configuration builder.</param>
-    /// <param name="dbContext">The current context instance used to resolve the locale.</param>
+    /// <param name="dbContext">The context being configured, for its scope and locale filters.</param>
+    /// <param name="configure">Turns conventions off and sets their options.</param>
     /// <returns>The same configuration builder instance.</returns>
-    public static Microsoft.EntityFrameworkCore.ModelConfigurationBuilder UseMajal<TLocale, TContext>(this Microsoft.EntityFrameworkCore.ModelConfigurationBuilder configurationBuilder, TContext dbContext)
-        where TContext : Microsoft.EntityFrameworkCore.DbContext, ITranslatableDbContext<TLocale>
+    public static Microsoft.EntityFrameworkCore.ModelConfigurationBuilder UseMajal(
+        this Microsoft.EntityFrameworkCore.ModelConfigurationBuilder configurationBuilder,
+        Microsoft.EntityFrameworkCore.DbContext? dbContext = null,
+        global::System.Action<MajalConventionOptions>? configure = null)
     {
         if (configurationBuilder is null)
             throw new System.ArgumentNullException(nameof(configurationBuilder));
 
-        if (dbContext is null)
-            throw new System.ArgumentNullException(nameof(dbContext));
-
-        MajalEfCoreRegistry.ApplyValueObjects(configurationBuilder);
-        configurationBuilder.Properties<global::System.Collections.Generic.IReadOnlyList<TimelineEntry>>()
-            .HaveConversion<MajalJsonConverter<global::System.Collections.Generic.IReadOnlyList<TimelineEntry>>, MajalJsonComparer<global::System.Collections.Generic.IReadOnlyList<TimelineEntry>>>();
-        configurationBuilder.Conventions.Add(_ => new MajalModelConvention());
-        configurationBuilder.Conventions.Add(_ => new EnumStorageConvention());
-        configurationBuilder.Conventions.Add(_ => new LocalizedValueConvention());
-        configurationBuilder.Conventions.Add(_ => new EncapsulatedCollectionConvention());
-        configurationBuilder.Conventions.Add(_ => new DeclaredMaxLengthConvention());
-        configurationBuilder.Conventions.Add(_ => new InferredIndexConvention());
-        configurationBuilder.Conventions.Add(_ => new TableNamingConvention());
-        configurationBuilder.Conventions.Add(_ => new SoftDeleteFilterConvention());
-        configurationBuilder.Conventions.Add(services => new SoftDeleteUniqueIndexConvention(services));
-        foreach (var scopeConvention in MajalScopes.ConventionsFor(dbContext))
-            configurationBuilder.Conventions.Add(_ => scopeConvention);
-        configurationBuilder.Conventions.Add(_ => new TranslatableFilterConvention<TLocale, TContext>(dbContext));
+        var options = new MajalConventionOptions();
+        configure?.Invoke(options);
+        Apply(configurationBuilder, options, dbContext);
+        if (options.Uses(MajalConventions.TranslationFilter) && dbContext is not null && TranslationFilterFor(dbContext) is { } translation)
+            configurationBuilder.Conventions.Add(_ => translation);
         return configurationBuilder;
+    }
+
+    private static Microsoft.EntityFrameworkCore.Metadata.Conventions.IConvention? TranslationFilterFor(Microsoft.EntityFrameworkCore.DbContext dbContext)
+    {
+        var contextType = dbContext.GetType();
+        foreach (var contract in contextType.GetInterfaces())
+        {
+            if (!contract.IsGenericType || contract.GetGenericTypeDefinition() != typeof(ITranslatableDbContext<>)) continue;
+
+            var convention = typeof(TranslatableFilterConvention<,>).MakeGenericType(contract.GetGenericArguments()[0], contextType);
+            return (Microsoft.EntityFrameworkCore.Metadata.Conventions.IConvention)global::System.Activator.CreateInstance(convention, dbContext)!;
+        }
+
+        return null;
+    }
+
+    private static void Apply(
+        Microsoft.EntityFrameworkCore.ModelConfigurationBuilder configurationBuilder,
+        MajalConventionOptions options,
+        Microsoft.EntityFrameworkCore.DbContext? dbContext)
+    {
+        if (options.Uses(MajalConventions.ValueConversions))
+        {
+            MajalEfCoreRegistry.ApplyValueObjects(configurationBuilder);
+            configurationBuilder.Properties<global::System.Collections.Generic.IReadOnlyList<TimelineEntry>>()
+                .HaveConversion<MajalJsonConverter<global::System.Collections.Generic.IReadOnlyList<TimelineEntry>>, MajalJsonComparer<global::System.Collections.Generic.IReadOnlyList<TimelineEntry>>>();
+        }
+
+        var versionToken = options.Uses(MajalConventions.VersionToken);
+        if (options.Uses(MajalConventions.Model) || versionToken)
+        {
+            var model = options.Uses(MajalConventions.Model);
+            configurationBuilder.Conventions.Add(_ => model ? new MajalModelConvention(versionToken) : MajalModelConvention.VersionOnly());
+        }
+
+        if (options.Uses(MajalConventions.EnumsAsNames))
+            configurationBuilder.Conventions.Add(_ => new EnumStorageConvention());
+        if (options.Uses(MajalConventions.LocalizedValues))
+            configurationBuilder.Conventions.Add(_ => new LocalizedValueConvention());
+        if (options.Uses(MajalConventions.EncapsulatedCollections))
+            configurationBuilder.Conventions.Add(_ => new EncapsulatedCollectionConvention(options.Collections));
+        if (options.Uses(MajalConventions.DeclaredMaxLengths))
+            configurationBuilder.Conventions.Add(_ => new DeclaredMaxLengthConvention());
+        if (options.Uses(MajalConventions.InferredIndexes))
+            configurationBuilder.Conventions.Add(_ => new InferredIndexConvention(options.Indexes));
+        if (options.Uses(MajalConventions.TableNaming))
+            configurationBuilder.Conventions.Add(_ => new TableNamingConvention(options.Tables));
+        if (options.Uses(MajalConventions.SoftDeleteFilter))
+            configurationBuilder.Conventions.Add(_ => new SoftDeleteFilterConvention());
+        if (options.Uses(MajalConventions.SoftDeleteUniqueIndexes))
+            configurationBuilder.Conventions.Add(services => new SoftDeleteUniqueIndexConvention(services));
+        if (options.Uses(MajalConventions.ScopeFilters) && dbContext is not null)
+        {
+            foreach (var scopeConvention in MajalScopes.ConventionsFor(dbContext))
+                configurationBuilder.Conventions.Add(_ => scopeConvention);
+        }
     }
 }
