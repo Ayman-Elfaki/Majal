@@ -14,12 +14,14 @@ public partial class _20261217215554_PaymentMethodUnion : Migration
         migrationBuilder.DropTable(
             name: "PaymentMethod");
 
+        // JSON null, so orders placed before this migration read back with no payment method
+        // instead of failing to deserialize an empty string.
         migrationBuilder.AddColumn<string>(
             name: "Payment",
             table: "Orders",
             type: "TEXT",
             nullable: false,
-            defaultValue: "");
+            defaultValue: "null");
     }
 
     /// <inheritdoc />
