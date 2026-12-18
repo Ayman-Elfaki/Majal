@@ -7,7 +7,7 @@ namespace Shop;
 /// <summary>
 /// Provides Majal domain infrastructure for <see cref="Order"/>.
 /// </summary>
-partial class Order : global::Majal.IEntity<global::System.Guid>, global::System.IComparable, global::System.IComparable<Order>, global::Majal.ITimelined
+partial class Order : global::Majal.IEntity<global::System.Guid>, global::System.IEquatable<Order>, global::System.IComparable, global::System.IComparable<Order>, global::Majal.ITimelined
 {
     /// <summary>
     /// Initializes a new instance of <see cref="Order"/>.
@@ -19,19 +19,22 @@ partial class Order : global::Majal.IEntity<global::System.Guid>, global::System
     public global::System.Guid Id { get; protected init; } = global::System.Guid.CreateVersion7();
 
     /// <inheritdoc />
-    public override bool Equals(object? obj)
+    public bool Equals(Order? other)
     {
-        if (obj is not Order other) return false;
+        if (other is null) return false;
         if (ReferenceEquals(this, other)) return true;
-        if (other.GetType() != GetType()) return false;
+                    if (other.GetType() != GetType()) return false;
         if (IsTransient() || other.IsTransient()) return false;
         return global::System.Collections.Generic.EqualityComparer<global::System.Guid>.Default.Equals(Id, other.Id);
     }
 
+    /// <inheritdoc />
+    public override bool Equals(object? obj) => obj is Order other && Equals(other);
+
     /// <summary>Determines whether this entity is transient (not yet persisted to the data store).</summary>
     private bool IsTransient()
     {
-        return global::System.Collections.Generic.EqualityComparer<global::System.Guid>.Default.Equals(Id, default);
+        return global::System.Collections.Generic.EqualityComparer<global::System.Guid>.Default.Equals(Id, default!);
     }
 
     /// <inheritdoc />
@@ -43,16 +46,10 @@ partial class Order : global::Majal.IEntity<global::System.Guid>, global::System
     }
 
     /// <inheritdoc />
-    public static bool operator !=(Order? a, Order? b)
-    {
-        return !(a == b);
-    }
+    public static bool operator !=(Order? a, Order? b) => !(a == b);
 
     /// <inheritdoc />
-    public override int GetHashCode()
-    {
-        return (GetType(), Id).GetHashCode();
-    }
+    public override int GetHashCode() => global::System.HashCode.Combine(GetType(), Id);
 
     /// <inheritdoc />
     public int CompareTo(Order? other)
@@ -65,8 +62,22 @@ partial class Order : global::Majal.IEntity<global::System.Guid>, global::System
     /// <inheritdoc />
     public int CompareTo(object? other)
     {
-        return CompareTo(other as Order);
+        if (other is null) return 1;
+        if (other is Order entity) return CompareTo(entity);
+        throw new global::System.ArgumentException($"Object must be of type {nameof(Order)}.", nameof(other));
     }
+
+    /// <inheritdoc />
+    public static bool operator <(Order? a, Order? b) => a is null ? b is not null : a.CompareTo(b) < 0;
+
+    /// <inheritdoc />
+    public static bool operator <=(Order? a, Order? b) => a is null || a.CompareTo(b) <= 0;
+
+    /// <inheritdoc />
+    public static bool operator >(Order? a, Order? b) => a is not null && a.CompareTo(b) > 0;
+
+    /// <inheritdoc />
+    public static bool operator >=(Order? a, Order? b) => a is null ? b is null : a.CompareTo(b) >= 0;
 
     /// <inheritdoc />
     public global::System.Collections.Generic.IReadOnlyList<global::Majal.TimelineEntry> Timeline { get; private set; } = global::System.Array.Empty<global::Majal.TimelineEntry>();

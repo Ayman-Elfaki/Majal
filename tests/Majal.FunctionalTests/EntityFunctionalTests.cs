@@ -110,6 +110,59 @@ public class EntityFunctionalTests
 
         Assert.Equal(3, vip.ManagerId);
     }
+
+    [Fact]
+    public void Entity_ImplementsIEquatable_AndWorksWithHashBasedCollections()
+    {
+        var id = Guid.CreateVersion7();
+        var product1 = Product.WithId(id, "Laptop");
+        var product2 = Product.WithId(id, "Laptop (renamed)");
+        var product3 = Product.WithId(Guid.CreateVersion7(), "Mouse");
+
+        Assert.IsAssignableFrom<IEquatable<Product>>(product1);
+        Assert.True(product1.Equals(product2));
+        Assert.False(product1.Equals((Product?)null));
+        Assert.Equal(product1.GetHashCode(), product2.GetHashCode());
+
+        var set = new HashSet<Product> { product1 };
+        Assert.Contains(product2, set);
+        Assert.DoesNotContain(product3, set);
+    }
+
+    [Fact]
+    public void Entity_CompareToObject_ThrowsOnMismatchedType_AndReturnsOneForNull()
+    {
+        var customer = Customer.WithId(5);
+
+        Assert.Equal(1, customer.CompareTo((object?)null));
+        Assert.Throws<ArgumentException>(() => customer.CompareTo("not a customer"));
+    }
+
+    [Fact]
+    public void Entity_OrderingOperators_CompareByIdAndHandleNulls()
+    {
+        var c1 = Customer.WithId(1);
+        var c2 = Customer.WithId(2);
+        var c2Copy = Customer.WithId(2);
+        Customer? none = null;
+        Customer? otherNone = null;
+
+        Assert.True(c1 < c2);
+        Assert.True(c1 <= c2);
+        Assert.True(c2 <= c2Copy);
+        Assert.True(c2 > c1);
+        Assert.True(c2 >= c1);
+        Assert.True(c2 >= c2Copy);
+
+        Assert.True(none < c1);
+        Assert.True(none <= c1);
+        Assert.True(none <= otherNone);
+        Assert.True(none >= otherNone);
+        Assert.False(none < otherNone);
+        Assert.False(none > otherNone);
+        Assert.True(c1 > none);
+        Assert.True(c1 >= none);
+    }
 }
 
 public partial class VipCustomer : Customer

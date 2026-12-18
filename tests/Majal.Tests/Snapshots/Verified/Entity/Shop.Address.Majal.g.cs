@@ -7,7 +7,7 @@ namespace Shop;
 /// <summary>
 /// Provides Majal domain infrastructure for <see cref="Address"/>.
 /// </summary>
-partial class Address : global::Majal.IEntity<int>, global::System.IComparable, global::System.IComparable<Address>
+partial class Address : global::Majal.IEntity<int>, global::System.IEquatable<Address>, global::System.IComparable, global::System.IComparable<Address>
 {
     /// <summary>
     /// Initializes a new instance of <see cref="Address"/>.
@@ -19,19 +19,21 @@ partial class Address : global::Majal.IEntity<int>, global::System.IComparable, 
     public int Id { get; private init; } = default!;
 
     /// <inheritdoc />
-    public override bool Equals(object? obj)
+    public bool Equals(Address? other)
     {
-        if (obj is not Address other) return false;
+        if (other is null) return false;
         if (ReferenceEquals(this, other)) return true;
-        if (other.GetType() != GetType()) return false;
         if (IsTransient() || other.IsTransient()) return false;
         return global::System.Collections.Generic.EqualityComparer<int>.Default.Equals(Id, other.Id);
     }
 
+    /// <inheritdoc />
+    public override bool Equals(object? obj) => obj is Address other && Equals(other);
+
     /// <summary>Determines whether this entity is transient (not yet persisted to the data store).</summary>
     private bool IsTransient()
     {
-        return global::System.Collections.Generic.EqualityComparer<int>.Default.Equals(Id, default);
+        return global::System.Collections.Generic.EqualityComparer<int>.Default.Equals(Id, default!);
     }
 
     /// <inheritdoc />
@@ -43,16 +45,10 @@ partial class Address : global::Majal.IEntity<int>, global::System.IComparable, 
     }
 
     /// <inheritdoc />
-    public static bool operator !=(Address? a, Address? b)
-    {
-        return !(a == b);
-    }
+    public static bool operator !=(Address? a, Address? b) => !(a == b);
 
     /// <inheritdoc />
-    public override int GetHashCode()
-    {
-        return (GetType(), Id).GetHashCode();
-    }
+    public override int GetHashCode() => global::System.HashCode.Combine(GetType(), Id);
 
     /// <inheritdoc />
     public int CompareTo(Address? other)
@@ -65,6 +61,20 @@ partial class Address : global::Majal.IEntity<int>, global::System.IComparable, 
     /// <inheritdoc />
     public int CompareTo(object? other)
     {
-        return CompareTo(other as Address);
+        if (other is null) return 1;
+        if (other is Address entity) return CompareTo(entity);
+        throw new global::System.ArgumentException($"Object must be of type {nameof(Address)}.", nameof(other));
     }
+
+    /// <inheritdoc />
+    public static bool operator <(Address? a, Address? b) => a is null ? b is not null : a.CompareTo(b) < 0;
+
+    /// <inheritdoc />
+    public static bool operator <=(Address? a, Address? b) => a is null || a.CompareTo(b) <= 0;
+
+    /// <inheritdoc />
+    public static bool operator >(Address? a, Address? b) => a is not null && a.CompareTo(b) > 0;
+
+    /// <inheritdoc />
+    public static bool operator >=(Address? a, Address? b) => a is null ? b is null : a.CompareTo(b) >= 0;
 }

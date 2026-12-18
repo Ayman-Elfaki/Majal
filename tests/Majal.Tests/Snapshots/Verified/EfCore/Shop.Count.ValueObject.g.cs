@@ -82,15 +82,35 @@ partial struct Count : global::System.IEquatable<Count>, global::System.ICompara
             return value is string s ?
                 Count.Parse(s, culture ?? global::System.Globalization.CultureInfo.CurrentCulture) : base.ConvertFrom(context, culture, value);
         }
+
+        /// <inheritdoc />
+        public override bool CanConvertTo(global::System.ComponentModel.ITypeDescriptorContext? context, global::System.Type? destinationType)
+        {
+            return destinationType == typeof(string) || base.CanConvertTo(context, destinationType);
+        }
+
+        /// <inheritdoc />
+        public override object? ConvertTo(global::System.ComponentModel.ITypeDescriptorContext? context, global::System.Globalization.CultureInfo? culture, object? value, global::System.Type destinationType)
+        {
+            if (destinationType == typeof(string) && value is Count vo)
+            {
+                return vo.Value.ToString(null, culture ?? global::System.Globalization.CultureInfo.CurrentCulture);
+            }
+
+            return base.ConvertTo(context, culture, value, destinationType);
+        }
     }
 
-    /// <summary>A <see cref="global::System.Text.Json.Serialization.JsonConverter"/> for serializing this value object as a JSON string.</summary>
+    /// <summary>A <see cref="global::System.Text.Json.Serialization.JsonConverter"/> for serializing this value object as JSON.</summary>
     public sealed class JsonValueObjectConverter : global::System.Text.Json.Serialization.JsonConverter<Count>
     {
         /// <inheritdoc />
         public override Count Read(ref global::System.Text.Json.Utf8JsonReader reader, global::System.Type typeToConvert, global::System.Text.Json.JsonSerializerOptions options)
         {
-            var culture = global::System.Globalization.CultureInfo.InvariantCulture;
+            if (reader.TokenType == global::System.Text.Json.JsonTokenType.Number)
+                            return Count.Create(reader.GetInt32());
+
+                        var culture = global::System.Globalization.CultureInfo.InvariantCulture;
             var value = reader.TokenType == global::System.Text.Json.JsonTokenType.Number
                 ? (reader.TryGetInt64(out var intVal) ? intVal.ToString(culture) : reader.GetDecimal().ToString(culture))
                 : reader.GetString();
@@ -105,63 +125,20 @@ partial struct Count : global::System.IEquatable<Count>, global::System.ICompara
         /// <inheritdoc />
         public override void Write(global::System.Text.Json.Utf8JsonWriter writer, Count value, global::System.Text.Json.JsonSerializerOptions options)
         {
-            var text = ((object)value.Value) is global::System.IFormattable formattable ? formattable.ToString(null, global::System.Globalization.CultureInfo.InvariantCulture) : value.Value.ToString();
-            writer.WriteStringValue(text);
+            writer.WriteNumberValue(value.Value);
         }
     }
 
     /// <inheritdoc />
-    public override string ToString()
-    {
-        if (((object)Value) is global::System.Collections.IEnumerable enumerable && ((object)Value) is not string)
-        {
-            return "[" + string.Join(", ", global::System.Linq.Enumerable.Cast<object>(enumerable)) + "]";
-        }
-
-        return Value.ToString() ?? string.Empty;
-    }
+    public override string ToString() => Value.ToString() ?? string.Empty;
 
     /// <inheritdoc />
-    public override int GetHashCode()
-    {
-        var hashCode = new global::System.HashCode();
-        foreach (var obj in GetEqualityComponents())
-        {
-            if (obj is global::System.Collections.IEnumerable enumerable && obj is not string)
-            {
-                foreach (var item in enumerable)
-                {
-                    hashCode.Add(item);
-                }
-            }
-            else
-            {
-                hashCode.Add(obj);
-            }
-        }
-        return hashCode.ToHashCode();
-    }
+    public override int GetHashCode() => global::System.Collections.Generic.EqualityComparer<int>.Default.GetHashCode(Value);
 
     /// <inheritdoc />
     public int CompareTo(Count other)
     {
-        using var thisEnumerator = GetEqualityComponents().GetEnumerator();
-        using var otherEnumerator = other.GetEqualityComponents().GetEnumerator();
-
-        while (thisEnumerator.MoveNext() && otherEnumerator.MoveNext())
-        {
-            if (thisEnumerator.Current is null && otherEnumerator.Current is null) continue;
-            if (thisEnumerator.Current is null) return -1;
-            if (otherEnumerator.Current is null) return 1;
-
-            if (thisEnumerator.Current is global::System.IComparable comparable)
-            {
-                var result = comparable.CompareTo(otherEnumerator.Current);
-                if (result != 0) return result;
-            }
-        }
-
-        return 0;
+        return global::System.Collections.Generic.Comparer<int>.Default.Compare(Value, other.Value);
     }
 
     /// <inheritdoc />
@@ -175,29 +152,7 @@ partial struct Count : global::System.IEquatable<Count>, global::System.ICompara
     /// <inheritdoc />
     public bool Equals(Count other)
     {
-        using var thisEnumerator = this.GetEqualityComponents().GetEnumerator();
-        using var otherEnumerator = other.GetEqualityComponents().GetEnumerator();
-
-        while (true)
-        {
-            var hasThis = thisEnumerator.MoveNext();
-            var hasOther = otherEnumerator.MoveNext();
-            if (!hasThis || !hasOther) return hasThis == hasOther;
-
-            if (thisEnumerator.Current is global::System.Collections.IEnumerable thisEnumerable &&
-                otherEnumerator.Current is global::System.Collections.IEnumerable otherEnumerable &&
-                thisEnumerator.Current is not string)
-            {
-                if (!global::System.Linq.Enumerable.SequenceEqual(
-                        global::System.Linq.Enumerable.Cast<object>(thisEnumerable),
-                        global::System.Linq.Enumerable.Cast<object>(otherEnumerable)))
-                    return false;
-            }
-            else if (!object.Equals(thisEnumerator.Current, otherEnumerator.Current))
-            {
-                return false;
-            }
-        }
+        return global::System.Collections.Generic.EqualityComparer<int>.Default.Equals(Value, other.Value);
     }
 
     /// <inheritdoc />
@@ -219,14 +174,14 @@ partial struct Count : global::System.IEquatable<Count>, global::System.ICompara
     }
 
     /// <inheritdoc />
-    public static bool operator <(Count left, Count right)
-    {
-        return left.CompareTo(right) < 0;
-    }
+    public static bool operator <(Count left, Count right) => left.CompareTo(right) < 0;
 
     /// <inheritdoc />
-    public static bool operator >(Count left, Count right)
-    {
-        return left.CompareTo(right) > 0;
-    }
+    public static bool operator <=(Count left, Count right) => left.CompareTo(right) <= 0;
+
+    /// <inheritdoc />
+    public static bool operator >(Count left, Count right) => left.CompareTo(right) > 0;
+
+    /// <inheritdoc />
+    public static bool operator >=(Count left, Count right) => left.CompareTo(right) >= 0;
 }

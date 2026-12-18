@@ -7,7 +7,7 @@ namespace Shop;
 /// <summary>
 /// Provides Majal domain infrastructure for <see cref="Payment"/>.
 /// </summary>
-partial class Payment : global::Majal.IEntity<global::System.Guid>, global::System.IComparable, global::System.IComparable<Payment>
+partial class Payment : global::Majal.IEntity<global::System.Guid>, global::System.IEquatable<Payment>, global::System.IComparable, global::System.IComparable<Payment>
 {
     /// <summary>
     /// Initializes a new instance of <see cref="Payment"/>.
@@ -19,19 +19,22 @@ partial class Payment : global::Majal.IEntity<global::System.Guid>, global::Syst
     public global::System.Guid Id { get; protected init; } = global::System.Guid.CreateVersion7();
 
     /// <inheritdoc />
-    public override bool Equals(object? obj)
+    public bool Equals(Payment? other)
     {
-        if (obj is not Payment other) return false;
+        if (other is null) return false;
         if (ReferenceEquals(this, other)) return true;
-        if (other.GetType() != GetType()) return false;
+                    if (other.GetType() != GetType()) return false;
         if (IsTransient() || other.IsTransient()) return false;
         return global::System.Collections.Generic.EqualityComparer<global::System.Guid>.Default.Equals(Id, other.Id);
     }
 
+    /// <inheritdoc />
+    public override bool Equals(object? obj) => obj is Payment other && Equals(other);
+
     /// <summary>Determines whether this entity is transient (not yet persisted to the data store).</summary>
     private bool IsTransient()
     {
-        return global::System.Collections.Generic.EqualityComparer<global::System.Guid>.Default.Equals(Id, default);
+        return global::System.Collections.Generic.EqualityComparer<global::System.Guid>.Default.Equals(Id, default!);
     }
 
     /// <inheritdoc />
@@ -43,16 +46,10 @@ partial class Payment : global::Majal.IEntity<global::System.Guid>, global::Syst
     }
 
     /// <inheritdoc />
-    public static bool operator !=(Payment? a, Payment? b)
-    {
-        return !(a == b);
-    }
+    public static bool operator !=(Payment? a, Payment? b) => !(a == b);
 
     /// <inheritdoc />
-    public override int GetHashCode()
-    {
-        return (GetType(), Id).GetHashCode();
-    }
+    public override int GetHashCode() => global::System.HashCode.Combine(GetType(), Id);
 
     /// <inheritdoc />
     public int CompareTo(Payment? other)
@@ -65,6 +62,20 @@ partial class Payment : global::Majal.IEntity<global::System.Guid>, global::Syst
     /// <inheritdoc />
     public int CompareTo(object? other)
     {
-        return CompareTo(other as Payment);
+        if (other is null) return 1;
+        if (other is Payment entity) return CompareTo(entity);
+        throw new global::System.ArgumentException($"Object must be of type {nameof(Payment)}.", nameof(other));
     }
+
+    /// <inheritdoc />
+    public static bool operator <(Payment? a, Payment? b) => a is null ? b is not null : a.CompareTo(b) < 0;
+
+    /// <inheritdoc />
+    public static bool operator <=(Payment? a, Payment? b) => a is null || a.CompareTo(b) <= 0;
+
+    /// <inheritdoc />
+    public static bool operator >(Payment? a, Payment? b) => a is not null && a.CompareTo(b) > 0;
+
+    /// <inheritdoc />
+    public static bool operator >=(Payment? a, Payment? b) => a is null ? b is null : a.CompareTo(b) >= 0;
 }

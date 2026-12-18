@@ -17,6 +17,7 @@ public sealed class DomainEntityTemplate(DomainEntityGenerator.DomainEntityModel
         if (data.Entity is { } entity)
         {
             interfaces.Add($"global::Majal.IEntity<{entity.IdType}>");
+            interfaces.Add($"global::System.IEquatable<{self}>");
             interfaces.Add("global::System.IComparable");
             interfaces.Add($"global::System.IComparable<{self}>");
         }
@@ -126,22 +127,28 @@ public sealed class DomainEntityTemplate(DomainEntityGenerator.DomainEntityModel
 
         WriteForeignKeys(entity.ForeignKeys);
 
+        var typeCheck = data.Shape.IsSealed
+            ? string.Empty
+            : "\n                if (other.GetType() != GetType()) return false;";
+
         WriteLines($$"""
 
             /// <inheritdoc />
-            public override bool Equals(object? obj)
+            public bool Equals({{self}}? other)
             {
-                if (obj is not {{self}} other) return false;
-                if (ReferenceEquals(this, other)) return true;
-                if (other.GetType() != GetType()) return false;
+                if (other is null) return false;
+                if (ReferenceEquals(this, other)) return true;{{typeCheck}}
                 if (IsTransient() || other.IsTransient()) return false;
                 return global::System.Collections.Generic.EqualityComparer<{{entity.IdType}}>.Default.Equals(Id, other.Id);
             }
 
+            /// <inheritdoc />
+            public override bool Equals(object? obj) => obj is {{self}} other && Equals(other);
+
             /// <summary>Determines whether this entity is transient (not yet persisted to the data store).</summary>
             private bool IsTransient()
             {
-                return global::System.Collections.Generic.EqualityComparer<{{entity.IdType}}>.Default.Equals(Id, default);
+                return global::System.Collections.Generic.EqualityComparer<{{entity.IdType}}>.Default.Equals(Id, default!);
             }
 
             /// <inheritdoc />
@@ -153,16 +160,10 @@ public sealed class DomainEntityTemplate(DomainEntityGenerator.DomainEntityModel
             }
 
             /// <inheritdoc />
-            public static bool operator !=({{self}}? a, {{self}}? b)
-            {
-                return !(a == b);
-            }
+            public static bool operator !=({{self}}? a, {{self}}? b) => !(a == b);
 
             /// <inheritdoc />
-            public override int GetHashCode()
-            {
-                return (GetType(), Id).GetHashCode();
-            }
+            public override int GetHashCode() => global::System.HashCode.Combine(GetType(), Id);
 
             /// <inheritdoc />
             public int CompareTo({{self}}? other)
@@ -175,8 +176,22 @@ public sealed class DomainEntityTemplate(DomainEntityGenerator.DomainEntityModel
             /// <inheritdoc />
             public int CompareTo(object? other)
             {
-                return CompareTo(other as {{self}});
+                if (other is null) return 1;
+                if (other is {{self}} entity) return CompareTo(entity);
+                throw new global::System.ArgumentException($"Object must be of type {nameof({{self}})}.", nameof(other));
             }
+
+            /// <inheritdoc />
+            public static bool operator <({{self}}? a, {{self}}? b) => a is null ? b is not null : a.CompareTo(b) < 0;
+
+            /// <inheritdoc />
+            public static bool operator <=({{self}}? a, {{self}}? b) => a is null || a.CompareTo(b) <= 0;
+
+            /// <inheritdoc />
+            public static bool operator >({{self}}? a, {{self}}? b) => a is not null && a.CompareTo(b) > 0;
+
+            /// <inheritdoc />
+            public static bool operator >=({{self}}? a, {{self}}? b) => a is null ? b is null : a.CompareTo(b) >= 0;
             """);
     }
 

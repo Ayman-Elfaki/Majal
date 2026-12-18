@@ -83,8 +83,12 @@ partial struct Range : global::System.IEquatable<Range>, global::System.ICompara
         using var thisEnumerator = GetEqualityComponents().GetEnumerator();
         using var otherEnumerator = other.GetEqualityComponents().GetEnumerator();
 
-        while (thisEnumerator.MoveNext() && otherEnumerator.MoveNext())
+        while (true)
         {
+            var hasThis = thisEnumerator.MoveNext();
+            var hasOther = otherEnumerator.MoveNext();
+            if (!hasThis || !hasOther) return hasThis.CompareTo(hasOther);
+
             if (thisEnumerator.Current is null && otherEnumerator.Current is null) continue;
             if (thisEnumerator.Current is null) return -1;
             if (otherEnumerator.Current is null) return 1;
@@ -95,8 +99,6 @@ partial struct Range : global::System.IEquatable<Range>, global::System.ICompara
                 if (result != 0) return result;
             }
         }
-
-        return 0;
     }
 
     /// <inheritdoc />
@@ -124,8 +126,8 @@ partial struct Range : global::System.IEquatable<Range>, global::System.ICompara
                 thisEnumerator.Current is not string)
             {
                 if (!global::System.Linq.Enumerable.SequenceEqual(
-                        global::System.Linq.Enumerable.Cast<object>(thisEnumerable),
-                        global::System.Linq.Enumerable.Cast<object>(otherEnumerable)))
+                        global::System.Linq.Enumerable.Cast<object?>(thisEnumerable),
+                        global::System.Linq.Enumerable.Cast<object?>(otherEnumerable)))
                     return false;
             }
             else if (!object.Equals(thisEnumerator.Current, otherEnumerator.Current))
@@ -154,14 +156,14 @@ partial struct Range : global::System.IEquatable<Range>, global::System.ICompara
     }
 
     /// <inheritdoc />
-    public static bool operator <(Range left, Range right)
-    {
-        return left.CompareTo(right) < 0;
-    }
+    public static bool operator <(Range left, Range right) => left.CompareTo(right) < 0;
 
     /// <inheritdoc />
-    public static bool operator >(Range left, Range right)
-    {
-        return left.CompareTo(right) > 0;
-    }
+    public static bool operator <=(Range left, Range right) => left.CompareTo(right) <= 0;
+
+    /// <inheritdoc />
+    public static bool operator >(Range left, Range right) => left.CompareTo(right) > 0;
+
+    /// <inheritdoc />
+    public static bool operator >=(Range left, Range right) => left.CompareTo(right) >= 0;
 }

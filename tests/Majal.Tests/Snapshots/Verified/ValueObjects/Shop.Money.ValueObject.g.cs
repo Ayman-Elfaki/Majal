@@ -73,8 +73,12 @@ partial class Money : global::System.IEquatable<Money>, global::System.IComparab
         using var thisEnumerator = GetEqualityComponents().GetEnumerator();
         using var otherEnumerator = other.GetEqualityComponents().GetEnumerator();
 
-        while (thisEnumerator.MoveNext() && otherEnumerator.MoveNext())
+        while (true)
         {
+            var hasThis = thisEnumerator.MoveNext();
+            var hasOther = otherEnumerator.MoveNext();
+            if (!hasThis || !hasOther) return hasThis.CompareTo(hasOther);
+
             if (thisEnumerator.Current is null && otherEnumerator.Current is null) continue;
             if (thisEnumerator.Current is null) return -1;
             if (otherEnumerator.Current is null) return 1;
@@ -85,8 +89,6 @@ partial class Money : global::System.IEquatable<Money>, global::System.IComparab
                 if (result != 0) return result;
             }
         }
-
-        return 0;
     }
 
     /// <inheritdoc />
@@ -117,8 +119,8 @@ partial class Money : global::System.IEquatable<Money>, global::System.IComparab
                 thisEnumerator.Current is not string)
             {
                 if (!global::System.Linq.Enumerable.SequenceEqual(
-                        global::System.Linq.Enumerable.Cast<object>(thisEnumerable),
-                        global::System.Linq.Enumerable.Cast<object>(otherEnumerable)))
+                        global::System.Linq.Enumerable.Cast<object?>(thisEnumerable),
+                        global::System.Linq.Enumerable.Cast<object?>(otherEnumerable)))
                     return false;
             }
             else if (!object.Equals(thisEnumerator.Current, otherEnumerator.Current))
@@ -150,14 +152,14 @@ partial class Money : global::System.IEquatable<Money>, global::System.IComparab
     }
 
     /// <inheritdoc />
-    public static bool operator <(Money left, Money right)
-    {
-        return left.CompareTo(right) < 0;
-    }
+    public static bool operator <(Money? left, Money? right) => left is null ? right is not null : left.CompareTo(right) < 0;
 
     /// <inheritdoc />
-    public static bool operator >(Money left, Money right)
-    {
-        return left.CompareTo(right) > 0;
-    }
+    public static bool operator <=(Money? left, Money? right) => left is null || left.CompareTo(right) <= 0;
+
+    /// <inheritdoc />
+    public static bool operator >(Money? left, Money? right) => left is not null && left.CompareTo(right) > 0;
+
+    /// <inheritdoc />
+    public static bool operator >=(Money? left, Money? right) => left is null ? right is null : left.CompareTo(right) >= 0;
 }

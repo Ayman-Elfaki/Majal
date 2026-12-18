@@ -189,15 +189,38 @@ public sealed class ValueObjectTemplate : BaseTemplate
                     return value is string s ?
                         {{Self}}.Parse(s, culture ?? global::System.Globalization.CultureInfo.CurrentCulture) : base.ConvertFrom(context, culture, value);
                 }
+
+                /// <inheritdoc />
+                public override bool CanConvertTo(global::System.ComponentModel.ITypeDescriptorContext? context, global::System.Type? destinationType)
+                {
+                    return destinationType == typeof(string) || base.CanConvertTo(context, destinationType);
+                }
+
+                /// <inheritdoc />
+                public override object? ConvertTo(global::System.ComponentModel.ITypeDescriptorContext? context, global::System.Globalization.CultureInfo? culture, object? value, global::System.Type destinationType)
+                {
+                    if (destinationType == typeof(string) && value is {{Self}} vo)
+                    {
+                        {{(value.IsFormattable
+                            ? value.IsValueType
+                                ? "return vo.Value.ToString(null, culture ?? global::System.Globalization.CultureInfo.CurrentCulture);"
+                                : "return vo.Value?.ToString(null, culture ?? global::System.Globalization.CultureInfo.CurrentCulture) ?? string.Empty;"
+                            : "return vo.ToString();")}}
+                    }
+
+                    return base.ConvertTo(context, culture, value, destinationType);
+                }
             }
 
-            /// <summary>A <see cref="global::System.Text.Json.Serialization.JsonConverter"/> for serializing this value object as a JSON string.</summary>
+            /// <summary>A <see cref="global::System.Text.Json.Serialization.JsonConverter"/> for serializing this value object as JSON.</summary>
             public sealed class JsonValueObjectConverter : global::System.Text.Json.Serialization.JsonConverter<{{Self}}>
             {
                 /// <inheritdoc />
                 public override {{Self}} Read(ref global::System.Text.Json.Utf8JsonReader reader, global::System.Type typeToConvert, global::System.Text.Json.JsonSerializerOptions options)
                 {
-                    var culture = global::System.Globalization.CultureInfo.InvariantCulture;
+                    {{(value.IsNumeric && value.JsonNumberReaderMethod is { } readerMethod
+                        ? $"if (reader.TokenType == global::System.Text.Json.JsonTokenType.Number)\n                        return {Self}.{FactoryMethodName}(reader.{readerMethod}());\n\n                    "
+                        : "")}}var culture = global::System.Globalization.CultureInfo.InvariantCulture;
                     var value = reader.TokenType == global::System.Text.Json.JsonTokenType.Number
                         ? (reader.TryGetInt64(out var intVal) ? intVal.ToString(culture) : reader.GetDecimal().ToString(culture))
                         : reader.GetString();
@@ -212,11 +235,19 @@ public sealed class ValueObjectTemplate : BaseTemplate
                 /// <inheritdoc />
                 public override void Write(global::System.Text.Json.Utf8JsonWriter writer, {{Self}} value, global::System.Text.Json.JsonSerializerOptions options)
                 {
-                    {{(value.GenericType == "string"
-                        ? "writer.WriteStringValue(value.Value);"
-                        : value.IsEnum
-                            ? "writer.WriteStringValue(value.Value.ToString());"
-                            : "var text = ((object)value.Value) is global::System.IFormattable formattable ? formattable.ToString(null, global::System.Globalization.CultureInfo.InvariantCulture) : value.Value.ToString();\n        writer.WriteStringValue(text);")}}
+                    {{(value.IsNumeric
+                        ? "writer.WriteNumberValue(value.Value);"
+                        : value.GenericType == "string"
+                            ? "writer.WriteStringValue(value.Value);"
+                            : value.IsEnum
+                                ? "writer.WriteStringValue(value.Value.ToString());"
+                                : value.IsFormattable
+                                    ? value.IsValueType
+                                        ? "writer.WriteStringValue(value.Value.ToString(null, global::System.Globalization.CultureInfo.InvariantCulture));"
+                                        : "writer.WriteStringValue(value.Value?.ToString(null, global::System.Globalization.CultureInfo.InvariantCulture));"
+                                    : value.IsValueType
+                                        ? "writer.WriteStringValue(value.Value.ToString());"
+                                        : "writer.WriteStringValue(value.Value?.ToString());")}}
                 }
             }
 
@@ -264,19 +295,42 @@ public sealed class ValueObjectTemplate : BaseTemplate
         }
         else if (Data.Value is { } value)
         {
-            WriteLines($$"""
-                /// <inheritdoc />
-                public override string ToString()
-                {
-                    if (((object)Value) is global::System.Collections.IEnumerable enumerable && ((object)Value) is not string)
+            if (value.IsEnumerable)
+            {
+                WriteLines($$"""
+                    /// <inheritdoc />
+                    public override string ToString()
                     {
-                        return "[" + string.Join(", ", global::System.Linq.Enumerable.Cast<object>(enumerable)) + "]";
+                        if (Value is null) return "[]";
+                        return "[" + string.Join(", ", global::System.Linq.Enumerable.Cast<object?>(Value)) + "]";
                     }
 
-                    return {{(value.GenericType == "string" ? "Value" : "Value.ToString() ?? string.Empty")}};
-                }
+                    """);
+            }
+            else if (value.GenericType == "string")
+            {
+                WriteLines("""
+                    /// <inheritdoc />
+                    public override string ToString() => Value ?? string.Empty;
 
-                """);
+                    """);
+            }
+            else if (value.IsValueType)
+            {
+                WriteLines("""
+                    /// <inheritdoc />
+                    public override string ToString() => Value.ToString() ?? string.Empty;
+
+                    """);
+            }
+            else
+            {
+                WriteLines("""
+                    /// <inheritdoc />
+                    public override string ToString() => Value?.ToString() ?? string.Empty;
+
+                    """);
+            }
         }
     }
 
@@ -299,61 +353,145 @@ public sealed class ValueObjectTemplate : BaseTemplate
 
               """;
 
-        WriteLines($$"""
-            /// <inheritdoc />
-            public override int GetHashCode()
+        if (Data.Value is { } single && !Data.DeclaresEqualityComponents)
+        {
+            if (!single.IsEnumerable)
             {
-                var hashCode = new global::System.HashCode();
-                foreach (var obj in {{EqualityMethodName}}())
-                {
-                    if (obj is global::System.Collections.IEnumerable enumerable && obj is not string)
+                var hashExpr = single.IsValueType
+                    ? $"global::System.Collections.Generic.EqualityComparer<{single.GenericType}>.Default.GetHashCode(Value)"
+                    : $"Value is null ? 0 : global::System.Collections.Generic.EqualityComparer<{single.GenericType}>.Default.GetHashCode(Value)";
+
+                WriteLines($$"""
+                    /// <inheritdoc />
+                    public override int GetHashCode() => {{hashExpr}};
+
+                    /// <inheritdoc />
+                    public int CompareTo({{self}}{{nullable}} other)
                     {
-                        foreach (var item in enumerable)
+                    {{Indent(referenceChecks)}}    return global::System.Collections.Generic.Comparer<{{single.GenericType}}>.Default.Compare(Value, other.Value);
+                    }
+
+                    /// <inheritdoc />
+                    public int CompareTo(object? obj)
+                    {
+                        if (obj is null) return 1;
+                        if (obj is {{self}} other) return this.CompareTo(other);
+                        throw new global::System.ArgumentException($"Object must be of type {nameof({{self}})}.", nameof(obj));
+                    }
+
+                    /// <inheritdoc />
+                    public bool Equals({{self}}{{nullable}} other)
+                    {
+                    {{Indent(referenceChecks)}}    return global::System.Collections.Generic.EqualityComparer<{{single.GenericType}}>.Default.Equals(Value, other.Value);
+                    }
+
+                    """);
+            }
+            else
+            {
+                WriteLines($$"""
+                    /// <inheritdoc />
+                    public override int GetHashCode()
+                    {
+                        var hashCode = new global::System.HashCode();
+                        if (Value is not null)
                         {
-                            hashCode.Add(item);
+                            foreach (var item in Value)
+                            {
+                                hashCode.Add(item);
+                            }
+                        }
+                        return hashCode.ToHashCode();
+                    }
+
+                    /// <inheritdoc />
+                    public int CompareTo({{self}}{{nullable}} other)
+                    {
+                    {{Indent(referenceChecks)}}    return 0;
+                    }
+
+                    /// <inheritdoc />
+                    public int CompareTo(object? obj)
+                    {
+                        if (obj is null) return 1;
+                        if (obj is {{self}} other) return this.CompareTo(other);
+                        throw new global::System.ArgumentException($"Object must be of type {nameof({{self}})}.", nameof(obj));
+                    }
+
+                    /// <inheritdoc />
+                    public bool Equals({{self}}{{nullable}} other)
+                    {
+                    {{Indent(referenceChecks)}}    if (Value is null && other.Value is null) return true;
+                        if (Value is null || other.Value is null) return false;
+                        return global::System.Linq.Enumerable.SequenceEqual(
+                            global::System.Linq.Enumerable.Cast<object?>(Value),
+                            global::System.Linq.Enumerable.Cast<object?>(other.Value));
+                    }
+
+                    """);
+            }
+        }
+        else
+        {
+            WriteLines($$"""
+                /// <inheritdoc />
+                public override int GetHashCode()
+                {
+                    var hashCode = new global::System.HashCode();
+                    foreach (var obj in {{EqualityMethodName}}())
+                    {
+                        if (obj is global::System.Collections.IEnumerable enumerable && obj is not string)
+                        {
+                            foreach (var item in enumerable)
+                            {
+                                hashCode.Add(item);
+                            }
+                        }
+                        else
+                        {
+                            hashCode.Add(obj);
                         }
                     }
-                    else
+                    return hashCode.ToHashCode();
+                }
+
+                """);
+
+            WriteComparison();
+
+            WriteLines($$"""
+                /// <inheritdoc />
+                public bool Equals({{self}}{{nullable}} other)
+                {
+                {{Indent(referenceChecks)}}    using var thisEnumerator = this.{{EqualityMethodName}}().GetEnumerator();
+                    using var otherEnumerator = other.{{EqualityMethodName}}().GetEnumerator();
+
+                    while (true)
                     {
-                        hashCode.Add(obj);
+                        var hasThis = thisEnumerator.MoveNext();
+                        var hasOther = otherEnumerator.MoveNext();
+                        if (!hasThis || !hasOther) return hasThis == hasOther;
+
+                        if (thisEnumerator.Current is global::System.Collections.IEnumerable thisEnumerable &&
+                            otherEnumerator.Current is global::System.Collections.IEnumerable otherEnumerable &&
+                            thisEnumerator.Current is not string)
+                        {
+                            if (!global::System.Linq.Enumerable.SequenceEqual(
+                                    global::System.Linq.Enumerable.Cast<object?>(thisEnumerable),
+                                    global::System.Linq.Enumerable.Cast<object?>(otherEnumerable)))
+                                return false;
+                        }
+                        else if (!object.Equals(thisEnumerator.Current, otherEnumerator.Current))
+                        {
+                            return false;
+                        }
                     }
                 }
-                return hashCode.ToHashCode();
-            }
 
-            """);
-
-        WriteComparison();
+                """);
+        }
 
         WriteLines($$"""
-            /// <inheritdoc />
-            public bool Equals({{self}}{{nullable}} other)
-            {
-            {{Indent(referenceChecks)}}    using var thisEnumerator = this.{{EqualityMethodName}}().GetEnumerator();
-                using var otherEnumerator = other.{{EqualityMethodName}}().GetEnumerator();
-
-                while (true)
-                {
-                    var hasThis = thisEnumerator.MoveNext();
-                    var hasOther = otherEnumerator.MoveNext();
-                    if (!hasThis || !hasOther) return hasThis == hasOther;
-
-                    if (thisEnumerator.Current is global::System.Collections.IEnumerable thisEnumerable &&
-                        otherEnumerator.Current is global::System.Collections.IEnumerable otherEnumerable &&
-                        thisEnumerator.Current is not string)
-                    {
-                        if (!global::System.Linq.Enumerable.SequenceEqual(
-                                global::System.Linq.Enumerable.Cast<object>(thisEnumerable),
-                                global::System.Linq.Enumerable.Cast<object>(otherEnumerable)))
-                            return false;
-                    }
-                    else if (!object.Equals(thisEnumerator.Current, otherEnumerator.Current))
-                    {
-                        return false;
-                    }
-                }
-            }
-
             /// <inheritdoc />
             public override bool Equals(object? obj)
             {
@@ -393,8 +531,12 @@ public sealed class ValueObjectTemplate : BaseTemplate
             {{Indent(referenceChecks)}}    using var thisEnumerator = {{EqualityMethodName}}().GetEnumerator();
                 using var otherEnumerator = other.{{EqualityMethodName}}().GetEnumerator();
 
-                while (thisEnumerator.MoveNext() && otherEnumerator.MoveNext())
+                while (true)
                 {
+                    var hasThis = thisEnumerator.MoveNext();
+                    var hasOther = otherEnumerator.MoveNext();
+                    if (!hasThis || !hasOther) return hasThis.CompareTo(hasOther);
+
                     if (thisEnumerator.Current is null && otherEnumerator.Current is null) continue;
                     if (thisEnumerator.Current is null) return -1;
                     if (otherEnumerator.Current is null) return 1;
@@ -405,8 +547,6 @@ public sealed class ValueObjectTemplate : BaseTemplate
                         if (result != 0) return result;
                     }
                 }
-
-                return 0;
             }
 
             /// <inheritdoc />
@@ -423,19 +563,38 @@ public sealed class ValueObjectTemplate : BaseTemplate
     private void WriteOrderingOperators()
     {
         var self = Self;
-        WriteLines($$"""
-            /// <inheritdoc />
-            public static bool operator <({{self}} left, {{self}} right)
-            {
-                return left.CompareTo(right) < 0;
-            }
+        if (Data.IsStruct)
+        {
+            WriteLines($$"""
+                /// <inheritdoc />
+                public static bool operator <({{self}} left, {{self}} right) => left.CompareTo(right) < 0;
 
-            /// <inheritdoc />
-            public static bool operator >({{self}} left, {{self}} right)
-            {
-                return left.CompareTo(right) > 0;
-            }
-            """);
+                /// <inheritdoc />
+                public static bool operator <=({{self}} left, {{self}} right) => left.CompareTo(right) <= 0;
+
+                /// <inheritdoc />
+                public static bool operator >({{self}} left, {{self}} right) => left.CompareTo(right) > 0;
+
+                /// <inheritdoc />
+                public static bool operator >=({{self}} left, {{self}} right) => left.CompareTo(right) >= 0;
+                """);
+        }
+        else
+        {
+            WriteLines($$"""
+                /// <inheritdoc />
+                public static bool operator <({{self}}? left, {{self}}? right) => left is null ? right is not null : left.CompareTo(right) < 0;
+
+                /// <inheritdoc />
+                public static bool operator <=({{self}}? left, {{self}}? right) => left is null || left.CompareTo(right) <= 0;
+
+                /// <inheritdoc />
+                public static bool operator >({{self}}? left, {{self}}? right) => left is not null && left.CompareTo(right) > 0;
+
+                /// <inheritdoc />
+                public static bool operator >=({{self}}? left, {{self}}? right) => left is null ? right is null : left.CompareTo(right) >= 0;
+                """);
+        }
     }
 
     /// <summary>Indents each line of an optional block one level, for splicing into a method body.</summary>

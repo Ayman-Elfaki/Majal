@@ -373,7 +373,7 @@ public sealed class DomainEntityGenerator : IIncrementalGenerator
                 i.MetadataName == "IEntity`1" && i.ContainingNamespace.Name == KnownAttributes.Namespace);
 
             var isEntity = targetRoot is not null || entityInterface is not null ||
-                           target.AllInterfaces.Any(i => i.MetadataName == "IEntity") ||
+                           target.AllInterfaces.Any(i => i.MetadataName == "IEntity" && i.ContainingNamespace.Name == KnownAttributes.Namespace) ||
                            (DomainTraitReader.Read(target) & DomainTraits.Aggregate) != 0;
             if (!isEntity) continue;
 

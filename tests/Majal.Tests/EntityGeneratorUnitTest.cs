@@ -161,8 +161,8 @@ public class EntityGeneratorUnitTest
             ?.ToString();
 
         Assert.NotNull(generated);
-        Assert.Contains("public override bool Equals(object? obj)", generated);
-        Assert.Contains("if (obj is not EqualsEntity other) return false;", generated);
+        Assert.Contains("public bool Equals(EqualsEntity? other)", generated);
+        Assert.Contains("public override bool Equals(object? obj) => obj is EqualsEntity other && Equals(other);", generated);
         Assert.Contains("if (ReferenceEquals(this, other)) return true;", generated);
         Assert.Contains("return global::System.Collections.Generic.EqualityComparer<int>.Default.Equals(Id, other.Id);", generated);
     }
@@ -470,7 +470,8 @@ public class EntityGeneratorUnitTest
         Assert.NotNull(generated);
         Assert.Contains("partial class GenericEntity<T>", generated);
         Assert.Contains("protected", generated);
-        Assert.Contains("if (obj is not GenericEntity<T> other) return false;", generated);
+        Assert.Contains("public bool Equals(GenericEntity<T>? other)", generated);
+        Assert.Contains("public override bool Equals(object? obj) => obj is GenericEntity<T> other && Equals(other);", generated);
     }
 
     [Fact]

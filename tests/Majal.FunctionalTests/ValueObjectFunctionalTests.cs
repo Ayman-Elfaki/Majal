@@ -196,6 +196,80 @@ public class ValueObjectFunctionalTests
         var fromNumberJson = System.Text.Json.JsonSerializer.Deserialize<Status>("1");
         Assert.Equal(Status.Active, fromNumberJson);
     }
+
+    [Fact]
+    public void NumericValueObject_SerializesAsJsonNumber_AndReadsNumberOrString()
+    {
+        var projectId = ProjectId.Create(42);
+        Assert.Equal("42", System.Text.Json.JsonSerializer.Serialize(projectId));
+        Assert.Equal(projectId, System.Text.Json.JsonSerializer.Deserialize<ProjectId>("42"));
+        Assert.Equal(projectId, System.Text.Json.JsonSerializer.Deserialize<ProjectId>("\"42\""));
+
+        var amount = Amount.Create(12.34m);
+        Assert.Equal("12.34", System.Text.Json.JsonSerializer.Serialize(amount));
+        Assert.Equal(amount, System.Text.Json.JsonSerializer.Deserialize<Amount>("12.34"));
+        Assert.Equal(amount, System.Text.Json.JsonSerializer.Deserialize<Amount>("\"12.34\""));
+    }
+
+    [Fact]
+    public void ValueObject_OrderingOperators_IncludeLessOrEqualAndGreaterOrEqual_AndHandleNulls()
+    {
+        var a1 = Amount.Create(10m);
+        var a1Copy = Amount.Create(10m);
+        var a2 = Amount.Create(20m);
+
+        Assert.True(a1 <= a1Copy);
+        Assert.True(a1 >= a1Copy);
+        Assert.True(a1 <= a2);
+        Assert.True(a2 >= a1);
+
+        RefMoney? none = null;
+        RefMoney? otherNone = null;
+        var r1 = RefMoney.Create(5m);
+        var r2 = RefMoney.Create(10m);
+
+        Assert.True(none < r1);
+        Assert.True(none <= r1);
+        Assert.True(none <= otherNone);
+        Assert.True(none >= otherNone);
+        Assert.False(none < otherNone);
+        Assert.False(none > otherNone);
+        Assert.True(r1 > none);
+        Assert.True(r2 >= r1);
+    }
+
+    [Fact]
+    public void ReferenceValueObject_CompareTo_OrdersShorterComponentListBeforeLonger()
+    {
+        var shorter = Bag.Create(["a"]);
+        var longer = Bag.Create(["a", "b"]);
+
+        Assert.True(shorter.CompareTo(longer) < 0);
+        Assert.True(longer.CompareTo(shorter) > 0);
+        Assert.True(shorter < longer);
+        Assert.True(longer > shorter);
+    }
+
+    [Fact]
+    public void SingleValueObject_DefaultStringToString_ReturnsEmptyString()
+    {
+        StringVo empty = default;
+        Assert.Equal(string.Empty, empty.ToString());
+    }
+
+    [Fact]
+    public void SingleValueObject_TypeConverter_RoundTripsString()
+    {
+        var converter = System.ComponentModel.TypeDescriptor.GetConverter(typeof(Amount));
+        var original = Amount.Create(15.5m);
+
+        Assert.True(converter.CanConvertTo(typeof(string)));
+        var text = converter.ConvertToString(null, System.Globalization.CultureInfo.InvariantCulture, original);
+        Assert.Equal("15.5", text);
+
+        var parsed = converter.ConvertFromString(null, System.Globalization.CultureInfo.InvariantCulture, text!);
+        Assert.Equal(original, parsed);
+    }
 }
 
 [ValueObject]
@@ -290,6 +364,9 @@ public readonly partial struct FlagVo;
 
 [ValueObject<char>]
 public readonly partial struct GradeVo;
+
+[ValueObject<string>]
+public readonly partial struct StringVo;
 
 [Entity<string>]
 public sealed partial class StringKeyEntity

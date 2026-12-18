@@ -14,6 +14,11 @@ public sealed class ValueObjectGenerator : IIncrementalGenerator
         string GenericType,
         bool IsEnum = false,
         bool IsFlagsEnum = false,
+        bool IsEnumerable = false,
+        bool IsValueType = false,
+        bool IsFormattable = false,
+        bool IsNumeric = false,
+        string? JsonNumberReaderMethod = null,
         EquatableList<string>? EnumMembers = null);
 
     /// <param name="Value">The wrapped value for <c>[ValueObject&lt;T&gt;]</c>; null for multi-property value objects.</param>
@@ -69,11 +74,41 @@ public sealed class ValueObjectGenerator : IIncrementalGenerator
             }
 
             var isEnum = valueType.TypeKind == TypeKind.Enum;
+            var isEnumerable = valueType.SpecialType != SpecialType.System_String &&
+                               valueType.AllInterfaces.Any(i => i.SpecialType == SpecialType.System_Collections_IEnumerable);
+            var isFormattable = !isEnum &&
+                                valueType.SpecialType != SpecialType.System_Char &&
+                                valueType.AllInterfaces.Any(i =>
+                                    i.Name == "IFormattable" && i.ContainingNamespace?.ToDisplayString() == "System") &&
+                                valueType.GetMembers("ToString").OfType<IMethodSymbol>().Any(m =>
+                                    !m.IsStatic &&
+                                    m.DeclaredAccessibility == Accessibility.Public &&
+                                    m.Parameters.Length == 2);
+            var jsonNumberReaderMethod = valueType.SpecialType switch
+            {
+                SpecialType.System_SByte => "GetSByte",
+                SpecialType.System_Byte => "GetByte",
+                SpecialType.System_Int16 => "GetInt16",
+                SpecialType.System_UInt16 => "GetUInt16",
+                SpecialType.System_Int32 => "GetInt32",
+                SpecialType.System_UInt32 => "GetUInt32",
+                SpecialType.System_Int64 => "GetInt64",
+                SpecialType.System_UInt64 => "GetUInt64",
+                SpecialType.System_Single => "GetSingle",
+                SpecialType.System_Double => "GetDouble",
+                SpecialType.System_Decimal => "GetDecimal",
+                _ => null
+            };
             var memberNames = new HashSet<string>(symbol.GetMembers().Select(m => m.Name), StringComparer.Ordinal);
             value = new ValueData(
                 valueType.ToFullyQualifiedName(),
                 isEnum,
                 isEnum && valueType.GetAttributes().Any(a => a.AttributeClass?.Name is "FlagsAttribute"),
+                isEnumerable,
+                valueType.IsValueType,
+                isFormattable,
+                jsonNumberReaderMethod is not null,
+                jsonNumberReaderMethod,
                 isEnum
                     ? new EquatableList<string>(valueType.GetMembers().OfType<IFieldSymbol>()
                         .Where(f => f is { IsConst: true, HasConstantValue: true } && !memberNames.Contains(f.Name))

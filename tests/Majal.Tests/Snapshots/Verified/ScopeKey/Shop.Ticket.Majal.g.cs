@@ -7,7 +7,7 @@ namespace Shop;
 /// <summary>
 /// Provides Majal domain infrastructure for <see cref="Ticket"/>.
 /// </summary>
-partial class Ticket : global::Majal.IEntity<global::System.Guid>, global::System.IComparable, global::System.IComparable<Ticket>
+partial class Ticket : global::Majal.IEntity<global::System.Guid>, global::System.IEquatable<Ticket>, global::System.IComparable, global::System.IComparable<Ticket>
 {
     /// <summary>
     /// Initializes a new instance of <see cref="Ticket"/>.
@@ -19,19 +19,22 @@ partial class Ticket : global::Majal.IEntity<global::System.Guid>, global::Syste
     public global::System.Guid Id { get; protected init; } = global::System.Guid.CreateVersion7();
 
     /// <inheritdoc />
-    public override bool Equals(object? obj)
+    public bool Equals(Ticket? other)
     {
-        if (obj is not Ticket other) return false;
+        if (other is null) return false;
         if (ReferenceEquals(this, other)) return true;
-        if (other.GetType() != GetType()) return false;
+                    if (other.GetType() != GetType()) return false;
         if (IsTransient() || other.IsTransient()) return false;
         return global::System.Collections.Generic.EqualityComparer<global::System.Guid>.Default.Equals(Id, other.Id);
     }
 
+    /// <inheritdoc />
+    public override bool Equals(object? obj) => obj is Ticket other && Equals(other);
+
     /// <summary>Determines whether this entity is transient (not yet persisted to the data store).</summary>
     private bool IsTransient()
     {
-        return global::System.Collections.Generic.EqualityComparer<global::System.Guid>.Default.Equals(Id, default);
+        return global::System.Collections.Generic.EqualityComparer<global::System.Guid>.Default.Equals(Id, default!);
     }
 
     /// <inheritdoc />
@@ -43,16 +46,10 @@ partial class Ticket : global::Majal.IEntity<global::System.Guid>, global::Syste
     }
 
     /// <inheritdoc />
-    public static bool operator !=(Ticket? a, Ticket? b)
-    {
-        return !(a == b);
-    }
+    public static bool operator !=(Ticket? a, Ticket? b) => !(a == b);
 
     /// <inheritdoc />
-    public override int GetHashCode()
-    {
-        return (GetType(), Id).GetHashCode();
-    }
+    public override int GetHashCode() => global::System.HashCode.Combine(GetType(), Id);
 
     /// <inheritdoc />
     public int CompareTo(Ticket? other)
@@ -65,6 +62,20 @@ partial class Ticket : global::Majal.IEntity<global::System.Guid>, global::Syste
     /// <inheritdoc />
     public int CompareTo(object? other)
     {
-        return CompareTo(other as Ticket);
+        if (other is null) return 1;
+        if (other is Ticket entity) return CompareTo(entity);
+        throw new global::System.ArgumentException($"Object must be of type {nameof(Ticket)}.", nameof(other));
     }
+
+    /// <inheritdoc />
+    public static bool operator <(Ticket? a, Ticket? b) => a is null ? b is not null : a.CompareTo(b) < 0;
+
+    /// <inheritdoc />
+    public static bool operator <=(Ticket? a, Ticket? b) => a is null || a.CompareTo(b) <= 0;
+
+    /// <inheritdoc />
+    public static bool operator >(Ticket? a, Ticket? b) => a is not null && a.CompareTo(b) > 0;
+
+    /// <inheritdoc />
+    public static bool operator >=(Ticket? a, Ticket? b) => a is null ? b is null : a.CompareTo(b) >= 0;
 }
