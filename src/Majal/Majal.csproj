@@ -5,6 +5,7 @@
         <Nullable>enable</Nullable>
         <LangVersion>latest</LangVersion>
         <ImplicitUsings>true</ImplicitUsings>
+        <NoWarn>$(NoWarn);NU5128</NoWarn>
     </PropertyGroup>
 
     <PropertyGroup>
@@ -44,6 +45,8 @@
 
     <ItemGroup>
         <ProjectReference Include="..\Majal.Types\Majal.Types.csproj" PrivateAssets="All" />
+        <!-- Builds the net11.0 Majal.Types (with the unions) so it can be packed into lib/net11.0 below. -->
+        <ProjectReference Include="..\Majal.Types\Majal.Types.csproj" SetTargetFramework="TargetFramework=net11.0" ReferenceOutputAssembly="false" SkipGetTargetFrameworkProperties="true" PrivateAssets="All" />
         <ProjectReference Include="..\Majal.SourceGeneration.Common\Majal.SourceGeneration.Common.csproj" PrivateAssets="All" />
     </ItemGroup>
 
@@ -51,6 +54,8 @@
         <None Include="$(OutputPath)\$(AssemblyName).dll" Pack="true" PackagePath="analyzers/dotnet/cs" Visible="false" />
         <None Include="$(OutputPath)\Majal.Types.dll" Pack="true" PackagePath="lib\$(TargetFramework)" Visible="false" />
         <None Include="$(OutputPath)\Majal.Types.xml" Pack="true" PackagePath="lib\$(TargetFramework)" Visible="false" />
+        <None Include="..\Majal.Types\bin\$(Configuration)\net11.0\Majal.Types.dll" Pack="true" PackagePath="lib/net11.0" Visible="false" />
+        <None Include="..\Majal.Types\bin\$(Configuration)\net11.0\Majal.Types.xml" Pack="true" PackagePath="lib/net11.0" Visible="false" />
         <None Include="$(OutputPath)\Majal.SourceGeneration.Common.dll" Pack="true" PackagePath="analyzers/dotnet/cs" Visible="false" />
     </ItemGroup>
 

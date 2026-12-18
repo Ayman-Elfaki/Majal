@@ -96,6 +96,7 @@ protected override void ConfigureConventions(ModelConfigurationBuilder configura
 | `ValueConversions` | Value object converters and the timeline JSON conversion |
 | `ScopeFilters` | The `scope` query filter of an `IScopedDbContext<TKey>` |
 | `TranslationFilter` | The `translation` query filter |
+| `Unions` | `UnionConvention` (.NET 11), with `options.Unions` |
 
 ## Model conventions
 
@@ -418,6 +419,45 @@ It uses System.Text.Json's web defaults unless you pass options. Majal maps [tim
 
 If you need to add custom conversion rules for a non-generated type, call `base.ConfigureConventions(builder)` and
 then add your own configuration afterwards.
+
+## Union properties (.NET 11)
+
+On .NET 11, a property whose type is a C# 15 union is stored as one JSON column named after the property, tagged with
+its case, with nothing to configure. EF Core can't map a union on its own.
+
+```csharp
+public sealed record CreditCardPayment(string CardholderName, string Last4Digits);
+public sealed record PayPalPayment(string PayerEmail);
+public union PaymentMethod(CreditCardPayment, PayPalPayment);
+
+[Aggregate]
+public sealed partial class Order
+{
+    public PaymentMethod Payment { get; private set; }   // {"$case":"CreditCardPayment","value":{"cardholderName":...}}
+    public Discount? Discount { get; private set; }       // a nullable union: NULL when there is none
+}
+```
+
+- **The tag is the case type's name** (`CreditCardPayment`; `Some` for `Some<T>`). It is what tells two cases with the
+  same JSON shape apart, which System.Text.Json's own untagged union form can't. Renaming a case type changes the tag,
+  so rows written before the rename no longer read: migrate them, or keep the name. Two cases with the same name
+  (`Some<int>` and `Some<string>`) are refused when the model is built.
+- **Primitive cases work too**: `union Discount(decimal, string)` stores `{"$case":"Decimal","value":10}`.
+- A union with no value (`default`) is stored as JSON `null`.
+- Both `union` declarations and custom unions (a struct or class marked `[Union]`, including union member providers)
+  are recognised.
+- Explicit configuration wins: your own `HasConversion` replaces this one, and `Ignore(...)` leaves the property out.
+
+`options.Unions.ColumnType` sets the store type (`"jsonb"` on PostgreSQL) and `options.Unions.JsonOptions` the
+serializer options for the cases' values. The same tagged form is available for APIs, so clients can tell the cases
+apart too:
+
+```csharp
+builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.Converters.Add(new MajalUnionJsonConverterFactory()));
+```
+
+`MajalUnions.CasesOf(typeof(PaymentMethod))` lists the stored names and their types. The .NET 10 build has no union
+support, since unions need the .NET 11 runtime; there `MajalConventions.Unions` does nothing.
 
 ## Query filters
 

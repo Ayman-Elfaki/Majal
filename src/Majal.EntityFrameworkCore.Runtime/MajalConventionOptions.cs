@@ -51,10 +51,16 @@ public enum MajalConventions
     /// <summary>The <see cref="MajalQueryFilters.Translation"/> filter; needs an <see cref="ITranslatableDbContext{TLocale}"/>.</summary>
     TranslationFilter = 1 << 12,
 
+    /// <summary>
+    /// <c>UnionConvention</c>: properties whose type is a C# 15 union are JSON columns tagged with their case. Only the
+    /// .NET 11 build has it; on .NET 10 the flag does nothing.
+    /// </summary>
+    Unions = 1 << 13,
+
     /// <summary>Every convention.</summary>
     All = Model | VersionToken | EnumsAsNames | LocalizedValues | EncapsulatedCollections | DeclaredMaxLengths |
           InferredIndexes | TableNaming | SoftDeleteFilter | SoftDeleteUniqueIndexes | ValueConversions | ScopeFilters |
-          TranslationFilter,
+          TranslationFilter | Unions,
 }
 
 /// <summary>
@@ -76,6 +82,9 @@ public sealed class MajalConventionOptions
     /// <summary>Gets how <see cref="TableNamingConvention"/> names tables.</summary>
     public TableNamingOptions Tables { get; } = new();
 
+    /// <summary>Gets how <c>UnionConvention</c> stores union properties (.NET 11).</summary>
+    public UnionStorageOptions Unions { get; } = new();
+
     /// <summary>Whether <paramref name="convention"/> is on.</summary>
     public bool Uses(MajalConventions convention) => (Conventions & convention) == convention;
 }
@@ -96,6 +105,22 @@ public sealed class EncapsulatedCollectionOptions
     public bool PrimitivesAsJson { get; set; }
 
     /// <summary>Gets or sets the serializer options; System.Text.Json's web defaults when <see langword="null"/>.</summary>
+    public global::System.Text.Json.JsonSerializerOptions? JsonOptions { get; set; }
+}
+
+/// <summary>How <c>UnionConvention</c> stores union properties (.NET 11).</summary>
+public sealed class UnionStorageOptions
+{
+    /// <summary>
+    /// Gets or sets the store type of the JSON columns, such as <c>"jsonb"</c> on PostgreSQL; the provider's text type
+    /// when <see langword="null"/>.
+    /// </summary>
+    public string? ColumnType { get; set; }
+
+    /// <summary>
+    /// Gets or sets the serializer options for the cases' values; System.Text.Json's web defaults when
+    /// <see langword="null"/>. Majal adds its tagged union converter to a copy of them.
+    /// </summary>
     public global::System.Text.Json.JsonSerializerOptions? JsonOptions { get; set; }
 }
 

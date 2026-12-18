@@ -25,7 +25,7 @@ public partial class Order
 
     public List<OrderLine> LineItems { get; private init; } = [];
 
-    public PaymentMethod Payment { get; private init; } = null!;
+    public PaymentMethod Payment { get; private init; }
 
     public static Order Create(Customer customer, IReadOnlyList<OrderLine> lines, PaymentMethod paymentMethod,
         DateTimeOffset placedAt)

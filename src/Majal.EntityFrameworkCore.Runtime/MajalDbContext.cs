@@ -283,6 +283,10 @@ public static class MajalEfCoreExtensions
             configurationBuilder.Conventions.Add(_ => new SoftDeleteFilterConvention());
         if (options.Uses(MajalConventions.SoftDeleteUniqueIndexes))
             configurationBuilder.Conventions.Add(services => new SoftDeleteUniqueIndexConvention(services));
+#if NET11_0_OR_GREATER
+        if (options.Uses(MajalConventions.Unions))
+            configurationBuilder.Conventions.Add(_ => new UnionConvention(options.Unions));
+#endif
         if (options.Uses(MajalConventions.ScopeFilters) && dbContext is not null)
         {
             foreach (var scopeConvention in MajalScopes.ConventionsFor(dbContext))

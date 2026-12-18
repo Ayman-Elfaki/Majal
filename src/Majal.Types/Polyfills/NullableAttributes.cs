@@ -1,3 +1,4 @@
+#if NETSTANDARD2_0
 // netstandard2.0 lacks the nullable-analysis attributes; the compiler recognizes these by name.
 namespace System.Diagnostics.CodeAnalysis;
 
@@ -9,3 +10,4 @@ internal sealed class DoesNotReturnIfAttribute(bool parameterValue) : Attribute
 
 [AttributeUsage(AttributeTargets.Field | AttributeTargets.Parameter | AttributeTargets.Property | AttributeTargets.ReturnValue)]
 internal sealed class NotNullAttribute : Attribute;
+#endif

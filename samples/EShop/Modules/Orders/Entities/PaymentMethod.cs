@@ -1,23 +1,18 @@
 namespace EShop.Modules.Orders.Entities;
 
 /// <summary>
-/// Base payment method. Plain <c>[Entity]</c> (not an aggregate) with two derived payment types below.
+/// How an order is paid: a C# 15 union of two records. Majal's union convention stores it on the order as one JSON
+/// column tagged with its case (<c>{"$case":"CreditCardPayment","value":{...}}</c>), so there is no payment table,
+/// no discriminator to configure and no join to load it, and a <c>switch</c> over it must name every case.
 /// </summary>
-[Entity]
-public abstract partial class PaymentMethod;
+public union PaymentMethod(CreditCardPayment, PayPalPayment);
 
-public class CreditCardPayment : PaymentMethod
+public sealed record CreditCardPayment(string CardholderName, string Last4Digits)
 {
-    public string CardholderName { get; private init; } = string.Empty;
-    public string Last4Digits { get; private init; } = string.Empty;
-
-    public static CreditCardPayment Create(string cardholderName, string last4Digits) =>
-        new() { CardholderName = cardholderName, Last4Digits = last4Digits };
+    public static CreditCardPayment Create(string cardholderName, string last4Digits) => new(cardholderName, last4Digits);
 }
 
-public class PayPalPayment : PaymentMethod
+public sealed record PayPalPayment(string PayerEmail)
 {
-    public string PayerEmail { get; private init; } = string.Empty;
-
-    public static PayPalPayment Create(string payerEmail) => new() { PayerEmail = payerEmail };
+    public static PayPalPayment Create(string payerEmail) => new(payerEmail);
 }

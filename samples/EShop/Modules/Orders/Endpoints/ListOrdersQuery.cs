@@ -21,7 +21,7 @@ public static class ListOrdersQuery
         {
             CreditCardPayment cc => new CreditCardPaymentDto(cc.CardholderName, cc.Last4Digits),
             PayPalPayment pp => new PayPalPaymentDto(pp.PayerEmail),
-            _ => throw new InvalidOperationException($"Unknown payment method type: {payment.GetType().Name}")
+            null => throw new InvalidOperationException("The order has no payment method."),
         };
     }
 
@@ -59,7 +59,7 @@ public static class ListOrdersQuery
     [WolverineGet("/orders")]
     public static async Task<IResult> List([FromServices] EShopDbContext db, CancellationToken ct)
     {
-        var orders = await db.Orders.Include(o => o.LineItems).Include(o => o.Payment).ToListAsync(ct);
+        var orders = await db.Orders.Include(o => o.LineItems).ToListAsync(ct);
 
         var results = orders.OrderByDescending(o => o.CreatedAt).Select(o => new ResponseDto
         {

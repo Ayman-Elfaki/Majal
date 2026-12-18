@@ -23,6 +23,30 @@ public static class MajalQueryableExtensions
                ?? throw NotFoundException.For<TEntity>(id!);
     }
 
+#if NET11_0_OR_GREATER
+    /// <summary>
+    /// The entity with <paramref name="id"/>, or a <see cref="NotFoundError"/> when there is none (or the query filters
+    /// hide it): <see cref="GetAsync{TEntity, TId}"/> with the miss as a value instead of a <see cref="NotFoundException"/>.
+    /// </summary>
+    public static async global::System.Threading.Tasks.Task<Outcome<TEntity>> TryGetAsync<TEntity, TId>(
+        this global::System.Linq.IQueryable<TEntity> source,
+        TId id,
+        global::System.Threading.CancellationToken cancellationToken = default)
+        where TEntity : class, IEntity<TId>
+    {
+        if (source is null) throw new global::System.ArgumentNullException(nameof(source));
+
+        var entity = global::System.Linq.Expressions.Expression.Parameter(typeof(TEntity), "e");
+        var match = global::System.Linq.Expressions.Expression.Lambda<global::System.Func<TEntity, bool>>(
+            IdEquals<TEntity, TId>(entity, id), entity);
+
+        var found = await global::Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions
+            .FirstOrDefaultAsync(source, match, cancellationToken);
+        if (found is null) return NotFoundError.For<TEntity>(id!);
+        return new Outcome<TEntity>(found);
+    }
+#endif
+
     /// <summary>
     /// The entity with <paramref name="id"/> when its <see cref="ScopeKeyAttribute"/> key is <paramref name="owner"/>;
     /// otherwise a <see cref="NotFoundException"/>, so that a caller cannot tell another owner's rows from missing ones.
