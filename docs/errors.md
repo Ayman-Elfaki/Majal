@@ -141,3 +141,37 @@ app.UseExceptionHandler();
 ```
 
 The EShop sample does exactly this (`samples/EShop/Common/Errors`).
+
+## Errors as values (.NET 11)
+
+On .NET 11, Majal also offers its errors as values, through a C# 15 union, for code that would rather switch on an
+outcome than catch. It sits beside the exceptions; `Guard` and the generated code still throw.
+
+```csharp
+public union Outcome<T>(T, DomainError, NotFoundError);
+```
+
+| Type | Stands for |
+| --- | --- |
+| `DomainError(Code, Message, Kind)` | A `DomainException`; `Kind` is `Rule`, `Conflict` or `Forbidden`, and `Details` carries over |
+| `NotFoundError(Resource, Key)` | A `NotFoundException` |
+
+- `Outcome.Try(() => ...)` and `Outcome.TryAsync(...)` run code that throws Majal's exceptions and return an outcome;
+  any other exception still propagates.
+- `outcome.GetValueOrThrow()` turns an outcome back into the value or the exception it stands for, and
+  `DomainError.ToException()` / `NotFoundError.ToException()` give the exception itself.
+- `TryGetAsync(id)` is `GetAsync(id)` with the miss returned as a `NotFoundError`.
+
+A `switch` over an outcome must name every case, so a new case can't be forgotten:
+
+```csharp
+return await db.Orders.Include(o => o.LineItems).TryGetAsync(id, ct) switch
+{
+    Order order => Results.Ok(OrderDto.FromEntity(order)),
+    NotFoundError missing => Results.Problem(statusCode: 404, title: $"{missing.Resource} '{missing.Key}' was not found."),
+    DomainError error => Results.Problem(statusCode: 422, title: error.Message),
+    null => throw new InvalidOperationException(),   // a default outcome
+};
+```
+
+The EShop sample's `GET /orders/{id}` works this way.

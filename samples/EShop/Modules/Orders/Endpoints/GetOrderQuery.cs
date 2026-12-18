@@ -19,7 +19,7 @@ public static class GetOrderQuery
         {
             CreditCardPayment cc => new CreditCardPaymentDto(cc.CardholderName, cc.Last4Digits),
             PayPalPayment pp => new PayPalPaymentDto(pp.PayerEmail),
-            _ => throw new InvalidOperationException($"Unknown payment method type: {payment.GetType().Name}")
+            null => throw new InvalidOperationException("The order has no payment method."),
         };
     }
 
@@ -63,22 +63,30 @@ public static class GetOrderQuery
     [WolverineGet("/orders/{id:guid}")]
     public static async Task<IResult> Get(Guid id, [FromServices] EShopDbContext db, CancellationToken ct)
     {
-        // GetAsync throws NotFoundException, which DomainExceptionHandler turns into a 404.
-        var order = await db.Orders
+        // TryGetAsync returns the miss as a value (an Outcome<Order> union) instead of throwing NotFoundException, and
+        // the switch must name every case. GetAsync with DomainExceptionHandler gives the same 404 through an exception.
+        var outcome = await db.Orders
             .AsNoTracking()
-            .Include(o => o.Payment)
             .Include(o => o.LineItems)
-            .GetAsync(id, ct);
+            .TryGetAsync(id, ct);
 
-        return Results.Ok(new ResponseDto
+        return outcome switch
         {
-            Id = order.Id,
-            LineIds = order.LineItems.Select(l => l.Id),
-            Status = order.Status,
-            NextStates = order.Status.NextStates(),
-            Version = order.Version,
-            Timeline = order.Timeline,
-            Order = OrderDto.FromEntity(order)
-        });
+            Order order => Results.Ok(new ResponseDto
+            {
+                Id = order.Id,
+                LineIds = order.LineItems.Select(l => l.Id),
+                Status = order.Status,
+                NextStates = order.Status.NextStates(),
+                Version = order.Version,
+                Timeline = order.Timeline,
+                Order = OrderDto.FromEntity(order)
+            }),
+            NotFoundError missing => Results.Problem(statusCode: 404, title: $"{missing.Resource} '{missing.Key}' was not found.",
+                extensions: new Dictionary<string, object?> { ["code"] = "not_found" }),
+            DomainError error => Results.Problem(statusCode: 422, title: error.Message,
+                extensions: new Dictionary<string, object?> { ["code"] = error.Code }),
+            null => throw new InvalidOperationException("TryGetAsync always returns an order or an error."),
+        };
     }
 }

@@ -7,10 +7,11 @@
   -->
   <PropertyGroup>
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
-    <EfCoreVersion>10.0.11</EfCoreVersion>
     <!-- The EF Core runtime is built once per EF Core major version: net10.0 against EF Core 10, net11.0 against 11. -->
-    <EfCoreVersion Condition="'$(TargetFramework)' == 'net11.0'">11.0.1</EfCoreVersion>
+    <EfCoreVersion>10.0.11</EfCoreVersion>
+    <EfCore11Version>11.0.1</EfCore11Version>
     <AspNetCoreVersion>10.0.11</AspNetCoreVersion>
+    <AspNetCore11Version>11.0.1</AspNetCore11Version>
   </PropertyGroup>
   <ItemGroup Label="Roslyn">
     <PackageVersion Include="Microsoft.CodeAnalysis.CSharp" Version="4.8.0" />
@@ -36,6 +37,9 @@
     <PackageVersion Include="Scalar.AspNetCore" Version="2.16.20" />
     <PackageVersion Include="Swashbuckle.AspNetCore.SwaggerGen" Version="10.2.3" />
     <PackageVersion Include="WolverineFx.Http.FluentValidation" Version="5.39.1" />
+    <!-- Wolverine's runtime compiler pins Roslyn 5.0.0 while EF Core Design 11 brings 5.9.0; the mix breaks dotnet ef. -->
+    <PackageVersion Include="Microsoft.CodeAnalysis" Version="5.9.0" />
+    <PackageVersion Include="Microsoft.CodeAnalysis.Scripting" Version="5.9.0" />
   </ItemGroup>
   <ItemGroup Label="Testing">
     <PackageVersion Include="Microsoft.AspNetCore.Mvc.Testing" Version="$(AspNetCoreVersion)" />
@@ -43,5 +47,17 @@
     <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="18.9.0" />
     <PackageVersion Include="xunit.runner.visualstudio" Version="3.1.5" />
     <PackageVersion Include="xunit.v3" Version="3.2.2" />
+  </ItemGroup>
+  <!--
+    This file is imported before a single-target project sets TargetFramework, so a property condition on it would
+    only apply in multi-target inner builds. Item conditions are evaluated after every property, so the switch is here.
+  -->
+  <ItemGroup Label="net11.0" Condition="'$(TargetFramework)' == 'net11.0'">
+    <PackageVersion Update="Microsoft.EntityFrameworkCore" Version="$(EfCore11Version)" />
+    <PackageVersion Update="Microsoft.EntityFrameworkCore.Design" Version="$(EfCore11Version)" />
+    <PackageVersion Update="Microsoft.EntityFrameworkCore.Relational" Version="$(EfCore11Version)" />
+    <PackageVersion Update="Microsoft.EntityFrameworkCore.Sqlite" Version="$(EfCore11Version)" />
+    <PackageVersion Update="Microsoft.AspNetCore.OpenApi" Version="$(AspNetCore11Version)" />
+    <PackageVersion Update="Microsoft.AspNetCore.Mvc.Testing" Version="$(AspNetCore11Version)" />
   </ItemGroup>
 </Project>

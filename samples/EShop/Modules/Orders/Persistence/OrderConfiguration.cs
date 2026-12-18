@@ -12,10 +12,5 @@ internal class OrderConfiguration : IEntityTypeConfiguration<Order>
 
         builder.HasMany(o => o.LineItems)
             .WithOne();
-
-        builder.HasOne(o => o.Payment)
-            .WithOne()
-            .HasForeignKey<PaymentMethod>("OrderId")
-            .OnDelete(DeleteBehavior.Cascade);
     }
 }
