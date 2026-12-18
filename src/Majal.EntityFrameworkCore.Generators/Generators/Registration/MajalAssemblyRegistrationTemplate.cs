@@ -5,10 +5,12 @@ namespace Majal.Generators.Registration;
 public sealed class MajalAssemblyRegistrationTemplate(
     string assembly,
     string valueObjectExtensionsClass,
-    IReadOnlyList<MajalAssemblyRegistrationGenerator.Registration> registrations) : BaseTemplate
+    IReadOnlyList<MajalAssemblyRegistrationGenerator.Registration> registrations,
+    IReadOnlyList<string>? modules = null) : BaseTemplate
 {
     public override string TransformText()
     {
+        var hasModules = modules is { Count: > 0 };
         Clear();
         WriteFileHeader();
         WriteLines($$"""
@@ -32,9 +34,13 @@ public sealed class MajalAssemblyRegistrationTemplate(
         PushIndent();
         PushIndent();
         WriteLine("global::Majal.MajalModelContributorBuilderExtensions.AddModelContributor<ValueObjectModelContributor>(builder);");
-        if (registrations.Count > 0)
+        if (registrations.Count > 0 || hasModules)
         {
             WriteLine("var services = builder.Services;");
+        }
+
+        if (registrations.Count > 0)
+        {
             foreach (var registration in registrations)
             {
                 WriteLine("global::Microsoft.Extensions.DependencyInjection.Extensions.ServiceCollectionDescriptorExtensions.TryAddEnumerable(services,");
@@ -52,6 +58,18 @@ public sealed class MajalAssemblyRegistrationTemplate(
             }
         }
 
+        if (hasModules)
+        {
+            using (Block("if (!global::System.Linq.Enumerable.Any(services, static d => d.ServiceType == typeof(ModulesRegisteredMarker)))"))
+            {
+                WriteLine("services.Add(global::Microsoft.Extensions.DependencyInjection.ServiceDescriptor.Singleton<ModulesRegisteredMarker, ModulesRegisteredMarker>());");
+                foreach (var module in modules!)
+                {
+                    WriteLine($"{module}.ConfigureServices(services);");
+                }
+            }
+        }
+
         WriteLine("return builder;");
         PopIndent();
         WriteLines($$"""
@@ -65,6 +83,16 @@ public sealed class MajalAssemblyRegistrationTemplate(
                         {{valueObjectExtensionsClass}}.RegisterValueObjectsConventions(configurationBuilder);
                 }
             """);
+        if (hasModules)
+        {
+            WriteLines("""
+
+                    private sealed class ModulesRegisteredMarker
+                    {
+                    }
+                """);
+        }
+
         PopIndent();
         WriteLine("}");
 

@@ -14,9 +14,10 @@ public sealed class TableNamingAttribute : Attribute
     public bool SnakeCase { get; set; } = true;
 
     /// <summary>
-    /// Gets or sets whether the last word is made plural with English rules (<c>category</c> to <c>categories</c>,
-    /// <c>box</c> to <c>boxes</c>). Defaults to <see langword="true"/>. Irregular words need <c>[Table]</c>, <c>ToTable</c>
-    /// or the EF Core package's <c>TableNamingOptions.Pluralize</c>.
+    /// Gets or sets whether the last word is made plural using Humanizer English pluralization (<c>category</c> to
+    /// <c>categories</c>, <c>box</c> to <c>boxes</c>, <c>person</c> to <c>people</c>). Defaults to <see langword="true"/>.
+    /// Domain-specific overrides can use <c>[Table]</c>, <c>ToTable</c>, or the EF Core package's
+    /// <c>TableNamingOptions.Pluralize</c>.
     /// </summary>
     public bool Plural { get; set; } = true;
 }

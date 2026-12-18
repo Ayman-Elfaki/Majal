@@ -27,6 +27,8 @@ public sealed class EShopDbContext(
 
     public DbSet<Announcement> Announcements => Set<Announcement>();
 
+    public DbSet<StoreSetting> StoreSettings => Set<StoreSetting>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);

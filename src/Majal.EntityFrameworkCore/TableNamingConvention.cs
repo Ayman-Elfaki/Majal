@@ -64,15 +64,29 @@ public sealed class TableNamingConvention : global::Microsoft.EntityFrameworkCor
         var tick = typeName.IndexOf('`');
         if (tick >= 0) typeName = typeName.Substring(0, tick);
 
-        var words = Words(typeName);
+        string result;
         if (naming.Plural)
         {
-            var last = words[words.Count - 1];
-            words[words.Count - 1] = pluralize?.Invoke(last) ?? Plural(last);
+            if (pluralize is not null)
+            {
+                var words = Words(typeName);
+                var last = words[words.Count - 1];
+                words[words.Count - 1] = pluralize(last) ?? global::Humanizer.InflectorExtensions.Pluralize(last, inputIsKnownToBeSingular: false);
+                result = string.Concat(words);
+            }
+            else
+            {
+                result = global::Humanizer.InflectorExtensions.Pluralize(typeName, inputIsKnownToBeSingular: false);
+            }
         }
+        else
+        {
+            result = typeName;
+        }
+
         return naming.SnakeCase
-            ? string.Join("_", global::System.Linq.Enumerable.Select(words, w => w.ToLowerInvariant()))
-            : string.Concat(words);
+            ? global::Humanizer.InflectorExtensions.Underscore(result)
+            : result;
     }
 
     private static bool Overrides(global::Microsoft.EntityFrameworkCore.Metadata.ConfigurationSource? source) =>
@@ -85,15 +99,36 @@ public sealed class TableNamingConvention : global::Microsoft.EntityFrameworkCor
             return own.Schema;
 
         var ns = clrType.Namespace ?? string.Empty;
-        DatabaseSchemaAttribute? best = null;
+        string? bestSchema = null;
+        var bestLength = -1;
+        var bestFromExplicit = false;
+
         foreach (DatabaseSchemaAttribute candidate in global::System.Attribute.GetCustomAttributes(clrType.Assembly, typeof(DatabaseSchemaAttribute)))
         {
             if (candidate.Namespace is not { Length: > 0 } scope) continue;
             if (ns != scope && !ns.StartsWith(scope + ".", global::System.StringComparison.Ordinal)) continue;
-            if (best is null || scope.Length > best.Namespace!.Length) best = candidate;
+            if (scope.Length > bestLength || (scope.Length == bestLength && !bestFromExplicit))
+            {
+                bestSchema = candidate.Schema;
+                bestLength = scope.Length;
+                bestFromExplicit = true;
+            }
         }
 
-        return best?.Schema;
+        foreach (ModuleAttribute candidate in global::System.Attribute.GetCustomAttributes(clrType.Assembly, typeof(ModuleAttribute)))
+        {
+            if (candidate.Schema is not { Length: > 0 } schema) continue;
+            if (candidate.Namespace is not { Length: > 0 } scope) continue;
+            if (ns != scope && !ns.StartsWith(scope + ".", global::System.StringComparison.Ordinal)) continue;
+            if (scope.Length > bestLength)
+            {
+                bestSchema = schema;
+                bestLength = scope.Length;
+                bestFromExplicit = false;
+            }
+        }
+
+        return bestSchema;
     }
 
     private static global::System.Collections.Generic.List<string> Words(string name)
@@ -111,17 +146,5 @@ public sealed class TableNamingConvention : global::Microsoft.EntityFrameworkCor
 
         words.Add(name.Substring(start));
         return words;
-    }
-
-    private static string Plural(string word)
-    {
-        var lower = word.ToLowerInvariant();
-        if (lower.EndsWith("s", global::System.StringComparison.Ordinal) || lower.EndsWith("x", global::System.StringComparison.Ordinal) ||
-            lower.EndsWith("z", global::System.StringComparison.Ordinal) || lower.EndsWith("ch", global::System.StringComparison.Ordinal) ||
-            lower.EndsWith("sh", global::System.StringComparison.Ordinal))
-            return word + "es";
-        if (lower.Length > 1 && lower[lower.Length - 1] == 'y' && "aeiou".IndexOf(lower[lower.Length - 2]) < 0)
-            return word.Substring(0, word.Length - 1) + "ies";
-        return word + "s";
     }
 }

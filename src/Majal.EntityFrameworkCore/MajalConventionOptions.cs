@@ -57,10 +57,13 @@ public enum MajalConventions
     /// </summary>
     Unions = 1 << 13,
 
+    /// <summary><see cref="ModuleSettingsConvention"/>: maps <see cref="ModuleSettingRecord{TScopeKey}"/> entities to <c>settings</c> tables.</summary>
+    ModuleSettings = 1 << 14,
+
     /// <summary>Every convention.</summary>
     All = Model | VersionToken | EnumsAsNames | LocalizedValues | EncapsulatedCollections | DeclaredMaxLengths |
           InferredIndexes | TableNaming | SoftDeleteFilter | SoftDeleteUniqueIndexes | ValueConversions | ScopeFilters |
-          TranslationFilter | Unions,
+          TranslationFilter | Unions | ModuleSettings,
 }
 
 /// <summary>
@@ -84,6 +87,9 @@ public sealed class MajalConventionOptions
 
     /// <summary>Gets how <c>UnionConvention</c> stores union properties (.NET 11).</summary>
     public UnionStorageOptions Unions { get; } = new();
+
+    /// <summary>Gets how <see cref="ModuleSettingsConvention"/> stores module settings rows.</summary>
+    public ModuleSettingsOptions ModuleSettings { get; } = new();
 
     /// <summary>Whether <paramref name="convention"/> is on.</summary>
     public bool Uses(MajalConventions convention) => (Conventions & convention) == convention;
@@ -188,4 +194,17 @@ public sealed class TableNamingOptions
     /// <see langword="null"/> for Majal's English rules: <c>word => word == "Sms" ? word : null</c>.
     /// </summary>
     public global::System.Func<string, string?>? Pluralize { get; set; }
+}
+
+/// <summary>How <see cref="ModuleSettingsConvention"/> stores <see cref="ModuleSettingRecord{TScopeKey}"/> rows.</summary>
+public sealed class ModuleSettingsOptions
+{
+    /// <summary>
+    /// Gets or sets the store type of the <c>payload</c> column, such as <c>"jsonb"</c> on PostgreSQL; the provider's
+    /// text type when <see langword="null"/>.
+    /// </summary>
+    public string? ColumnType { get; set; }
+
+    /// <summary>Gets or sets the serializer options; System.Text.Json's web defaults when <see langword="null"/>.</summary>
+    public global::System.Text.Json.JsonSerializerOptions? JsonOptions { get; set; }
 }

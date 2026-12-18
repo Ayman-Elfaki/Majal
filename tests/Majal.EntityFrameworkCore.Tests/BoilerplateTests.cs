@@ -398,6 +398,11 @@ public sealed class BoilerplateTests : IDisposable
     [InlineData("Day", "days")]
     [InlineData("Address", "addresses")]
     [InlineData("HTTPRequest", "http_requests")]
+    [InlineData("Person", "people")]
+    [InlineData("SalesPerson", "sales_people")]
+    [InlineData("Child", "children")]
+    [InlineData("Status", "statuses")]
+    [InlineData("Analysis", "analyses")]
     public void TableName_IsSnakeCasePlural(string type, string table) =>
         Assert.Equal(table, TableNamingConvention.TableName(type, new TableNamingAttribute()));
 

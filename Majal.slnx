@@ -19,6 +19,7 @@
         <File Path="docs/errors.md" />
         <File Path="docs/getting-started.md" />
         <File Path="docs/majal.skill.md" />
+        <File Path="docs/modules.md" />
         <File Path="docs/sortables.md" />
         <File Path="docs/state-machines.md" />
         <File Path="docs/timelines.md" />

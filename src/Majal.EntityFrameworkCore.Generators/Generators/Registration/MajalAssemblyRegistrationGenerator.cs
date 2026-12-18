@@ -18,6 +18,7 @@ public sealed class MajalAssemblyRegistrationGenerator : IIncrementalGenerator
 
     private const string ServiceCollection = "Microsoft.Extensions.DependencyInjection.IServiceCollection";
     private const string MajalBuilder = "Majal.IMajalBuilder";
+    private const string MajalModuleInterface = "Majal.IMajalModule";
 
     public void Initialize(IncrementalGeneratorInitializationContext context)
     {
@@ -30,6 +31,41 @@ public sealed class MajalAssemblyRegistrationGenerator : IIncrementalGenerator
             .SelectMany(static (r, _) => r)
             .WithTrackingName(System.Runtime.CompilerServices.TrackingNames.Extract)
             .Collect();
+
+        var modules = context.CompilationProvider.Select(static (compilation, _) =>
+        {
+            var serviceCollection = compilation.GetTypeByMetadataName(ServiceCollection);
+            if (serviceCollection is null || compilation.GetTypeByMetadataName(MajalBuilder) is null)
+                return new EquatableList<string>([]);
+
+            var moduleInterface = compilation.GetTypeByMetadataName(MajalModuleInterface);
+            var moduleAttr = compilation.GetTypeByMetadataName(KnownAttributes.Module);
+            var graph = ModuleGraph.Create(compilation);
+
+            var found = new List<(string? ModuleName, string TypeName)>();
+            var seenTypes = new HashSet<string>(StringComparer.Ordinal);
+            CollectModules(compilation.Assembly.GlobalNamespace, serviceCollection, moduleInterface, moduleAttr, graph, found, seenTypes);
+            if (found.Count == 0)
+                return new EquatableList<string>([]);
+
+            var byModuleName = found
+                .Where(f => f.ModuleName is not null)
+                .GroupBy(f => f.ModuleName!, StringComparer.Ordinal)
+                .ToDictionary(g => g.Key, g => g.Select(x => x.TypeName).OrderBy(x => x, StringComparer.Ordinal).ToList(), StringComparer.Ordinal);
+
+            var ordered = new List<string>(found.Count);
+            foreach (var name in graph.TopologicalOrder(byModuleName.Keys))
+            {
+                ordered.AddRange(byModuleName[name]);
+            }
+
+            foreach (var ungrouped in found.Where(f => f.ModuleName is null).Select(f => f.TypeName).OrderBy(x => x, StringComparer.Ordinal))
+            {
+                ordered.Add(ungrouped);
+            }
+
+            return new EquatableList<string>(ordered);
+        }).WithTrackingName(System.Runtime.CompilerServices.TrackingNames.Resolve);
 
         var target = context.CompilationProvider.Select(static (compilation, _) =>
         {
@@ -44,9 +80,9 @@ public sealed class MajalAssemblyRegistrationGenerator : IIncrementalGenerator
             return (AssemblyIdentifier: (string?)assemblyIdentifier, ValueObjectExtensionsClass: (string?)className);
         }).WithTrackingName(System.Runtime.CompilerServices.TrackingNames.Options);
 
-        context.RegisterSourceOutput(reactions.Combine(target), static (ctx, source) =>
+        context.RegisterSourceOutput(reactions.Combine(modules).Combine(target), static (ctx, source) =>
         {
-            var (registrations, (assemblyIdentifier, valueObjectExtensionsClass)) = source;
+            var ((registrations, moduleTypes), (assemblyIdentifier, valueObjectExtensionsClass)) = source;
             if (assemblyIdentifier is null || valueObjectExtensionsClass is null) return;
 
             var ordered = registrations.IsDefaultOrEmpty
@@ -58,9 +94,83 @@ public sealed class MajalAssemblyRegistrationGenerator : IIncrementalGenerator
 
             ctx.AddSource("MajalAssemblyRegistration.g.cs",
                 SourceText.From(
-                    new MajalAssemblyRegistrationTemplate(assemblyIdentifier, valueObjectExtensionsClass, ordered).TransformText(),
+                    new MajalAssemblyRegistrationTemplate(assemblyIdentifier, valueObjectExtensionsClass, ordered, moduleTypes.ToList()).TransformText(),
                     Encoding.UTF8));
         });
+    }
+
+    private static void CollectModules(
+        INamespaceSymbol ns,
+        INamedTypeSymbol serviceCollection,
+        INamedTypeSymbol? moduleInterface,
+        INamedTypeSymbol? moduleAttr,
+        ModuleGraph graph,
+        List<(string? ModuleName, string TypeName)> found,
+        HashSet<string> seenTypes)
+    {
+        foreach (var type in ns.GetTypeMembers())
+        {
+            CollectModuleType(type, serviceCollection, moduleInterface, moduleAttr, graph, found, seenTypes);
+        }
+
+        foreach (var childNs in ns.GetNamespaceMembers())
+        {
+            CollectModules(childNs, serviceCollection, moduleInterface, moduleAttr, graph, found, seenTypes);
+        }
+    }
+
+    private static void CollectModuleType(
+        INamedTypeSymbol type,
+        INamedTypeSymbol serviceCollection,
+        INamedTypeSymbol? moduleInterface,
+        INamedTypeSymbol? moduleAttr,
+        ModuleGraph graph,
+        List<(string? ModuleName, string TypeName)> found,
+        HashSet<string> seenTypes)
+    {
+        if (!type.IsGenericType && IsReachable(type))
+        {
+            var implementsInterface = moduleInterface is not null &&
+                type.AllInterfaces.Any(i => SymbolEqualityComparer.Default.Equals(i, moduleInterface));
+            var hasModuleAttribute = moduleAttr is not null &&
+                type.GetAttributes().Any(a => SymbolEqualityComparer.Default.Equals(a.AttributeClass, moduleAttr));
+
+            if ((implementsInterface || hasModuleAttribute) && HasConfigureServicesMethod(type, serviceCollection))
+            {
+                var fqName = type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+                if (seenTypes.Add(fqName))
+                {
+                    var moduleInfo = graph.Modules.FirstOrDefault(m => SymbolEqualityComparer.Default.Equals(m.ClassSymbol, type));
+                    found.Add((moduleInfo?.Name, fqName));
+                }
+            }
+        }
+
+        foreach (var nested in type.GetTypeMembers())
+        {
+            CollectModuleType(nested, serviceCollection, moduleInterface, moduleAttr, graph, found, seenTypes);
+        }
+    }
+
+    private static bool HasConfigureServicesMethod(INamedTypeSymbol type, INamedTypeSymbol serviceCollection)
+    {
+        foreach (var member in type.GetMembers("ConfigureServices"))
+        {
+            if (member is IMethodSymbol
+                {
+                    IsStatic: true,
+                    ReturnsVoid: true,
+                    Arity: 0,
+                    Parameters.Length: 1,
+                    DeclaredAccessibility: Accessibility.Public or Accessibility.Internal or Accessibility.ProtectedOrInternal
+                } method &&
+                SymbolEqualityComparer.Default.Equals(method.Parameters[0].Type, serviceCollection))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static EquatableList<Registration> Registrations(INamedTypeSymbol? type)

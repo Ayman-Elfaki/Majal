@@ -14,3 +14,7 @@ MJ018   | Design   | Info     | EntityEncapsulationAnalyzer
 MJ019   | Usage    | Error    | MajalDiagnostics (generators)
 MJ020   | Usage    | Error    | MajalDiagnostics (generators)
 MJ021   | Design   | Info     | AggregateReferenceAnalyzer
+MJ022   | Design   | Warning  | ModuleBoundaryAnalyzer
+MJ023   | Usage    | Error    | ModuleBoundaryAnalyzer
+MJ024   | Design   | Warning  | ModuleBoundaryAnalyzer
+MJ026   | Usage    | Error    | ModuleBoundaryAnalyzer

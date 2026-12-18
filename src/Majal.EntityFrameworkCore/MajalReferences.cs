@@ -123,11 +123,11 @@ public static class MajalReferences
                 .Invoke(null, [set, typedIds, cancellationToken])!;
             if (await check.ConfigureAwait(false)) continue;
 
-            var name = Words(reference.EntityType.Name);
+            var name = global::Humanizer.StringHumanizeExtensions.Humanize(reference.EntityType.Name, global::Humanizer.LetterCasing.LowerCase);
             var message = reference.IsCollection
                 ? $"One or more of the chosen {name} records do not exist."
                 : $"The chosen {name} does not exist.";
-            var missing = new MissingReference(entity, reference, "unknown_" + name.Replace(' ', '_'), message);
+            var missing = new MissingReference(entity, reference, "unknown_" + global::Humanizer.InflectorExtensions.Underscore(reference.EntityType.Name), message);
             throw onMissing?.Invoke(missing)
                   ?? (context as IMissingReferenceErrors)?.MissingReference(missing)
                   ?? new DomainException(missing.Message, missing.Code);
@@ -200,19 +200,5 @@ public static class MajalReferences
         }
 
         return null;
-    }
-
-    private static string Words(string name)
-    {
-        var builder = new global::System.Text.StringBuilder(name.Length + 4);
-        for (var i = 0; i < name.Length; i++)
-        {
-            var c = name[i];
-            if (char.IsUpper(c) && i > 0 && (char.IsLower(name[i - 1]) || (i + 1 < name.Length && char.IsLower(name[i + 1]))))
-                builder.Append(' ');
-            builder.Append(char.ToLowerInvariant(c));
-        }
-
-        return builder.ToString();
     }
 }

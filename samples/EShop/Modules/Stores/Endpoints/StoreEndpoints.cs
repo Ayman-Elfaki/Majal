@@ -1,4 +1,5 @@
 using EShop.Modules.Stores.Entities;
+using EShop.Modules.Stores.Services;
 using EShop.Persistence;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -122,5 +123,52 @@ public static class StoreEndpoints
             a.Summary,
             a.CreatedAt
         }));
+    }
+
+    public sealed record SaveStorefrontSettingsRequest(bool AcceptingOrders, int MaxCartItems, uint? ExpectedVersion);
+
+    [Tags("Stores")]
+    [WolverineGet("/stores/settings")]
+    public static async Task<IResult> GetStorefrontSettings(
+        [FromQuery] Guid? storeId,
+        [FromServices] StoreSettingsStore settings,
+        CancellationToken ct)
+    {
+        var result = await settings.GetForEditAsync<StorefrontSettings>(ct, storeId);
+        return Results.Ok(new
+        {
+            result.Values.AcceptingOrders,
+            result.Values.MaxCartItems,
+            result.Version,
+            result.IsOverridden,
+            result.UpdatedAt
+        });
+    }
+
+    [Tags("Stores")]
+    [WolverinePut("/stores/settings")]
+    public static async Task<IResult> SaveStorefrontSettings(
+        SaveStorefrontSettingsRequest request,
+        [FromQuery] Guid? storeId,
+        [FromServices] StoreSettingsStore settings,
+        [FromServices] EShopDbContext db,
+        CancellationToken ct)
+    {
+        var saved = await settings.SaveAsync(
+            new StorefrontSettings(request.AcceptingOrders, request.MaxCartItems),
+            ct,
+            request.ExpectedVersion,
+            storeId);
+        await db.SaveChangesAsync(ct);
+
+        var updated = await settings.GetForEditAsync<StorefrontSettings>(ct, storeId);
+        return Results.Ok(new
+        {
+            saved.AcceptingOrders,
+            saved.MaxCartItems,
+            updated.Version,
+            updated.IsOverridden,
+            updated.UpdatedAt
+        });
     }
 }

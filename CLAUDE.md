@@ -59,7 +59,7 @@ The generated model follows the Hotel project's domain kernel:
   tie breaker, and nullable keys are refused.
 - **Edge cases are pinned by tests** in `tests/Majal.EntityFrameworkCore.Tests/DesignGapTests.cs`: reaction retries and
   re-entrant saves, scope writes, pooling, double registration, soft-delete cascades and uniqueness.
-- **No new package dependencies.** `Majal.Abstractions` has zero external dependencies; `Majal.EntityFrameworkCore` depends only on `Majal.Abstractions` and EF Core; `Majal.AspNetCore` and `Majal.DataProtection` isolate ASP.NET Core and Data Protection integrations.
+- **No unexpected package dependencies.** `Majal.Abstractions` has zero external dependencies; `Majal.EntityFrameworkCore` depends only on `Majal.Abstractions`, EF Core, and `Humanizer.Core`; `Majal.AspNetCore` and `Majal.DataProtection` isolate ASP.NET Core and Data Protection integrations.
 - **No EF Core attributes in generated code.** Mapping lives in `MajalModelConvention` and the other conventions, so
   the generated members compile in any project, EF Core or not.
 

@@ -80,4 +80,5 @@ Explore the detailed guides for each component:
 - [State Machines Guide](state-machines.md)
 - [Timelines Guide](timelines.md)
 - [Domain Errors Guide](errors.md)
+- [Modules Guide](modules.md)
 - [EF Core Integration](ef-core.md)

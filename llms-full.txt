@@ -222,6 +222,7 @@ Explore the detailed guides for each component:
 - [State Machines Guide](#state-machines-guide)
 - [Timelines Guide](#timelines-guide)
 - [Domain Errors Guide](#domain-errors-guide)
+- [Modules Guide](modules.md)
 - [EF Core Integration](#ef-core-integration)
 
 ---
@@ -1878,19 +1879,21 @@ Opt in with assembly attributes in the project that declares the entities, and `
 public sealed partial class LoginAttempt;
 ```
 
-`TableNamingConvention` names each root entity's table snake_case and plural (English rules: `category` to
-`categories`, `box` to `boxes`); set `SnakeCase = false` or `Plural = false` to change that. A schema comes from the
+`TableNamingConvention` names each root entity's table snake_case and plural using `Humanizer.Core` (`category` to
+`categories`, `box` to `boxes`, `person` to `people`, `analysis` to `analyses`); set `SnakeCase = false` or `Plural = false` to change that. A schema comes from the
 entity's own `[DatabaseSchema]`, otherwise from the longest matching namespace. Explicit configuration (`ToTable`,
 `[Table]`) wins, derived types in a hierarchy keep their root's table, and views, SQL queries, functions, owned and
 shared-type entities are left alone. Name one entity's table with `[Table("sms")]` (it keeps the schema from
 `[DatabaseSchema]`; when entities in different schemas share a table name, as one `settings` table per module, give
 the schema too, `[Table("settings", Schema = "billing")]`, or EF Core first sees them as one shared table and marks
-their columns as generated on update), or give the plurals of irregular words in `options.Tables.Pluralize`, which is handed the last word
-of the type name as spelled there and returns `null` for the English rules:
+their columns as generated on update), or override specific words in `options.Tables.Pluralize`, which is handed the last word
+of the type name as spelled there and returns `null` to fall back to Humanizer:
 
 ```csharp
 majal.Tables.Pluralize = word => word switch { "Person" => "People", "Sms" => "Sms", _ => null };
 ```
+
+For modular monoliths, `[Module(Schema = "...")]` declares schemas, dependencies, and automatic DI registration in one place; see the [Modules Guide](modules.md).
 
 ## Saving: `MajalSaveChangesInterceptor`
 

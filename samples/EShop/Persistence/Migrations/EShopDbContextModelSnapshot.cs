@@ -16,7 +16,7 @@ partial class EShopDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261218192216_AllMajalFeatures";
+    public override string LastMigrationId => "20261218202023_ModuleSettings";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -367,6 +367,43 @@ partial class EShopDbContextModelSnapshot : ModelSnapshot
                     .IsUnique();
 
                 b.ToTable("stores", "stores");
+            });
+
+        modelBuilder.Entity("EShop.Modules.Stores.Entities.StoreSetting", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("TEXT");
+
+                b.Property<DateTimeOffset>("CreatedAt")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("PayloadJson")
+                    .IsRequired()
+                    .HasColumnType("TEXT")
+                    .HasColumnName("payload");
+
+                b.Property<Guid?>("ScopeKey")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("SectionKey")
+                    .IsRequired()
+                    .HasMaxLength(80)
+                    .HasColumnType("TEXT");
+
+                b.Property<DateTimeOffset>("UpdatedAt")
+                    .HasColumnType("TEXT");
+
+                b.Property<uint>("Version")
+                    .IsConcurrencyToken()
+                    .HasColumnType("INTEGER");
+
+                b.HasKey("Id");
+
+                b.HasIndex("SectionKey", "ScopeKey")
+                    .IsUnique()
+                    .HasDatabaseName("ix_settings_section_scope");
+
+                b.ToTable("settings", "stores");
             });
 
         modelBuilder.Entity("EShop.Modules.Products.Entities.DigitalProduct", b =>

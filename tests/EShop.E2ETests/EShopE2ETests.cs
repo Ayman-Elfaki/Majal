@@ -672,4 +672,42 @@ public class EShopE2ETests : IClassFixture<EShopApplicationFactory>
         Assert.Equal(HttpStatusCode.UnprocessableEntity, dup.StatusCode);
         Assert.Equal("duplicate_category_name", (await dup.Content.ReadFromJsonAsync<JsonObject>(ct))!["code"]!.GetValue<string>());
     }
+
+    [Fact]
+    public async Task StorefrontSettings_DefaultGlobalOverrideAndFallback_Success()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var storeId = Guid.NewGuid();
+        var otherStoreId = Guid.NewGuid();
+
+        // Default before any row is saved.
+        var initial = await _client.GetFromJsonAsync<JsonObject>("/stores/settings", ct);
+        Assert.True(initial!["acceptingOrders"]!.GetValue<bool>());
+        Assert.Equal(20, initial["maxCartItems"]!.GetValue<int>());
+        Assert.Equal(0u, initial["version"]!.GetValue<uint>());
+        Assert.False(initial["isOverridden"]!.GetValue<bool>());
+
+        // Save global settings.
+        var saveGlobal = await _client.PutAsJsonAsync("/stores/settings", new { AcceptingOrders = false, MaxCartItems = 10, ExpectedVersion = (uint?)null }, ct);
+        Assert.Equal(HttpStatusCode.OK, saveGlobal.StatusCode);
+
+        var global = await _client.GetFromJsonAsync<JsonObject>("/stores/settings", ct);
+        Assert.False(global!["acceptingOrders"]!.GetValue<bool>());
+        Assert.Equal(10, global["maxCartItems"]!.GetValue<int>());
+
+        // Unoverridden store falls back to global.
+        var fallback = await _client.GetFromJsonAsync<JsonObject>($"/stores/settings?storeId={otherStoreId}", ct);
+        Assert.False(fallback!["acceptingOrders"]!.GetValue<bool>());
+        Assert.Equal(10, fallback["maxCartItems"]!.GetValue<int>());
+        Assert.False(fallback["isOverridden"]!.GetValue<bool>());
+
+        // Save store-specific override.
+        var saveOverride = await _client.PutAsJsonAsync($"/stores/settings?storeId={storeId}", new { AcceptingOrders = true, MaxCartItems = 50, ExpectedVersion = (uint?)null }, ct);
+        Assert.Equal(HttpStatusCode.OK, saveOverride.StatusCode);
+
+        var overridden = await _client.GetFromJsonAsync<JsonObject>($"/stores/settings?storeId={storeId}", ct);
+        Assert.True(overridden!["acceptingOrders"]!.GetValue<bool>());
+        Assert.Equal(50, overridden["maxCartItems"]!.GetValue<int>());
+        Assert.True(overridden["isOverridden"]!.GetValue<bool>());
+    }
 }

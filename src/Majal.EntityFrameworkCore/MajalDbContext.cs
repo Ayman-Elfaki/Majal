@@ -322,6 +322,8 @@ public static class MajalEfCoreExtensions
             configurationBuilder.Conventions.Add(_ => new InferredIndexConvention(options.Indexes));
         if (options.Uses(MajalConventions.TableNaming))
             configurationBuilder.Conventions.Add(_ => new TableNamingConvention(options.Tables));
+        if (options.Uses(MajalConventions.ModuleSettings))
+            configurationBuilder.Conventions.Add(_ => new ModuleSettingsConvention(options.ModuleSettings));
         if (options.Uses(MajalConventions.SoftDeleteFilter))
             configurationBuilder.Conventions.Add(_ => new SoftDeleteFilterConvention());
         if (options.Uses(MajalConventions.SoftDeleteUniqueIndexes))

@@ -1,7 +1,2 @@
 [assembly: TranslatableOptions("ar", "en")]
 [assembly: TableNaming]
-[assembly: DatabaseSchema("categories", Namespace = "EShop.Modules.Categories")]
-[assembly: DatabaseSchema("catalog", Namespace = "EShop.Modules.Products")]
-[assembly: DatabaseSchema("customers", Namespace = "EShop.Modules.Customers")]
-[assembly: DatabaseSchema("orders", Namespace = "EShop.Modules.Orders")]
-[assembly: DatabaseSchema("stores", Namespace = "EShop.Modules.Stores")]

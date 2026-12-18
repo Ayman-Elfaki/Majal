@@ -1,7 +1,7 @@
 using EShop.Modules.Orders.Events;
 using EShop.Persistence;
 
-namespace EShop.Modules.Customers.Reactions;
+namespace EShop.Modules.Orders.Reactions;
 
 /// <summary>
 /// An <see cref="IDomainEventReaction{TEvent, TContext}"/>: runs inside the save that placed the order and is handed
