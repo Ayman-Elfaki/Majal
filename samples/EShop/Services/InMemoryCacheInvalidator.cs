@@ -5,6 +5,7 @@ namespace EShop.Services;
 /// <summary>
 /// Logs and records cache tags invalidated by <see cref="CachedAttribute"/> entities after commit.
 /// </summary>
+[Singleton, Singleton<ICacheInvalidator>]
 public sealed class InMemoryCacheInvalidator(ILogger<InMemoryCacheInvalidator> logger) : ICacheInvalidator
 {
     private readonly ConcurrentQueue<string> _invalidatedTags = new();

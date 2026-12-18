@@ -1,6 +1,6 @@
 <Project>
     <PropertyGroup>
-        <PackageVersion>1.0.0-alpha.75</PackageVersion>
+        <PackageVersion>1.0.0-alpha.77</PackageVersion>
         <Authors>Ayman Elfaki</Authors>
         <RepositoryType>git</RepositoryType>
         <RepositoryUrl>https://github.com/Ayman-Elfaki/Majal</RepositoryUrl>

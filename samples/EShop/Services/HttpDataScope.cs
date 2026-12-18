@@ -4,6 +4,7 @@ namespace EShop.Services;
 /// Reads the caller's allowed store ids from the optional <c>X-Store-Id</c> header (comma-separated GUIDs).
 /// Defaults to <see cref="DataScope{TKey}.Unrestricted"/> when omitted.
 /// </summary>
+[Scoped<IDataScope<Guid>>]
 public sealed class HttpDataScope(IHttpContextAccessor accessor) : IDataScope<Guid>
 {
     public const string HeaderName = "X-Store-Id";

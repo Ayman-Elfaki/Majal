@@ -1,5 +1,4 @@
 using System.Collections.Concurrent;
-using System.ComponentModel;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -10,54 +9,32 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Majal.EntityFrameworkCore.Tests.ModuleFixtures.Billing
 {
-    public sealed class BillingSetting : ModuleSettingRecord<Guid?>
-    {
-        private BillingSetting()
-        {
-        }
-
-        private BillingSetting(string sectionKey, Guid? scopeKey, string payloadJson)
-            : base(sectionKey, scopeKey, payloadJson)
-        {
-        }
-
-        public static BillingSetting Create(string sectionKey, Guid? scopeKey, string payloadJson) =>
-            new(sectionKey, scopeKey, payloadJson);
-    }
-
     public sealed class InvoiceEntity
     {
         public Guid Id { get; set; }
     }
 
-    [SettingSection("payments", SupportsScopeOverride = true)]
-    [ImmutableObject(true)]
-    public sealed record PaymentSettings(bool OnlineEnabled, int MaxRetries) : ISettingSection<PaymentSettings>
+    [Settings("payments", Scoped = true)]
+    public sealed record PaymentSettings(bool OnlineEnabled = true, int MaxRetries = 3)
     {
-        public static PaymentSettings Default => new(true, 3);
-
-        public PaymentSettings Validated()
-        {
+        public void Validate() =>
             Guard.Against(MaxRetries < 0, "MaxRetries cannot be negative.", "invalid_max_retries");
-            return this;
-        }
     }
 
-    [SettingSection("wallets")]
-    [ImmutableObject(true)]
-    public sealed record WalletSettings(bool Enabled) : ISettingSection<WalletSettings>
+    [Settings("wallets")]
+    public sealed record WalletSettings(bool Enabled = false);
+}
+
+namespace Majal.EntityFrameworkCore.Tests.ModuleFixtures.DiCatalog
+{
+    public sealed record ModuleOrderEntry(string Name);
+
+    [Module("DiCatalog")]
+    public static class DiCatalogModule
     {
-        public static WalletSettings Default => new(false);
-        public WalletSettings Validated() => this;
+        public static void ConfigureServices(IServiceCollection services) =>
+            services.AddSingleton(new ModuleOrderEntry("Catalog"));
     }
-
-    public sealed class BillingSettingsStore(DbContext db, IMajalSettingsCache? cache = null)
-        : ModuleSettingsStore<BillingSetting, Guid?>(db, "billing", cache)
-    {
-        protected override BillingSetting CreateEntity(string sectionKey, Guid? scopeKey, string payloadJson) =>
-            BillingSetting.Create(sectionKey, scopeKey, payloadJson);
-    }
-
 }
 
 namespace Majal.EntityFrameworkCore.Tests.ModuleFixtures.DiBilling
@@ -69,21 +46,6 @@ namespace Majal.EntityFrameworkCore.Tests.ModuleFixtures.DiBilling
     {
         public static void ConfigureServices(IServiceCollection services) =>
             services.AddSingleton(new ModuleOrderEntry("Billing"));
-    }
-}
-
-namespace Majal.EntityFrameworkCore.Tests.ModuleFixtures.DiCatalog
-{
-    public sealed record ModuleOrderEntry(string Name);
-}
-
-namespace Majal.EntityFrameworkCore.Tests.ModuleFixtures.DiCatalog
-{
-    [Module("DiCatalog")]
-    public static class DiCatalogModule
-    {
-        public static void ConfigureServices(IServiceCollection services) =>
-            services.AddSingleton(new ModuleOrderEntry("Catalog"));
     }
 }
 
@@ -127,127 +89,168 @@ namespace Majal.EntityFrameworkCore.Tests
         }
 
         [Fact]
-        public void ModuleSettingsConvention_MapsSettingsTableColumnsAndUniqueIndex()
+        public void SettingsConvention_AutoRegistersMajalSettingEntry_WithoutDbSet()
         {
             using var db = CreateContext();
-            var entity = db.Model.FindEntityType(typeof(BillingSetting))!;
+            var entity = db.Model.FindEntityType(typeof(MajalSettingEntry))!;
 
-            Assert.Equal("settings", entity.GetTableName());
-            Assert.Equal("billing", entity.GetSchema());
+            Assert.Equal("majal_settings", entity.GetTableName());
 
-            var sectionKey = entity.FindProperty(nameof(BillingSetting.SectionKey))!;
-            Assert.Equal(ModuleSettingRecord.MaxSectionKeyLength, sectionKey.GetMaxLength());
+            var module = entity.FindProperty(nameof(MajalSettingEntry.Module))!;
+            Assert.Equal(MajalSettingEntry.MaxModuleLength, module.GetMaxLength());
+            Assert.False(module.IsNullable);
+
+            var sectionKey = entity.FindProperty(nameof(MajalSettingEntry.SectionKey))!;
+            Assert.Equal(MajalSettingEntry.MaxSectionKeyLength, sectionKey.GetMaxLength());
             Assert.False(sectionKey.IsNullable);
 
-            var payload = entity.FindProperty(nameof(BillingSetting.PayloadJson))!;
+            var payload = entity.FindProperty(nameof(MajalSettingEntry.PayloadJson))!;
             Assert.Equal("payload", payload.GetColumnName());
             Assert.False(payload.IsNullable);
 
-            var index = entity.GetIndexes().Single(i => i.Properties.Count == 2);
+            var index = entity.GetIndexes().Single(i => i.Properties.Count == 3);
             Assert.True(index.IsUnique);
-            Assert.Equal("ix_settings_section_scope", index.GetDatabaseName());
+            Assert.Equal("ix_majal_settings_module_section_scope", index.GetDatabaseName());
         }
 
         [Fact]
-        public async Task ModuleSettingsStore_HandlesDefaultsGlobalOverridesConcurrencyAndValidation()
+        public async Task ISettings_HandlesDefaultsGlobalOverridesConcurrencyValidationAndDi()
         {
             var ct = TestContext.Current.CancellationToken;
             var branchId = Guid.NewGuid();
-            using var db = CreateContext();
+
+            var services = new ServiceCollection();
+            services.AddDbContext<ModuleTestDbContext>(o => o.UseSqlite(_connection));
+            services.AddMajal(majal => majal
+                .AddMajalEntityFrameworkCoreTests()
+                .UseSettingsDbContext<ModuleTestDbContext>());
+
+            using var provider = services.BuildServiceProvider();
+            using var scope = provider.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<ModuleTestDbContext>();
             await db.Database.EnsureCreatedAsync(ct);
 
-            var store = new BillingSettingsStore(db);
+            var payments = scope.ServiceProvider.GetRequiredService<ISettings<PaymentSettings>>();
+            var wallets = scope.ServiceProvider.GetRequiredService<ISettings<WalletSettings>>();
 
             // Default fallback before any row exists.
-            var initial = await store.GetAsync<PaymentSettings>(ct);
-            Assert.Equal(PaymentSettings.Default, initial);
+            var initial = await payments.GetAsync(ct);
+            Assert.Equal(new PaymentSettings(true, 3), initial);
 
-            var initialEdit = await store.GetForEditAsync<PaymentSettings>(ct);
+            var initialEdit = await payments.GetForEditAsync(ct);
             Assert.Equal(0u, initialEdit.Version);
             Assert.False(initialEdit.IsOverridden);
 
-            // Validation rejects negative retries with DomainException directly.
+            // Validation throws DomainException directly.
             var ex = await Assert.ThrowsAsync<DomainException>(() =>
-                store.SaveAsync(new PaymentSettings(true, -1), ct));
+                payments.SaveAsync(new PaymentSettings(true, -1), ct));
             Assert.Equal("invalid_max_retries", ex.Code);
 
-            // Non-overridable section rejects scope key.
+            // Non-scoped section rejects scope key.
             await Assert.ThrowsAsync<DomainException>(() =>
-                store.SaveAsync(new WalletSettings(true), ct, scopeKey: branchId));
+                wallets.SaveAsync(new WalletSettings(true), ct, expectedVersion: null, scopeKey: branchId));
 
             // Save global value.
-            await store.SaveAsync(new PaymentSettings(false, 5), ct);
+            await payments.SaveAsync(new PaymentSettings(false, 5), ct);
             await db.SaveChangesAsync(ct);
 
-            var global = await store.GetAsync<PaymentSettings>(ct);
-            Assert.Equal(new PaymentSettings(false, 5), global);
-            // Branch falls back to global.
-            Assert.Equal(global, await store.GetAsync<PaymentSettings>(ct, scopeKey: branchId));
-
-            var globalEdit = await store.GetForEditAsync<PaymentSettings>(ct);
-            Assert.Equal(0u, globalEdit.Version);
+            Assert.Equal(new PaymentSettings(false, 5), await payments.GetAsync(ct));
+            Assert.Equal(new PaymentSettings(false, 5), await payments.GetAsync(ct, branchId));
+            Assert.Equal(0u, (await payments.GetForEditAsync(ct)).Version);
 
             // Save branch override.
-            await store.SaveAsync(new PaymentSettings(true, 2), ct, scopeKey: branchId);
+            await payments.SaveAsync(new PaymentSettings(true, 2), ct, expectedVersion: null, scopeKey: branchId);
             await db.SaveChangesAsync(ct);
 
-            Assert.Equal(new PaymentSettings(true, 2), await store.GetAsync<PaymentSettings>(ct, scopeKey: branchId));
-            Assert.Equal(new PaymentSettings(false, 5), await store.GetAsync<PaymentSettings>(ct));
+            Assert.Equal(new PaymentSettings(true, 2), await payments.GetAsync(ct, branchId));
+            Assert.Equal(new PaymentSettings(false, 5), await payments.GetAsync(ct));
 
-            var overrideEdit = await store.GetForEditAsync<PaymentSettings>(ct, scopeKey: branchId);
+            var overrideEdit = await payments.GetForEditAsync(ct, branchId);
             Assert.True(overrideEdit.IsOverridden);
             Assert.Equal(0u, overrideEdit.Version);
 
-            // Update branch override -> version increments to 1.
-            await store.SaveAsync(new PaymentSettings(true, 4), ct, expectedVersion: 0u, scopeKey: branchId);
+            // Update override increments version to 1.
+            await payments.SaveAsync(new PaymentSettings(true, 4), ct, expectedVersion: 0u, scopeKey: branchId);
             await db.SaveChangesAsync(ct);
-
-            var updatedEdit = await store.GetForEditAsync<PaymentSettings>(ct, scopeKey: branchId);
-            Assert.Equal(1u, updatedEdit.Version);
+            Assert.Equal(1u, (await payments.GetForEditAsync(ct, branchId)).Version);
 
             // Mismatched expectedVersion throws DbUpdateConcurrencyException.
             await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() =>
-                store.SaveAsync(new PaymentSettings(false, 9), ct, expectedVersion: 99, scopeKey: branchId));
+                payments.SaveAsync(new PaymentSettings(false, 9), ct, expectedVersion: 99, scopeKey: branchId));
 
-            // Delete override falls back to global again.
-            Assert.True(await store.DeleteScopeOverrideAsync<PaymentSettings>(branchId, ct, expectedVersion: 1u));
+            // Delete override falls back to global.
+            Assert.True(await payments.DeleteOverrideAsync(branchId, ct, expectedVersion: 1u));
             await db.SaveChangesAsync(ct);
-
-            Assert.Equal(new PaymentSettings(false, 5), await store.GetAsync<PaymentSettings>(ct, scopeKey: branchId));
+            Assert.Equal(new PaymentSettings(false, 5), await payments.GetAsync(ct, branchId));
         }
 
         [Fact]
-        public async Task ModuleSettingsStore_InvalidatesCacheAfterCommit_AndNotOnRollback()
+        public async Task ISettings_InvalidatesCacheAfterCommit_AndNotOnRollback()
         {
             var ct = TestContext.Current.CancellationToken;
             var cache = new InMemorySettingsCache();
-            using var db = CreateContext();
+
+            var services = new ServiceCollection();
+            services.AddSingleton<IMajalSettingsCache>(cache);
+            services.AddDbContext<ModuleTestDbContext>(o => o.UseSqlite(_connection));
+            services.AddMajal(majal => majal
+                .AddMajalEntityFrameworkCoreTests()
+                .UseSettingsDbContext<ModuleTestDbContext>());
+
+            using var provider = services.BuildServiceProvider();
+            using var scope = provider.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<ModuleTestDbContext>();
             await db.Database.EnsureCreatedAsync(ct);
 
-            var store = new BillingSettingsStore(db, cache);
+            var payments = scope.ServiceProvider.GetRequiredService<ISettings<PaymentSettings>>();
 
             // Populate cache with default.
-            var cachedDefault = await store.GetAsync<PaymentSettings>(ct);
-            Assert.True(cachedDefault.OnlineEnabled);
+            Assert.True((await payments.GetAsync(ct)).OnlineEnabled);
 
-            // Rollback must not invalidate the cached entry.
+            // Rollback must not invalidate cache.
             await using (var tx = await db.Database.BeginTransactionAsync(ct))
             {
-                await store.SaveAsync(new PaymentSettings(false, 1), ct);
+                await payments.SaveAsync(new PaymentSettings(false, 1), ct);
                 await db.SaveChangesAsync(ct);
                 await tx.RollbackAsync(ct);
             }
 
             Assert.Empty(cache.InvalidatedKeys);
-            Assert.True((await store.GetAsync<PaymentSettings>(ct)).OnlineEnabled);
+            Assert.True((await payments.GetAsync(ct)).OnlineEnabled);
 
             // Committed save invalidates cache after commit.
             db.ChangeTracker.Clear();
-            await store.SaveAsync(new PaymentSettings(false, 7), ct);
+            await payments.SaveAsync(new PaymentSettings(false, 7), ct);
             await db.SaveChangesAsync(ct);
 
-            Assert.Contains("billing:payments:global", cache.InvalidatedKeys);
-            Assert.Equal(new PaymentSettings(false, 7), await store.GetAsync<PaymentSettings>(ct));
+            Assert.Contains("settingstestbilling:payments:global", cache.InvalidatedKeys);
+            Assert.Equal(new PaymentSettings(false, 7), await payments.GetAsync(ct));
+        }
+
+        [Fact]
+        public async Task ISettings_ResolvesAmbientScope_FromScopedDbContext()
+        {
+            var ct = TestContext.Current.CancellationToken;
+            var storeId = Guid.NewGuid();
+            using var db = CreateContext(DataScope<Guid>.To(storeId));
+            await db.Database.EnsureCreatedAsync(ct);
+
+            var services = new ServiceCollection();
+            services.AddScoped(_ => db);
+            services.AddMajal(majal => majal
+                .AddMajalEntityFrameworkCoreTests()
+                .UseSettingsDbContext<ModuleTestDbContext>());
+
+            using var provider = services.BuildServiceProvider();
+            using var scope = provider.CreateScope();
+            var payments = scope.ServiceProvider.GetRequiredService<ISettings<PaymentSettings>>();
+
+            await payments.SaveAsync(new PaymentSettings(false, 5), ct);
+            await payments.SaveAsync(new PaymentSettings(true, 99), ct, expectedVersion: null, scopeKey: storeId);
+            await db.SaveChangesAsync(ct);
+
+            // Ambient scope automatically picks the override for storeId.
+            Assert.Equal(new PaymentSettings(true, 99), await payments.GetAsync(ct));
         }
 
         [Fact]
@@ -264,24 +267,24 @@ namespace Majal.EntityFrameworkCore.Tests
             Assert.Equal(["Catalog", "Billing"], entries);
         }
 
-        private ModuleTestDbContext CreateContext()
+        private ModuleTestDbContext CreateContext(IDataScope<Guid>? scope = null)
         {
             var options = new DbContextOptionsBuilder<ModuleTestDbContext>()
                 .UseSqlite(_connection)
                 .Options;
-            return new ModuleTestDbContext(options);
+            return new ModuleTestDbContext(options, scope);
         }
 
-        private sealed class ModuleTestDbContext(DbContextOptions<ModuleTestDbContext> options) : MajalDbContext(options)
+        private sealed class ModuleTestDbContext(DbContextOptions<ModuleTestDbContext> options, IDataScope<Guid>? scope = null)
+            : MajalDbContext(options), IScopedDbContext<Guid>
         {
-            public DbSet<BillingSetting> BillingSettings => Set<BillingSetting>();
+            public IDataScope<Guid> Scope { get; } = scope ?? DataScope<Guid>.Unrestricted;
             public DbSet<InvoiceEntity> Invoices => Set<InvoiceEntity>();
             public DbSet<SampleEntity> Overridden => Set<SampleEntity>();
 
             protected override void OnModelCreating(ModelBuilder modelBuilder)
             {
                 base.OnModelCreating(modelBuilder);
-                modelBuilder.Entity<BillingSetting>();
                 modelBuilder.Entity<InvoiceEntity>();
                 modelBuilder.Entity<SampleEntity>();
             }

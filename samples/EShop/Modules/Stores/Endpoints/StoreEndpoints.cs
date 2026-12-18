@@ -1,5 +1,4 @@
 using EShop.Modules.Stores.Entities;
-using EShop.Modules.Stores.Services;
 using EShop.Persistence;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -131,10 +130,10 @@ public static class StoreEndpoints
     [WolverineGet("/stores/settings")]
     public static async Task<IResult> GetStorefrontSettings(
         [FromQuery] Guid? storeId,
-        [FromServices] StoreSettingsStore settings,
+        [FromServices] ISettings<StorefrontSettings> settings,
         CancellationToken ct)
     {
-        var result = await settings.GetForEditAsync<StorefrontSettings>(ct, storeId);
+        var result = await settings.GetForEditAsync(ct, storeId);
         return Results.Ok(new
         {
             result.Values.AcceptingOrders,
@@ -150,7 +149,7 @@ public static class StoreEndpoints
     public static async Task<IResult> SaveStorefrontSettings(
         SaveStorefrontSettingsRequest request,
         [FromQuery] Guid? storeId,
-        [FromServices] StoreSettingsStore settings,
+        [FromServices] ISettings<StorefrontSettings> settings,
         [FromServices] EShopDbContext db,
         CancellationToken ct)
     {
@@ -161,7 +160,7 @@ public static class StoreEndpoints
             storeId);
         await db.SaveChangesAsync(ct);
 
-        var updated = await settings.GetForEditAsync<StorefrontSettings>(ct, storeId);
+        var updated = await settings.GetForEditAsync(ct, storeId);
         return Results.Ok(new
         {
             saved.AcceptingOrders,

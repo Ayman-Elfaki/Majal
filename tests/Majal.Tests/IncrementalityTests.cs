@@ -180,6 +180,28 @@ public sealed class IncrementalityTests
         AssertOutputsReused(result);
     }
 
+    [Fact]
+    public void ServiceRegistration_UnrelatedEdit_ReusesExtract()
+    {
+        const string source = """
+            using Majal;
+            namespace Shop;
+            [Scoped]
+            public sealed class SampleService { }
+            """;
+
+        var compilation = GeneratorHarness.Compile(source);
+        var driver = GeneratorHarness.CreateDriver(new Majal.Generators.Registration.MajalAssemblyRegistrationGenerator())
+            .RunGenerators(compilation, TestContext.Current.CancellationToken);
+
+        var edited = compilation.AddSyntaxTrees(
+            CSharpSyntaxTree.ParseText("namespace Shop; public class Unrelated { }",
+                new CSharpParseOptions(LanguageVersion.Preview), cancellationToken: TestContext.Current.CancellationToken));
+        var result = driver.RunGenerators(edited, TestContext.Current.CancellationToken).GetRunResult();
+
+        AssertAllReused(result, TrackingNames.Extract);
+    }
+
     private static void AssertAllReused(GeneratorDriverRunResult result, params string[] steps)
     {
         var notReused = result.Results

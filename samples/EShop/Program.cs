@@ -1,6 +1,5 @@
 ﻿using System.Text.Json.Serialization;
 using EShop.Persistence;
-using EShop.Services;
 using FluentValidation;
 using JasperFx;
 using Microsoft.Data.Sqlite;
@@ -12,12 +11,7 @@ using Wolverine.Http.FluentValidation;
 
 var builder = WebApplication.CreateBuilder(args);
 
-builder.Services.AddScoped<ILocaleProvider<string>, HttpLocaleProvider>();
-builder.Services.AddScoped<IDataScope<Guid>, HttpDataScope>();
-
 builder.Services.AddSingleton(TimeProvider.System);
-builder.Services.AddSingleton<InMemoryCacheInvalidator>();
-builder.Services.AddSingleton<ICacheInvalidator>(sp => sp.GetRequiredService<InMemoryCacheInvalidator>());
 
 builder.Services.AddDataProtection();
 builder.Services.AddHttpContextAccessor();

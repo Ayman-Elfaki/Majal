@@ -2,6 +2,7 @@ using System.Globalization;
 
 namespace EShop.Services;
 
+[Scoped<ILocaleProvider<string>>]
 public class HttpLocaleProvider(IHttpContextAccessor accessor) : ILocaleProvider<string>
 {
     private static readonly CultureInfo DefaultLocale = CultureInfo.GetCultureInfo("en-US");

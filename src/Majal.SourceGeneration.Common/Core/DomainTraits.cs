@@ -51,7 +51,13 @@ public static class KnownAttributes
     public const string Timeline = "Majal.TimelineAttribute";
     public const string Module = "Majal.ModuleAttribute";
     public const string ModuleInternal = "Majal.ModuleInternalAttribute";
-    public const string SettingSection = "Majal.SettingSectionAttribute";
+    public const string Settings = "Majal.SettingsAttribute";
+    public const string Scoped = "Majal.ScopedAttribute";
+    public const string ScopedOfT = "Majal.ScopedAttribute`1";
+    public const string Singleton = "Majal.SingletonAttribute";
+    public const string SingletonOfT = "Majal.SingletonAttribute`1";
+    public const string Transient = "Majal.TransientAttribute";
+    public const string TransientOfT = "Majal.TransientAttribute`1";
 
     public const string EntityOptions = "Majal.EntityOptionsAttribute";
     public const string AggregateOptions = "Majal.AggregateOptionsAttribute";
@@ -60,7 +66,8 @@ public static class KnownAttributes
     public static readonly IReadOnlyList<string> All =
     [
         Entity, EntityOfT, Aggregate, AggregateOfT, Auditable, SoftDeletable, Sortable, Translatable, TranslatableOfT,
-        ValueObject, ValueObjectOfT, ScopeKey, Cached, Timeline, Module, ModuleInternal, SettingSection,
+        ValueObject, ValueObjectOfT, ScopeKey, Cached, Timeline, Module, ModuleInternal, Settings,
+        Scoped, ScopedOfT, Singleton, SingletonOfT, Transient, TransientOfT,
         EntityOptions, AggregateOptions, TranslatableOptions
     ];
 }

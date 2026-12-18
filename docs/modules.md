@@ -111,61 +111,64 @@ dotnet_diagnostic.MJ024.severity = error
 dotnet_diagnostic.MJ025.severity = error
 ```
 
-## Typed Module Settings
+## Settings (`ISettings<T>`)
 
-Majal generalizes Hotel's `SettingRecord` / `ISettingSection` / `ModuleSettingsStore` into a scope-aware settings pattern:
-
-### 1. Define the persisted entity
+Declare a database-backed, strongly-typed settings section with `[Settings]` — no `*Setting` entity subclass, no `DbSet`, and no `*SettingsStore` required:
 
 ```csharp
-public sealed class BillingSetting : ModuleSettingRecord<Guid?>
+[Settings("payments", Scoped = true)]
+public sealed record PaymentSettings(bool OnlineEnabled = true, int MaxRetries = 3)
 {
-    private BillingSetting() { }
-
-    private BillingSetting(string sectionKey, Guid? scopeKey, string payloadJson)
-        : base(sectionKey, scopeKey, payloadJson) { }
-
-    public static BillingSetting Create(string sectionKey, Guid? scopeKey, string payloadJson) =>
-        new(sectionKey, scopeKey, payloadJson);
+    public void Validate() =>
+        Guard.Against(MaxRetries < 0, "MaxRetries cannot be negative.", "invalid_max_retries");
 }
 ```
 
-Use the non-generic `ModuleSettingRecord` base class for global-only or `string`-scoped settings.
-
-`ModuleSettingsConvention` (enabled by default as `MajalConventions.ModuleSettings`) automatically maps each concrete `ModuleSettingRecord<TScopeKey>` to table `settings` in its module's schema, constrains `SectionKey` to `MaxSectionKeyLength` (80), maps `PayloadJson` to column `payload` (with optional `options.ModuleSettings.ColumnType`), and adds a unique index `ix_settings_section_scope` on `(SectionKey, ScopeKey)`.
-
-### 2. Define a typed section
+Inject `ISettings<PaymentSettings>` directly into services or endpoints:
 
 ```csharp
-[SettingSection("payments", SupportsScopeOverride = true)]
-public sealed record PaymentSettings(bool OnlineEnabled, int MaxRetries) : ISettingSection<PaymentSettings>
+public sealed class CheckoutService(ISettings<PaymentSettings> settings)
 {
-    public static PaymentSettings Default => new(true, 3);
-
-    public PaymentSettings Validated()
+    public async Task PayAsync(CancellationToken ct)
     {
-        Guard.Against(MaxRetries < 0, "MaxRetries cannot be negative.", "invalid_max_retries");
-        return this;
+        var current = await settings.GetAsync(ct); // scope ?? global ?? default
     }
 }
 ```
 
-### 3. Define a store
+- **Single shared table**: `SettingsConvention` (enabled by default as `MajalConventions.Settings`) automatically registers `MajalSettingEntry` on table `majal_settings` (configurable via `options.Settings`) with a unique index on `(Module, SectionKey, ScopeKey)` — **one migration total**, regardless of how many settings sections you add.
+- **Zero reflection**: Majal emits `ISettingsDefinition<T>` with the owning module name (inferred from `[Module]`), section key (inferred from the snake_case type name without `Settings`), default factory (`static Default` or parameterless/defaulted constructor), and validation call (`Validated()` or `Validate()`).
+- **Auto-bound `DbContext`**: Assemblies with a single concrete `DbContext` bind `IMajalSettingsContext` automatically; otherwise call `majal.UseSettingsDbContext<MyDbContext>()`.
+- **Operations**: `GetAsync`, `GetForEditAsync` (returns `VersionedSetting<T>`), `SaveAsync` (optimistic concurrency via `expectedVersion`), and `DeleteOverrideAsync`, with `Guid` extension overloads and post-commit cache invalidation when `IMajalSettingsCache` is registered.
+- **Validation (`MJ030`)**: Reports abstract/static/generic/inaccessible `[Settings]` types, missing default factory, and duplicate `(Module, SectionKey)` keys at compile time.
+
+## Automatic Service Registration
+
+Instead of manually writing `services.AddScoped<...>()` / `services.AddSingleton<...>()` inside each module's `ConfigureServices` method, decorate service classes directly with `[Scoped]`, `[Singleton]`, or `[Transient]` (and generic contract forms `[Scoped<TService>]`, `[Singleton<TService>]`, `[Transient<TService>]`):
 
 ```csharp
-public sealed class BillingSettingsStore(DbContext db, IMajalSettingsCache? cache = null)
-    : ModuleSettingsStore<BillingSetting, Guid?>(db, "billing", cache)
-{
-    protected override BillingSetting CreateEntity(string sectionKey, Guid? scopeKey, string payloadJson) =>
-        BillingSetting.Create(sectionKey, scopeKey, payloadJson);
-}
+[Scoped]
+public sealed class StoreSettingsStore(EShopDbContext db)
+    : ModuleSettingsStore<StoreSetting, Guid?>(db, "stores") { ... }
+
+[Singleton, Singleton<ICacheInvalidator>]
+public sealed class InMemoryCacheInvalidator : ICacheInvalidator { ... }
+
+[Scoped<ILocaleProvider<string>>]
+public class HttpLocaleProvider(IHttpContextAccessor accessor) : ILocaleProvider<string> { ... }
 ```
 
-Available operations:
+When an assembly declares any service attribute, Majal generates `Add<Assembly>Services(this IServiceCollection)` and calls it automatically from `Add<Assembly>(this IMajalBuilder)`:
 
-- `GetAsync<TSection>(ct, scopeKey, fallback)`: resolves `scope ?? global ?? default` (cached when `IMajalSettingsCache` is supplied).
-- `GetForEditAsync<TSection>(ct, scopeKey, fallback)`: returns `VersionedSetting<TSection>` (`Values`, `Version`, `IsOverridden`, `UpdatedAt`).
-- `SaveAsync<TSection>(values, ct, expectedVersion, scopeKey)`: runs `Validated()`, checks optimistic concurrency (`expectedVersion`), persists, and invalidates the cache after commit via `Db.AfterCommit(...)`.
-- `DeleteScopeOverrideAsync<TSection>(scopeKey, ct, expectedVersion)`: removes a scope override and invalidates its cache entry after commit.
+- **Shared-instance forwarding**: Combining `[Singleton, Singleton<I>]` or `[Scoped, Scoped<I>]` (unkeyed, same lifetime) registers the concrete type via `TryAdd` and forwards `I` to `sp.GetRequiredService<Concrete>()` so both resolve to the same instance.
+- **Multi-implementation contracts**: Multiple classes decorated with `[Scoped<IPort>]` are registered with `TryAddEnumerable` so `IEnumerable<IPort>` resolves all of them.
+- **Keyed services**: Set `Key = ...` on any attribute (for example `[Transient<IHandler>(Key = "primary")]`) for keyed DI registration (`string`, primitives, enums, and `typeof(...)` supported).
+- **Idempotent**: Repeated calls to `Add<Assembly>()` or `Add<Assembly>Services()` only register services once.
 
-Override `ValidateScopeAsync` to verify a scope key exists, or `AcquireLockAsync` to acquire a database advisory lock before inserting a missing row.
+### Service registration diagnostics
+
+| ID | Severity | Description |
+| --- | --- | --- |
+| `MJ027` | Error | Service attribute applied to an abstract, static, open generic, or inaccessible class. |
+| `MJ028` | Error | Decorated class does not implement or derive from `TService`. |
+| `MJ029` | Warning | Captive dependency: a `[Singleton]` service constructor injects a `[Scoped]` service or contract. |

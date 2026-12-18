@@ -18,3 +18,7 @@ MJ022   | Design   | Warning  | ModuleBoundaryAnalyzer
 MJ023   | Usage    | Error    | ModuleBoundaryAnalyzer
 MJ024   | Design   | Warning  | ModuleBoundaryAnalyzer
 MJ026   | Usage    | Error    | ModuleBoundaryAnalyzer
+MJ027   | Usage    | Error    | ServiceRegistrationAnalyzer
+MJ028   | Usage    | Error    | ServiceRegistrationAnalyzer
+MJ029   | Design   | Warning  | ServiceRegistrationAnalyzer
+MJ030   | Usage    | Error    | SettingsAnalyzer

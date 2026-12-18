@@ -222,7 +222,7 @@ Explore the detailed guides for each component:
 - [State Machines Guide](#state-machines-guide)
 - [Timelines Guide](#timelines-guide)
 - [Domain Errors Guide](#domain-errors-guide)
-- [Modules Guide](modules.md)
+- [Modules Guide](modules.md) (including automatic `[Scoped]` / `[Singleton]` / `[Transient]` service registration)
 - [EF Core Integration](#ef-core-integration)
 
 ---
