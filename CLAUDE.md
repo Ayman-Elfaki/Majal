@@ -83,8 +83,7 @@ The generated model follows the Hotel project's domain kernel:
     partial, MJ009 record, MJ010 generic single-value value object) instead of emitting code that won't compile.
 - Templates derive from `BaseTemplate`; write fixed code as raw string literals through `WriteLines`, and use
   `Block(...)` rather than paired `PushIndent`/`PopIndent`.
-- Input-free EF Core code lives as plain C# in `src/Majal.EntityFrameworkCore/Runtime` and is embedded and emitted
-  verbatim; add a file there rather than a template.
+- Input-free EF Core runtime code lives as compiled C# in `src/Majal.EntityFrameworkCore/` (`*.cs`); add runtime helpers and conventions there rather than as generator templates.
 - Generators target Roslyn 4.8 and `netstandard2.0`; tests run on newer Roslyn. Package versions are in
   `Directory.Packages.props`, never in a project file.
 - Every generator change gets a unit test on the generated text (`tests/Majal.Tests`, including the committed

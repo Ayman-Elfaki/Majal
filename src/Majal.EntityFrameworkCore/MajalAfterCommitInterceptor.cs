@@ -90,13 +90,13 @@ public sealed class MajalAfterCommitInterceptor
         global::System.Func<global::System.Threading.CancellationToken, global::System.Threading.Tasks.Task> action)
     {
         var queue = Queues.GetValue(context, static _ => new Queue());
-        var currentTx = ActiveTransaction(context);
+        var currentTx = MajalInterceptorHelpers.ActiveTransaction(context);
         lock (queue)
         {
             // A pooled context is reused under a new lease, or a previous explicit transaction was disposed without
             // committing/rolling back; discard stale queued actions.
             if (queue.Lease != context.ContextId.Lease ||
-                (queue.Transaction is not null && !Matches(queue.Transaction, currentTx)))
+                (queue.Transaction is not null && !MajalInterceptorHelpers.Matches(queue.Transaction, currentTx)))
             {
                 queue.Actions.Clear();
                 queue.Transaction = null;
@@ -114,12 +114,12 @@ public sealed class MajalAfterCommitInterceptor
     {
         if (context is null || !Queues.TryGetValue(context, out var queue)) return [];
 
-        var activeTx = committedTransaction ?? ActiveTransaction(context);
+        var activeTx = committedTransaction ?? MajalInterceptorHelpers.ActiveTransaction(context);
         lock (queue)
         {
             if (queue.Lease != context.ContextId.Lease ||
                 queue.Actions.Count == 0 ||
-                (queue.Transaction is not null && !Matches(queue.Transaction, activeTx)))
+                (queue.Transaction is not null && !MajalInterceptorHelpers.Matches(queue.Transaction, activeTx)))
             {
                 queue.Actions.Clear();
                 queue.Transaction = null;
@@ -177,26 +177,10 @@ public sealed class MajalAfterCommitInterceptor
         }
     }
 
-    private static global::System.Data.Common.DbTransaction? ActiveTransaction(global::Microsoft.EntityFrameworkCore.DbContext context)
-    {
-        var current = context.Database.CurrentTransaction;
-        return current is null
-            ? null
-            : global::Microsoft.EntityFrameworkCore.Storage.DbContextTransactionExtensions.GetDbTransaction(current);
-    }
-
-    private static bool Matches(
-        global::System.WeakReference<global::System.Data.Common.DbTransaction> reference,
-        global::System.Data.Common.DbTransaction? current) =>
-        current is not null && reference.TryGetTarget(out var target) && ReferenceEquals(target, current);
-
     private static void Log(global::Microsoft.EntityFrameworkCore.DbContext context, global::System.Exception exception)
     {
-        var loggers = (global::Microsoft.Extensions.Logging.ILoggerFactory?)
-            ((global::Microsoft.EntityFrameworkCore.Infrastructure.IInfrastructure<global::System.IServiceProvider>)context)
-            .Instance.GetService(typeof(global::Microsoft.Extensions.Logging.ILoggerFactory));
-        if (loggers is null) return;
-        var logger = global::Microsoft.Extensions.Logging.LoggerFactoryExtensions.CreateLogger<MajalAfterCommitInterceptor>(loggers);
+        var logger = MajalInterceptorHelpers.CreateLogger<MajalAfterCommitInterceptor>(context);
+        if (logger is null) return;
         global::Microsoft.Extensions.Logging.LoggerExtensions.LogError(logger, exception,
             "An after-commit action failed; the changes it followed are already committed.");
     }

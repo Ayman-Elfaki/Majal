@@ -76,6 +76,10 @@ public sealed class MajalDomainEventInterceptor : global::Microsoft.EntityFramew
         Reacting.AddOrUpdate(context, Marker);
         try
         {
+            var (exactDispatchers, polymorphicDispatchers) = IndexDispatchers(
+                (global::System.Collections.Generic.IEnumerable<IMajalEventDispatcher>?)
+                services.GetService(typeof(global::System.Collections.Generic.IEnumerable<IMajalEventDispatcher>)));
+
             for (var pass = 0; ; pass++)
             {
                 var pending = PendingEvents(context);
@@ -85,15 +89,21 @@ public sealed class MajalDomainEventInterceptor : global::Microsoft.EntityFramew
                     throw new global::System.InvalidOperationException(
                         $"Domain event reactions kept raising events after {MaxReactionPasses} rounds; check for a reaction cycle.");
 
-                var dispatchers = (global::System.Collections.Generic.IEnumerable<IMajalEventDispatcher>?)
-                    services.GetService(typeof(global::System.Collections.Generic.IEnumerable<IMajalEventDispatcher>));
-
                 foreach (var (domainEvent, progress) in pending)
                 {
-                    if (dispatchers is not null)
+                    if (exactDispatchers is not null && exactDispatchers.TryGetValue(domainEvent.GetType(), out var matched))
                     {
-                        foreach (var dispatcher in dispatchers)
+                        foreach (var dispatcher in matched)
                             await dispatcher.DispatchAsync(services, context, domainEvent, progress.Completed, cancellationToken).ConfigureAwait(false);
+                    }
+
+                    if (polymorphicDispatchers is not null)
+                    {
+                        foreach (var dispatcher in polymorphicDispatchers)
+                        {
+                            if (dispatcher.EventType.IsInstanceOfType(domainEvent))
+                                await dispatcher.DispatchAsync(services, context, domainEvent, progress.Completed, cancellationToken).ConfigureAwait(false);
+                        }
                     }
 
                     progress.Done = true;
@@ -106,12 +116,43 @@ public sealed class MajalDomainEventInterceptor : global::Microsoft.EntityFramew
         }
     }
 
+    private static (
+        global::System.Collections.Generic.Dictionary<global::System.Type, global::System.Collections.Generic.List<IMajalEventDispatcher>>? Exact,
+        global::System.Collections.Generic.List<IMajalEventDispatcher>? Polymorphic)
+        IndexDispatchers(global::System.Collections.Generic.IEnumerable<IMajalEventDispatcher>? dispatchers)
+    {
+        if (dispatchers is null) return (null, null);
+
+        global::System.Collections.Generic.Dictionary<global::System.Type, global::System.Collections.Generic.List<IMajalEventDispatcher>>? exact = null;
+        global::System.Collections.Generic.List<IMajalEventDispatcher>? polymorphic = null;
+
+        foreach (var dispatcher in dispatchers)
+        {
+            var eventType = dispatcher.EventType;
+            if (eventType.IsSealed || eventType.IsValueType)
+            {
+                exact ??= new();
+                if (!exact.TryGetValue(eventType, out var list))
+                {
+                    list = new();
+                    exact[eventType] = list;
+                }
+
+                list.Add(dispatcher);
+            }
+            else
+            {
+                polymorphic ??= new();
+                polymorphic.Add(dispatcher);
+            }
+        }
+
+        return (exact, polymorphic);
+    }
+
     private static void WarnNoServices(global::Microsoft.EntityFrameworkCore.DbContext context)
     {
-        var loggers = (global::Microsoft.Extensions.Logging.ILoggerFactory?)
-            ((global::Microsoft.EntityFrameworkCore.Infrastructure.IInfrastructure<global::System.IServiceProvider>)context)
-            .Instance.GetService(typeof(global::Microsoft.Extensions.Logging.ILoggerFactory));
-        var logger = loggers is null ? null : global::Microsoft.Extensions.Logging.LoggerFactoryExtensions.CreateLogger<MajalDomainEventInterceptor>(loggers);
+        var logger = MajalInterceptorHelpers.CreateLogger<MajalDomainEventInterceptor>(context);
         if (logger is null) return;
         global::Microsoft.Extensions.Logging.LoggerExtensions.LogWarning(logger,
             "{Context} has domain events but no service provider, so no IDomainEventReaction ran. Create the context " +
@@ -181,6 +222,9 @@ public sealed class MajalDomainEventInterceptor : global::Microsoft.EntityFramew
 public sealed class MajalEventDispatcher<TEvent> : IMajalEventDispatcher
 {
     /// <inheritdoc />
+    public global::System.Type EventType => typeof(TEvent);
+
+    /// <inheritdoc />
     public async global::System.Threading.Tasks.Task DispatchAsync(
         global::System.IServiceProvider services,
         object? context,
@@ -207,6 +251,9 @@ public sealed class MajalEventDispatcher<TEvent> : IMajalEventDispatcher
 /// <summary>Zero-reflection dispatcher for <see cref="IDomainEventReaction{TEvent, TContext}"/>.</summary>
 public sealed class MajalEventDispatcher<TEvent, TContext> : IMajalEventDispatcher
 {
+    /// <inheritdoc />
+    public global::System.Type EventType => typeof(TEvent);
+
     /// <inheritdoc />
     public async global::System.Threading.Tasks.Task DispatchAsync(
         global::System.IServiceProvider services,

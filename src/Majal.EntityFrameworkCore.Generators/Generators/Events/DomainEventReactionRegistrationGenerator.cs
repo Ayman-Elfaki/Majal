@@ -27,10 +27,12 @@ public sealed class DomainEventReactionRegistrationGenerator : IIncrementalGener
                 static (syntax, ct) => Registrations(syntax.SemanticModel.GetDeclaredSymbol(syntax.Node, ct) as INamedTypeSymbol))
             .Where(static r => r.Count > 0)
             .SelectMany(static (r, _) => r)
+            .WithTrackingName(System.Runtime.CompilerServices.TrackingNames.Extract)
             .Collect();
 
         var target = context.CompilationProvider.Select(static (compilation, _) =>
-            compilation.GetTypeByMetadataName(ServiceCollection) is null ? null : compilation.AssemblyName ?? "App");
+            compilation.GetTypeByMetadataName(ServiceCollection) is null ? null : compilation.AssemblyName ?? "App")
+            .WithTrackingName(System.Runtime.CompilerServices.TrackingNames.Options);
 
         context.RegisterSourceOutput(reactions.Combine(target), static (ctx, source) =>
         {
@@ -53,8 +55,9 @@ public sealed class DomainEventReactionRegistrationGenerator : IIncrementalGener
 
         var reaction = type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
         return new EquatableList<Registration>(type.AllInterfaces
-            .Where(i => i.IsGenericType && i.ConstructedFrom.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)
-                is "global::Majal.IDomainEventReaction<TEvent>" or "global::Majal.IDomainEventReaction<TEvent, TContext>")
+            .Where(i => i.IsGenericType &&
+                        i.MetadataName is "IDomainEventReaction`1" or "IDomainEventReaction`2" &&
+                        i.ContainingNamespace is { Name: KnownAttributes.Namespace, ContainingNamespace.IsGlobalNamespace: true })
             .Select(i =>
             {
                 var contract = i.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);

@@ -12,24 +12,10 @@
 
     <PropertyGroup>
         <PackageId>Majal</PackageId>
-        <Authors>Ayman Elfaki</Authors>
         <Description>Majal is a C# source generator library for domain modeling.</Description>
         <PackageTags>Domain-Driven Design;DDD;Source Generator;Aggregate;AggregateRoot;Entity;ValueObject</PackageTags>
-        <RepositoryType>git</RepositoryType>
-        <RepositoryUrl>https://github.com/Ayman-Elfaki/Majal</RepositoryUrl>
-        <PackageProjectUrl>https://github.com/Ayman-Elfaki/Majal</PackageProjectUrl>
-        <Copyright>Copyright (c) Ayman Elfaki 2026</Copyright>
-        <PackageReadmeFile>Readme.md</PackageReadmeFile>
-        <PackageLicenseFile>LICENSE</PackageLicenseFile>
-        <PackageIcon>logo.png</PackageIcon>
         <IsPackable>true</IsPackable>
     </PropertyGroup>
-
-    <ItemGroup>
-        <None Include="..\..\Readme.md" Pack="true" PackagePath="\" />
-        <None Include="..\..\LICENSE" Pack="true" PackagePath="\" />
-        <None Include="..\..\assets\logo.png" Pack="true" PackagePath="\" />
-    </ItemGroup>
 
     <ItemGroup>
         <ProjectReference Include="..\Majal.Abstractions\Majal.Abstractions.csproj" />

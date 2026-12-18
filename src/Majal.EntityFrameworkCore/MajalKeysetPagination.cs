@@ -61,6 +61,9 @@ public sealed class KeysetOrder<TEntity>
 
 internal sealed class KeysetKey<TEntity>
 {
+    private static readonly global::System.Collections.Concurrent.ConcurrentDictionary<global::System.Reflection.PropertyInfo, bool> NullablePropertyCache = new();
+    private static readonly global::System.Collections.Concurrent.ConcurrentDictionary<global::System.Type, (global::System.Type Type, global::System.Func<object?, object?> To, global::System.Func<object?, object?> From)> PrimitiveCache = new();
+
     private KeysetKey(
         global::System.Linq.Expressions.LambdaExpression selector,
         bool descending,
@@ -116,7 +119,8 @@ internal sealed class KeysetKey<TEntity>
         var nullable = global::System.Nullable.GetUnderlyingType(typeof(TKey)) is not null
                        || key.Body is global::System.Linq.Expressions.MemberExpression { Member: global::System.Reflection.PropertyInfo property }
                        && !typeof(TKey).IsValueType
-                       && new global::System.Reflection.NullabilityInfoContext().Create(property).ReadState == global::System.Reflection.NullabilityState.Nullable;
+                       && NullablePropertyCache.GetOrAdd(property, static p =>
+                           new global::System.Reflection.NullabilityInfoContext().Create(p).ReadState == global::System.Reflection.NullabilityState.Nullable);
         if (nullable)
             throw new global::System.ArgumentException(
                 $"The keyset key '{key}' can be null, which would skip or repeat rows. Order by a non-null fallback instead, such as 'x => x.Value ?? 0'.",
@@ -136,21 +140,44 @@ internal sealed class KeysetKey<TEntity>
     }
 
     // Cursors store each key as JSON. Majal value objects are stored as their primitive value and rebuilt with Create.
-    private static (global::System.Type Type, global::System.Func<object?, object?> To, global::System.Func<object?, object?> From) Primitive<TKey>()
-    {
-        foreach (var contract in typeof(TKey).GetInterfaces())
+    private static (global::System.Type Type, global::System.Func<object?, object?> To, global::System.Func<object?, object?> From) Primitive<TKey>() =>
+        PrimitiveCache.GetOrAdd(typeof(TKey), static keyType =>
         {
-            if (!contract.IsGenericType || contract.GetGenericTypeDefinition() != typeof(IValueObject<>)) continue;
+            foreach (var contract in keyType.GetInterfaces())
+            {
+                if (!contract.IsGenericType || contract.GetGenericTypeDefinition() != typeof(IValueObject<>)) continue;
 
-            var primitive = contract.GetGenericArguments()[0];
-            var value = contract.GetProperty(nameof(IValueObject<object>.Value))!;
-            var create = typeof(TKey).GetMethod("Create", global::System.Reflection.BindingFlags.Public | global::System.Reflection.BindingFlags.Static, null, [primitive], null)
-                         ?? throw new global::System.InvalidOperationException($"{typeof(TKey).Name} has no static Create({primitive.Name}) to rebuild it from a cursor.");
-            return (primitive, v => v is null ? null : value.GetValue(v), p => create.Invoke(null, [p]));
-        }
+                var primitive = contract.GetGenericArguments()[0];
+                var valueProperty = contract.GetProperty(nameof(IValueObject<object>.Value))!;
+                var create = keyType.GetMethod("Create", global::System.Reflection.BindingFlags.Public | global::System.Reflection.BindingFlags.Static, null, [primitive], null)
+                             ?? throw new global::System.InvalidOperationException($"{keyType.Name} has no static Create({primitive.Name}) to rebuild it from a cursor.");
 
-        return (typeof(TKey), v => v, p => p);
-    }
+                var objParam = global::System.Linq.Expressions.Expression.Parameter(typeof(object), "v");
+                var getValue = global::System.Linq.Expressions.Expression.Lambda<global::System.Func<object?, object?>>(
+                    global::System.Linq.Expressions.Expression.Condition(
+                        global::System.Linq.Expressions.Expression.Equal(objParam, global::System.Linq.Expressions.Expression.Constant(null, typeof(object))),
+                        global::System.Linq.Expressions.Expression.Constant(null, typeof(object)),
+                        global::System.Linq.Expressions.Expression.Convert(
+                            global::System.Linq.Expressions.Expression.Property(
+                                global::System.Linq.Expressions.Expression.Convert(objParam, contract),
+                                valueProperty),
+                            typeof(object))),
+                    objParam).Compile();
+
+                var primParam = global::System.Linq.Expressions.Expression.Parameter(typeof(object), "p");
+                var invokeCreate = global::System.Linq.Expressions.Expression.Lambda<global::System.Func<object?, object?>>(
+                    global::System.Linq.Expressions.Expression.Convert(
+                        global::System.Linq.Expressions.Expression.Call(
+                            create,
+                            global::System.Linq.Expressions.Expression.Convert(primParam, primitive)),
+                        typeof(object)),
+                    primParam).Compile();
+
+                return (primitive, getValue, invokeCreate);
+            }
+
+            return (keyType, static v => v, static p => p);
+        });
 }
 
 internal sealed class KeysetValue<T>(T value)
@@ -161,6 +188,7 @@ internal sealed class KeysetValue<T>(T value)
 /// <summary>A row of a keyset page with the key values its cursor is made from.</summary>
 internal sealed class KeysetRow<T>(object?[] keys, T item)
 {
+    public static readonly global::System.Reflection.ConstructorInfo Constructor = typeof(KeysetRow<T>).GetConstructors()[0];
     public object?[] Keys { get; } = keys;
     public T Item { get; } = item;
 }
@@ -234,15 +262,26 @@ public static class MajalKeysetExtensions
         where TEntity : class =>
         source.ToKeysetPageAsync(request, order, static e => e, cancellationToken);
 
-    private static KeysetKey<TEntity> IdKey<TEntity>(bool descending)
+    private static class IdKeyCache<TEntity>
     {
-        var id = typeof(TEntity).GetProperty("Id")
-                 ?? throw new global::System.InvalidOperationException($"{typeof(TEntity).Name} has no Id property to break ties with.");
-        var method = typeof(MajalKeysetExtensions)
-            .GetMethod(nameof(IdKeyOf), global::System.Reflection.BindingFlags.NonPublic | global::System.Reflection.BindingFlags.Static)!
-            .MakeGenericMethod(typeof(TEntity), id.PropertyType);
-        return (KeysetKey<TEntity>)method.Invoke(null, [id, descending])!;
+        public static readonly KeysetKey<TEntity>? Ascending = Build(descending: false);
+        public static readonly KeysetKey<TEntity>? Descending = Build(descending: true);
+
+        private static KeysetKey<TEntity>? Build(bool descending)
+        {
+            var id = typeof(TEntity).GetProperty("Id");
+            if (id is null) return null;
+
+            var method = typeof(MajalKeysetExtensions)
+                .GetMethod(nameof(IdKeyOf), global::System.Reflection.BindingFlags.NonPublic | global::System.Reflection.BindingFlags.Static)!
+                .MakeGenericMethod(typeof(TEntity), id.PropertyType);
+            return (KeysetKey<TEntity>)method.Invoke(null, [id, descending])!;
+        }
     }
+
+    private static KeysetKey<TEntity> IdKey<TEntity>(bool descending) =>
+        (descending ? IdKeyCache<TEntity>.Descending : IdKeyCache<TEntity>.Ascending)
+        ?? throw new global::System.InvalidOperationException($"{typeof(TEntity).Name} has no Id property to break ties with.");
 
     private static KeysetKey<TEntity> IdKeyOf<TEntity, TId>(global::System.Reflection.PropertyInfo id, bool descending)
     {
@@ -263,9 +302,8 @@ public static class MajalKeysetExtensions
             global::System.Linq.Enumerable.Select(keys, k => (global::System.Linq.Expressions.Expression)global::System.Linq.Expressions.Expression.Convert(
                 new ParameterSwap(k.Selector.Parameters[0], entity).Visit(k.Selector.Body)!, typeof(object))));
         var item = new ParameterSwap(select.Parameters[0], entity).Visit(select.Body)!;
-        var constructor = typeof(KeysetRow<TOut>).GetConstructors()[0];
         return global::System.Linq.Expressions.Expression.Lambda<global::System.Func<TEntity, KeysetRow<TOut>>>(
-            global::System.Linq.Expressions.Expression.New(constructor, values, item), entity);
+            global::System.Linq.Expressions.Expression.New(KeysetRow<TOut>.Constructor, values, item), entity);
     }
 
     private static string Encode<TEntity>(global::System.Collections.Generic.List<KeysetKey<TEntity>> keys, object?[] values)

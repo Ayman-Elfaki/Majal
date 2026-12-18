@@ -1,5 +1,19 @@
 <Project>
     <PropertyGroup>
         <PackageVersion>1.0.0-alpha.73</PackageVersion>
+        <Authors>Ayman Elfaki</Authors>
+        <RepositoryType>git</RepositoryType>
+        <RepositoryUrl>https://github.com/Ayman-Elfaki/Majal</RepositoryUrl>
+        <PackageProjectUrl>https://github.com/Ayman-Elfaki/Majal</PackageProjectUrl>
+        <Copyright>Copyright (c) Ayman Elfaki 2026</Copyright>
+        <PackageReadmeFile>Readme.md</PackageReadmeFile>
+        <PackageLicenseFile>LICENSE</PackageLicenseFile>
+        <PackageIcon>logo.png</PackageIcon>
     </PropertyGroup>
+
+    <ItemGroup Condition="'$(IsPackable)' == 'true'">
+        <None Include="$(MSBuildThisFileDirectory)Readme.md" Pack="true" PackagePath="\" />
+        <None Include="$(MSBuildThisFileDirectory)LICENSE" Pack="true" PackagePath="\" />
+        <None Include="$(MSBuildThisFileDirectory)assets\logo.png" Pack="true" PackagePath="\" />
+    </ItemGroup>
 </Project>

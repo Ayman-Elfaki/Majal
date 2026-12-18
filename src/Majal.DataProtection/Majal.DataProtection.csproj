@@ -11,24 +11,10 @@
 
     <PropertyGroup>
         <PackageId>Majal.DataProtection</PackageId>
-        <Authors>Ayman Elfaki</Authors>
         <Description>ASP.NET Core Data Protection integration ([Protected] encrypted EF Core columns) for Majal.</Description>
         <PackageTags>Domain-Driven Design;DDD;DataProtection;EF Core</PackageTags>
-        <RepositoryType>git</RepositoryType>
-        <RepositoryUrl>https://github.com/Ayman-Elfaki/Majal</RepositoryUrl>
-        <PackageProjectUrl>https://github.com/Ayman-Elfaki/Majal</PackageProjectUrl>
-        <Copyright>Copyright (c) Ayman Elfaki 2026</Copyright>
-        <PackageReadmeFile>Readme.md</PackageReadmeFile>
-        <PackageLicenseFile>LICENSE</PackageLicenseFile>
-        <PackageIcon>logo.png</PackageIcon>
         <IsPackable>true</IsPackable>
     </PropertyGroup>
-
-    <ItemGroup>
-        <None Include="..\..\Readme.md" Pack="true" PackagePath="\" />
-        <None Include="..\..\LICENSE" Pack="true" PackagePath="\" />
-        <None Include="..\..\assets\logo.png" Pack="true" PackagePath="\" />
-    </ItemGroup>
 
     <ItemGroup>
         <FrameworkReference Include="Microsoft.AspNetCore.App" />

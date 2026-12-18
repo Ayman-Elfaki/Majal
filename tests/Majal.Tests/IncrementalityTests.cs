@@ -118,6 +118,45 @@ public sealed class IncrementalityTests
         }
     }
 
+    [Fact]
+    public void EfCoreGenerators_UnrelatedEdit_ReusesTrackedSteps()
+    {
+        const string source =
+            """
+            using System.Threading;
+            using System.Threading.Tasks;
+            using Majal;
+            namespace Shop;
+
+            [ValueObject<string>]
+            public partial struct Sku;
+
+            public sealed record OrderPlaced : IDomainEvent;
+
+            public sealed class OrderPlacedReaction : IDomainEventReaction<OrderPlaced>
+            {
+                public Task ReactAsync(OrderPlaced domainEvent, CancellationToken cancellationToken = default)
+                    => Task.CompletedTask;
+            }
+            """;
+
+        IIncrementalGenerator[] generators =
+        [
+            new Majal.Generators.ValueObjects.ValueObjectEfCoreGenerator(),
+            new Majal.Generators.Events.DomainEventReactionRegistrationGenerator()
+        ];
+
+        var compilation = GeneratorHarness.Compile(source);
+        var driver = GeneratorHarness.CreateDriver(generators).RunGenerators(compilation, TestContext.Current.CancellationToken);
+
+        var edited = compilation.AddSyntaxTrees(
+            CSharpSyntaxTree.ParseText("namespace Shop; public class Unrelated { }",
+                new CSharpParseOptions(LanguageVersion.Preview), cancellationToken: TestContext.Current.CancellationToken));
+        var result = driver.RunGenerators(edited, TestContext.Current.CancellationToken).GetRunResult();
+
+        AssertAllReused(result, TrackingNames.Extract);
+    }
+
     private static void AssertAllReused(GeneratorDriverRunResult result, params string[] steps)
     {
         var notReused = result.Results

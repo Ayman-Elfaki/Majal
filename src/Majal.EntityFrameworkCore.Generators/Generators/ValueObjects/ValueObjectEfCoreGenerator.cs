@@ -35,7 +35,7 @@ public sealed class ValueObjectEfCoreGenerator : IIncrementalGenerator
             var shadowed = compilation.GetTypesByMetadataName("Majal.ValueObjectExtensions")
                 .Any(type => !SymbolEqualityComparer.Default.Equals(type.ContainingAssembly, compilation.Assembly));
             var shadowSuffix = shadowed
-                ? new string((compilation.AssemblyName ?? "Assembly").Select(c => char.IsLetterOrDigit(c) ? c : '_').ToArray())
+                ? Events.DomainEventReactionRegistrationGenerator.Identifier(compilation.AssemblyName ?? "Assembly")
                 : null;
             var referenced = new List<ValueObjectEfCoreData>();
 
@@ -121,10 +121,12 @@ public sealed class ValueObjectEfCoreGenerator : IIncrementalGenerator
                     CollectReferenced(ns, compilation, results, ct);
                     break;
                 case INamedTypeSymbol type:
+                    if (!compilation.IsSymbolAccessibleWithin(type, compilation.Assembly))
+                        break;
+
                     if (type.TypeKind is TypeKind.Class or TypeKind.Struct &&
                         !type.IsRecord &&
                         !HasGenericInChain(type) &&
-                        compilation.IsSymbolAccessibleWithin(type, compilation.Assembly) &&
                         DomainTraitReader.GetAttribute(type, DomainTraits.ValueObject) is { } attr &&
                         DomainTraitReader.TypeArgument(attr) is { } valueType)
                     {

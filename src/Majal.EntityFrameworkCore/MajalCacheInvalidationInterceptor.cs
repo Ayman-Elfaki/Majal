@@ -150,7 +150,7 @@ public sealed class MajalCacheInvalidationInterceptor
         var state = EnsureCurrent(context, create: false);
         if (state is null || state.Changed.Count == 0) return [];
 
-        if (ActiveTransaction(context) is { } currentTx)
+        if (MajalInterceptorHelpers.ActiveTransaction(context) is { } currentTx)
         {
             state.Transaction = new global::System.WeakReference<global::System.Data.Common.DbTransaction>(currentTx);
             state.Pending.UnionWith(state.Changed);
@@ -170,7 +170,7 @@ public sealed class MajalCacheInvalidationInterceptor
         if (context is null || !States.TryGetValue(context, out var state)) return [];
         if (state.Lease != context.ContextId.Lease ||
             state.Pending.Count == 0 ||
-            (state.Transaction is not null && !Matches(state.Transaction, transaction)))
+            (state.Transaction is not null && !MajalInterceptorHelpers.Matches(state.Transaction, transaction)))
         {
             state.Changed.Clear();
             state.Pending.Clear();
@@ -206,9 +206,9 @@ public sealed class MajalCacheInvalidationInterceptor
             state = States.GetValue(context, static _ => new State());
         }
 
-        var currentTx = ActiveTransaction(context);
+        var currentTx = MajalInterceptorHelpers.ActiveTransaction(context);
         if (state.Lease != context.ContextId.Lease ||
-            (state.Transaction is not null && !Matches(state.Transaction, currentTx)))
+            (state.Transaction is not null && !MajalInterceptorHelpers.Matches(state.Transaction, currentTx)))
         {
             state.Changed.Clear();
             state.Pending.Clear();
@@ -218,19 +218,6 @@ public sealed class MajalCacheInvalidationInterceptor
 
         return state;
     }
-
-    private static global::System.Data.Common.DbTransaction? ActiveTransaction(global::Microsoft.EntityFrameworkCore.DbContext context)
-    {
-        var current = context.Database.CurrentTransaction;
-        return current is null
-            ? null
-            : global::Microsoft.EntityFrameworkCore.Storage.DbContextTransactionExtensions.GetDbTransaction(current);
-    }
-
-    private static bool Matches(
-        global::System.WeakReference<global::System.Data.Common.DbTransaction> reference,
-        global::System.Data.Common.DbTransaction? current) =>
-        current is not null && reference.TryGetTarget(out var target) && ReferenceEquals(target, current);
 
     private global::System.Threading.Tasks.Task InvalidateAsync(
         global::Microsoft.EntityFrameworkCore.DbContext? context,
@@ -257,11 +244,8 @@ public sealed class MajalCacheInvalidationInterceptor
         }
         catch (global::System.Exception exception)
         {
-            var loggers = (global::Microsoft.Extensions.Logging.ILoggerFactory?)
-                ((global::Microsoft.EntityFrameworkCore.Infrastructure.IInfrastructure<global::System.IServiceProvider>)context)
-                .Instance.GetService(typeof(global::Microsoft.Extensions.Logging.ILoggerFactory));
-            if (loggers is null) return;
-            var logger = global::Microsoft.Extensions.Logging.LoggerFactoryExtensions.CreateLogger<MajalCacheInvalidationInterceptor>(loggers);
+            var logger = MajalInterceptorHelpers.CreateLogger<MajalCacheInvalidationInterceptor>(context);
+            if (logger is null) return;
             global::Microsoft.Extensions.Logging.LoggerExtensions.LogError(logger, exception,
                 "Invalidating the cache tags {Tags} failed after the changes were committed; cached entries stay stale until they expire.",
                 string.Join(", ", tags));

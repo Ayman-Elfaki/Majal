@@ -28,8 +28,12 @@ jobs:
 
       - name: Pack NuGet packages
         run: |
+          dotnet pack src/Majal.Abstractions/Majal.Abstractions.csproj -c Release -o ./.artifacts
+          dotnet pack src/Majal.Generators/Majal.Generators.csproj -c Release -o ./.artifacts
           dotnet pack src/Majal/Majal.csproj -c Release -o ./.artifacts
           dotnet pack src/Majal.EntityFrameworkCore/Majal.EntityFrameworkCore.csproj -c Release -o ./.artifacts
+          dotnet pack src/Majal.AspNetCore/Majal.AspNetCore.csproj -c Release -o ./.artifacts
+          dotnet pack src/Majal.DataProtection/Majal.DataProtection.csproj -c Release -o ./.artifacts
 
       - name: Restore solution
         run: dotnet restore Majal.slnx
