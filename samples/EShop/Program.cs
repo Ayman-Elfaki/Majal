@@ -4,7 +4,6 @@ using EShop.Persistence;
 using EShop.Services;
 using FluentValidation;
 using JasperFx;
-using MicroElements.AspNetCore.OpenApi.FluentValidation;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Scalar.AspNetCore;
@@ -53,8 +52,6 @@ builder.Host.UseWolverine(options =>
 });
 
 builder.Services.AddWolverineHttp();
-
-builder.Services.AddFluentValidationRulesToOpenApi();
 
 builder.Services.AddValidatorsFromAssemblyContaining<EShopDbContext>();
 
