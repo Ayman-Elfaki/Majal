@@ -13,8 +13,8 @@ public interface IMajalBuilder
 public static class MajalServiceCollectionExtensions
 {
     /// <summary>
-    /// Configures Majal services (generated assembly registrations, context guard, read-only hints, model contributors,
-    /// Data Protection, and ASP.NET Core integrations) in one place.
+    /// Configures Majal services (generated assembly registrations, modules, context guard, read-only hints, model
+    /// contributors, Data Protection, and ASP.NET Core integrations) in one place.
     /// </summary>
     /// <param name="services">The service collection.</param>
     /// <param name="configure">Configures the <see cref="IMajalBuilder"/>.</param>

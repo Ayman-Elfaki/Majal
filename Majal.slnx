@@ -41,6 +41,8 @@
         <Project Path="src/Majal.EntityFrameworkCore.Generators/Majal.EntityFrameworkCore.Generators.csproj" />
         <Project Path="src/Majal.EntityFrameworkCore/Majal.EntityFrameworkCore.csproj" />
         <Project Path="src/Majal.Generators/Majal.Generators.csproj" />
+        <Project Path="src/Majal.Modularity.Generators/Majal.Modularity.Generators.csproj" />
+        <Project Path="src/Majal.Modularity/Majal.Modularity.csproj" />
         <Project Path="src/Majal.SourceGeneration.Common/Majal.SourceGeneration.Common.csproj" />
         <Project Path="src/Majal/Majal.csproj" />
     </Folder>

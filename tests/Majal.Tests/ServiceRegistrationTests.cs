@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using Majal.Common.Analyzers;
+using Majal.Generators.Modularity;
 using Majal.Generators.Registration;
 using Majal.Tests.Infrastructure;
 using Microsoft.CodeAnalysis;
@@ -105,27 +106,90 @@ public sealed class ServiceRegistrationTests
             """;
 
         var compilation = GeneratorHarness.Compile(Stubs, source);
-        var driver = GeneratorHarness.CreateDriver(new MajalAssemblyRegistrationGenerator())
+        var driver = GeneratorHarness.CreateDriver(new MajalModularityRegistrationGenerator(), new MajalAssemblyRegistrationGenerator())
+            .RunGeneratorsAndUpdateCompilation(compilation, out var output, out var generatorDiagnostics, TestContext.Current.CancellationToken);
+
+        Assert.Empty(generatorDiagnostics);
+        Assert.Empty(output.GetDiagnostics(TestContext.Current.CancellationToken).Where(d => d.Severity == DiagnosticSeverity.Error));
+
+        var trees = driver.GetRunResult().GeneratedTrees;
+        var modularityGenerated = trees
+            .Single(t => t.FilePath.EndsWith("ProbeModularityExtensions.g.cs", StringComparison.Ordinal))
+            .ToString();
+        var efGenerated = trees
+            .Single(t => t.FilePath.EndsWith("MajalAssemblyRegistration.g.cs", StringComparison.Ordinal))
+            .ToString();
+
+        Assert.Contains("global::Majal.ProbeMajalModularityExtensions.AddProbeServices(services);", efGenerated);
+        Assert.DoesNotContain("ServicesRegisteredMarker", efGenerated);
+        Assert.Contains("public static global::Microsoft.Extensions.DependencyInjection.IServiceCollection AddProbeServices(", modularityGenerated);
+        Assert.Contains("public static global::Majal.IMajalBuilder AddProbeModularity(", modularityGenerated);
+        Assert.Contains("ServicesRegisteredMarker", modularityGenerated);
+        Assert.Contains("ServiceDescriptor.Scoped<global::App.Services.OrderService, global::App.Services.OrderService>()", modularityGenerated);
+        Assert.Contains("ServiceDescriptor.Singleton<global::App.Services.InMemoryCache, global::App.Services.InMemoryCache>()", modularityGenerated);
+        Assert.Contains("ServiceDescriptor.Singleton<global::App.Services.ICache>(static sp =>", modularityGenerated);
+        Assert.Contains("GetRequiredService<global::App.Services.InMemoryCache>(sp)", modularityGenerated);
+        Assert.Contains("ServiceDescriptor.Scoped<global::App.Services.IClock>(static sp =>", modularityGenerated);
+        Assert.Contains("KeyedTransient<global::App.Services.IHandler, global::App.Services.PrimaryHandler>(\"primary\")", modularityGenerated);
+        Assert.Contains("KeyedTransient<global::App.Services.IHandler, global::App.Services.BackupHandler>((global::App.Services.ProviderKind)2)", modularityGenerated);
+        Assert.Contains("KeyedScoped<global::App.Services.IHandler, global::App.Services.NumericHandler>(42)", modularityGenerated);
+    }
+
+    [Fact]
+    public void ModularityGenerator_WorksWithoutEntityFrameworkCore()
+    {
+        const string modularityOnlyStubs = """
+            namespace Microsoft.Extensions.DependencyInjection
+            {
+                public interface IServiceCollection : System.Collections.Generic.IList<ServiceDescriptor> { }
+                public sealed class ServiceDescriptor
+                {
+                    public System.Type ServiceType { get; } = typeof(object);
+                    public static ServiceDescriptor Scoped<TService, TImpl>() where TImpl : class, TService => new();
+                    public static ServiceDescriptor Singleton<TService, TImpl>() where TImpl : class, TService => new();
+                }
+            }
+
+            namespace Microsoft.Extensions.DependencyInjection.Extensions
+            {
+                public static class ServiceCollectionDescriptorExtensions
+                {
+                    public static void TryAdd(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, Microsoft.Extensions.DependencyInjection.ServiceDescriptor descriptor) { }
+                }
+            }
+
+            namespace Majal
+            {
+                public interface IMajalBuilder
+                {
+                    Microsoft.Extensions.DependencyInjection.IServiceCollection Services { get; }
+                }
+            }
+            """;
+
+        const string source = """
+            using Majal;
+
+            namespace PureApp;
+
+            [Scoped]
+            public sealed class GreetingService { }
+            """;
+
+        var compilation = GeneratorHarness.Compile(modularityOnlyStubs, source);
+        var driver = GeneratorHarness.CreateDriver(new MajalModularityRegistrationGenerator())
             .RunGeneratorsAndUpdateCompilation(compilation, out var output, out var generatorDiagnostics, TestContext.Current.CancellationToken);
 
         Assert.Empty(generatorDiagnostics);
         Assert.Empty(output.GetDiagnostics(TestContext.Current.CancellationToken).Where(d => d.Severity == DiagnosticSeverity.Error));
 
         var generated = driver.GetRunResult().GeneratedTrees
-            .Single(t => t.FilePath.EndsWith("MajalAssemblyRegistration.g.cs", StringComparison.Ordinal))
+            .Single(t => t.FilePath.EndsWith("ProbeModularityExtensions.g.cs", StringComparison.Ordinal))
             .ToString();
 
-        Assert.Contains("AddProbeServices(services);", generated);
-        Assert.Contains("public static global::Microsoft.Extensions.DependencyInjection.IServiceCollection AddProbeServices(", generated);
-        Assert.Contains("ServicesRegisteredMarker", generated);
-        Assert.Contains("ServiceDescriptor.Scoped<global::App.Services.OrderService, global::App.Services.OrderService>()", generated);
-        Assert.Contains("ServiceDescriptor.Singleton<global::App.Services.InMemoryCache, global::App.Services.InMemoryCache>()", generated);
-        Assert.Contains("ServiceDescriptor.Singleton<global::App.Services.ICache>(static sp =>", generated);
-        Assert.Contains("GetRequiredService<global::App.Services.InMemoryCache>(sp)", generated);
-        Assert.Contains("ServiceDescriptor.Scoped<global::App.Services.IClock>(static sp =>", generated);
-        Assert.Contains("KeyedTransient<global::App.Services.IHandler, global::App.Services.PrimaryHandler>(\"primary\")", generated);
-        Assert.Contains("KeyedTransient<global::App.Services.IHandler, global::App.Services.BackupHandler>((global::App.Services.ProviderKind)2)", generated);
-        Assert.Contains("KeyedScoped<global::App.Services.IHandler, global::App.Services.NumericHandler>(42)", generated);
+        Assert.Contains("AddProbeModularity", generated);
+        Assert.Contains("AddProbeServices", generated);
+        Assert.DoesNotContain("EntityFrameworkCore", generated);
     }
 
     [Fact]
@@ -137,10 +201,13 @@ public sealed class ServiceRegistrationTests
             """;
 
         var compilation = GeneratorHarness.Compile(Stubs, source);
-        var driver = GeneratorHarness.CreateDriver(new MajalAssemblyRegistrationGenerator())
+        var driver = GeneratorHarness.CreateDriver(new MajalModularityRegistrationGenerator(), new MajalAssemblyRegistrationGenerator())
             .RunGenerators(compilation, TestContext.Current.CancellationToken);
 
-        var generated = driver.GetRunResult().GeneratedTrees
+        var trees = driver.GetRunResult().GeneratedTrees;
+        Assert.DoesNotContain(trees, t => t.FilePath.EndsWith("ProbeModularityExtensions.g.cs", StringComparison.Ordinal));
+
+        var generated = trees
             .Single(t => t.FilePath.EndsWith("MajalAssemblyRegistration.g.cs", StringComparison.Ordinal))
             .ToString();
 

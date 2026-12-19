@@ -25,6 +25,7 @@
     </ItemGroup>
 
     <ItemGroup>
+        <ProjectReference Include="..\Majal.Modularity\Majal.Modularity.csproj" />
         <ProjectReference Include="..\Majal.Abstractions\Majal.Abstractions.csproj" />
         <ProjectReference Include="..\Majal.EntityFrameworkCore.Generators\Majal.EntityFrameworkCore.Generators.csproj" SetTargetFramework="TargetFramework=netstandard2.0" ReferenceOutputAssembly="false" SkipGetTargetFrameworkProperties="true" PrivateAssets="All" />
     </ItemGroup>

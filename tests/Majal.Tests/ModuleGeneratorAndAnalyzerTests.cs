@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using Majal.Common.Analyzers;
 using Majal.EntityFrameworkCore.Analyzers;
+using Majal.Generators.Modularity;
 using Majal.Generators.Modules;
 using Majal.Generators.Registration;
 using Majal.Tests.Infrastructure;
@@ -154,25 +155,31 @@ public sealed class ModuleGeneratorAndAnalyzerTests
             """;
 
         var compilation = CompileWithEfCore(source);
-        var driver = GeneratorHarness.CreateDriver(new MajalAssemblyRegistrationGenerator())
+        var driver = GeneratorHarness.CreateDriver(new MajalModularityRegistrationGenerator(), new MajalAssemblyRegistrationGenerator())
             .RunGeneratorsAndUpdateCompilation(compilation, out var output, out var generatorDiagnostics, TestContext.Current.CancellationToken);
 
         Assert.Empty(generatorDiagnostics);
         var errors = output.GetDiagnostics(TestContext.Current.CancellationToken).Where(d => d.Severity == DiagnosticSeverity.Error).ToList();
         Assert.Empty(errors);
 
-        var generated = driver.GetRunResult().GeneratedTrees
+        var trees = driver.GetRunResult().GeneratedTrees;
+        var modularityGenerated = trees
+            .Single(t => t.FilePath.EndsWith("ProbeModularityExtensions.g.cs", StringComparison.Ordinal))
+            .ToString();
+        var efGenerated = trees
             .Single(t => t.FilePath.EndsWith("MajalAssemblyRegistration.g.cs", StringComparison.Ordinal))
             .ToString();
 
-        var catalogIdx = generated.IndexOf("global::App.Catalog.CatalogModule.ConfigureServices(services);", StringComparison.Ordinal);
-        var salesIdx = generated.IndexOf("global::App.Sales.SalesModule.ConfigureServices(services);", StringComparison.Ordinal);
-        var billingIdx = generated.IndexOf("global::App.Billing.BillingModule.ConfigureServices(services);", StringComparison.Ordinal);
+        var catalogIdx = modularityGenerated.IndexOf("global::App.Catalog.CatalogModule.ConfigureServices(services);", StringComparison.Ordinal);
+        var salesIdx = modularityGenerated.IndexOf("global::App.Sales.SalesModule.ConfigureServices(services);", StringComparison.Ordinal);
+        var billingIdx = modularityGenerated.IndexOf("global::App.Billing.BillingModule.ConfigureServices(services);", StringComparison.Ordinal);
 
-        Assert.True(catalogIdx > 0, generated);
-        Assert.True(salesIdx > catalogIdx, generated);
-        Assert.True(billingIdx > salesIdx, generated);
-        Assert.Contains("ModulesRegisteredMarker", generated);
+        Assert.True(catalogIdx > 0, modularityGenerated);
+        Assert.True(salesIdx > catalogIdx, modularityGenerated);
+        Assert.True(billingIdx > salesIdx, modularityGenerated);
+        Assert.Contains("ModulesRegisteredMarker", modularityGenerated);
+        Assert.Contains("global::Majal.ProbeMajalModularityExtensions.AddProbeModules(builder);", efGenerated);
+        Assert.DoesNotContain("ModulesRegisteredMarker", efGenerated);
     }
 
     [Fact]
@@ -184,10 +191,13 @@ public sealed class ModuleGeneratorAndAnalyzerTests
             """;
 
         var compilation = CompileWithEfCore(source);
-        var driver = GeneratorHarness.CreateDriver(new MajalAssemblyRegistrationGenerator())
+        var driver = GeneratorHarness.CreateDriver(new MajalModularityRegistrationGenerator(), new MajalAssemblyRegistrationGenerator())
             .RunGenerators(compilation, TestContext.Current.CancellationToken);
 
-        var generated = driver.GetRunResult().GeneratedTrees
+        var trees = driver.GetRunResult().GeneratedTrees;
+        Assert.DoesNotContain(trees, t => t.FilePath.EndsWith("ProbeModularityExtensions.g.cs", StringComparison.Ordinal));
+
+        var generated = trees
             .Single(t => t.FilePath.EndsWith("MajalAssemblyRegistration.g.cs", StringComparison.Ordinal))
             .ToString();
 

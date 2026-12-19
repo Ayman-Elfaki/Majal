@@ -31,6 +31,8 @@
 
     <ItemGroup>
         <ProjectReference Include="..\..\src\Majal.Generators\Majal.Generators.csproj" />
+        <ProjectReference Include="..\..\src\Majal.Modularity\Majal.Modularity.csproj" />
+        <ProjectReference Include="..\..\src\Majal.Modularity.Generators\Majal.Modularity.Generators.csproj" />
         <ProjectReference Include="..\..\src\Majal.EntityFrameworkCore.Generators\Majal.EntityFrameworkCore.Generators.csproj" />
         <ProjectReference Include="..\..\src\Majal.Abstractions\Majal.Abstractions.csproj" />
         <ProjectReference Include="..\..\src\Majal.SourceGeneration.Common\Majal.SourceGeneration.Common.csproj" />

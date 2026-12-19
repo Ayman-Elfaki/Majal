@@ -35,6 +35,7 @@
     <ProjectReference Include="..\..\src\Majal.AspNetCore\Majal.AspNetCore.csproj" />
     <ProjectReference Include="..\..\src\Majal.DataProtection\Majal.DataProtection.csproj" />
     <ProjectReference Include="..\..\src\Majal.EntityFrameworkCore.Generators\Majal.EntityFrameworkCore.Generators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="..\..\src\Majal.Modularity.Generators\Majal.Modularity.Generators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
   </ItemGroup>
 
 </Project>

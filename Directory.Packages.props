@@ -23,6 +23,7 @@
     <PackageVersion Include="Majal" Version="$(PackageVersion)" />
     <PackageVersion Include="Majal.Abstractions" Version="$(PackageVersion)" />
     <PackageVersion Include="Majal.Generators" Version="$(PackageVersion)" />
+    <PackageVersion Include="Majal.Modularity" Version="$(PackageVersion)" />
     <PackageVersion Include="Majal.EntityFrameworkCore" Version="$(PackageVersion)" />
     <PackageVersion Include="Majal.AspNetCore" Version="$(PackageVersion)" />
     <PackageVersion Include="Majal.DataProtection" Version="$(PackageVersion)" />
@@ -33,6 +34,7 @@
     <PackageVersion Include="Microsoft.EntityFrameworkCore.Design" Version="$(EfCoreVersion)" />
     <PackageVersion Include="Microsoft.EntityFrameworkCore.Relational" Version="$(EfCoreVersion)" />
     <PackageVersion Include="Microsoft.EntityFrameworkCore.Sqlite" Version="$(EfCoreVersion)" />
+    <PackageVersion Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="$(AspNetCoreVersion)" />
     <PackageVersion Include="SQLitePCLRaw.lib.e_sqlite3" Version="3.53.3" />
   </ItemGroup>
   <ItemGroup Label="Web">
@@ -63,5 +65,6 @@
     <PackageVersion Update="Microsoft.EntityFrameworkCore.Sqlite" Version="$(EfCore11Version)" />
     <PackageVersion Update="Microsoft.AspNetCore.OpenApi" Version="$(AspNetCore11Version)" />
     <PackageVersion Update="Microsoft.AspNetCore.Mvc.Testing" Version="$(AspNetCore11Version)" />
+    <PackageVersion Update="Microsoft.Extensions.DependencyInjection.Abstractions" Version="$(AspNetCore11Version)" />
   </ItemGroup>
 </Project>

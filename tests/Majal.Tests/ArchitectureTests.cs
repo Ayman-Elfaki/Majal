@@ -14,11 +14,13 @@ public sealed class ArchitectureTests
     private static readonly Assembly[] _publicAssemblies =
     [
         typeof(EntityAttribute).Assembly,
+        typeof(IMajalBuilder).Assembly,
     ];
 
     private static readonly Assembly[] _generators =
     [
         typeof(Generators.Domain.DomainEntityGenerator).Assembly,
+        typeof(Generators.Modularity.MajalModularityRegistrationGenerator).Assembly,
         typeof(Generators.Registration.MajalAssemblyRegistrationGenerator).Assembly,
     ];
 
@@ -71,5 +73,15 @@ public sealed class ArchitectureTests
         var settable = contract.GetProperties().Where(p => p.CanWrite).Select(p => p.Name);
 
         Assert.Empty(settable);
+    }
+
+    [Fact]
+    public void Modularity_HasNoEntityFrameworkCoreDependency()
+    {
+        var efRefs = typeof(IMajalBuilder).Assembly.GetReferencedAssemblies()
+            .Where(a => a.Name is not null && a.Name.StartsWith("Microsoft.EntityFrameworkCore", StringComparison.Ordinal))
+            .Select(a => a.Name);
+
+        Assert.Empty(efRefs);
     }
 }

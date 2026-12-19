@@ -7,6 +7,7 @@ $packageProjects = @(
     'src/Majal.Abstractions/Majal.Abstractions.csproj',
     'src/Majal.Generators/Majal.Generators.csproj',
     'src/Majal/Majal.csproj',
+    'src/Majal.Modularity/Majal.Modularity.csproj',
     'src/Majal.EntityFrameworkCore/Majal.EntityFrameworkCore.csproj',
     'src/Majal.AspNetCore/Majal.AspNetCore.csproj',
     'src/Majal.DataProtection/Majal.DataProtection.csproj'

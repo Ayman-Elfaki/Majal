@@ -15,13 +15,6 @@ namespace Majal.Generators.Registration;
 public sealed class MajalAssemblyRegistrationGenerator : IIncrementalGenerator
 {
     public readonly record struct Registration(string Reaction, string Contract, string DispatcherType);
-    public readonly record struct ServiceRegistration(
-        string Implementation,
-        string Contract,
-        string Lifetime,
-        string? KeyLiteral,
-        bool IsSelf,
-        bool ForwardToSelf);
     public readonly record struct SettingsRegistration(
         string TypeName,
         string Module,
@@ -48,14 +41,14 @@ public sealed class MajalAssemblyRegistrationGenerator : IIncrementalGenerator
             .WithTrackingName(System.Runtime.CompilerServices.TrackingNames.Extract)
             .Collect();
 
-        var serviceRegistrations = context.SyntaxProvider
+        var hasServiceRegistrations = context.SyntaxProvider
             .CreateSyntaxProvider(
                 static (node, _) => node is ClassDeclarationSyntax { AttributeLists.Count: > 0 },
-                static (syntax, ct) => ExtractServiceRegistrations(syntax.SemanticModel.GetDeclaredSymbol(syntax.Node, ct) as INamedTypeSymbol))
-            .Where(static r => r.Count > 0)
-            .SelectMany(static (r, _) => r)
+                static (syntax, ct) => HasServiceRegistration(syntax.SemanticModel.GetDeclaredSymbol(syntax.Node, ct) as INamedTypeSymbol))
+            .Where(static has => has)
             .WithTrackingName(System.Runtime.CompilerServices.TrackingNames.Extract)
-            .Collect();
+            .Collect()
+            .Select(static (items, _) => !items.IsDefaultOrEmpty && items.Length > 0);
 
         var settingsInfo = context.CompilationProvider.Select(static (compilation, _) =>
         {
@@ -92,39 +85,15 @@ public sealed class MajalAssemblyRegistrationGenerator : IIncrementalGenerator
             return (Settings: new EquatableList<SettingsRegistration>(orderedSettings), SingleDbContext: singleDbContext);
         }).WithTrackingName(System.Runtime.CompilerServices.TrackingNames.Resolve);
 
-        var modules = context.CompilationProvider.Select(static (compilation, _) =>
+        var hasModules = context.CompilationProvider.Select(static (compilation, _) =>
         {
             var serviceCollection = compilation.GetTypeByMetadataName(ServiceCollection);
             if (serviceCollection is null || compilation.GetTypeByMetadataName(MajalBuilder) is null)
-                return new EquatableList<string>([]);
+                return false;
 
             var moduleInterface = compilation.GetTypeByMetadataName(MajalModuleInterface);
             var moduleAttr = compilation.GetTypeByMetadataName(KnownAttributes.Module);
-            var graph = ModuleGraph.Create(compilation);
-
-            var found = new List<(string? ModuleName, string TypeName)>();
-            var seenTypes = new HashSet<string>(StringComparer.Ordinal);
-            CollectModules(compilation.Assembly.GlobalNamespace, serviceCollection, moduleInterface, moduleAttr, graph, found, seenTypes);
-            if (found.Count == 0)
-                return new EquatableList<string>([]);
-
-            var byModuleName = found
-                .Where(f => f.ModuleName is not null)
-                .GroupBy(f => f.ModuleName!, StringComparer.Ordinal)
-                .ToDictionary(g => g.Key, g => g.Select(x => x.TypeName).OrderBy(x => x, StringComparer.Ordinal).ToList(), StringComparer.Ordinal);
-
-            var ordered = new List<string>(found.Count);
-            foreach (var name in graph.TopologicalOrder(byModuleName.Keys))
-            {
-                ordered.AddRange(byModuleName[name]);
-            }
-
-            foreach (var ungrouped in found.Where(f => f.ModuleName is null).Select(f => f.TypeName).OrderBy(x => x, StringComparer.Ordinal))
-            {
-                ordered.Add(ungrouped);
-            }
-
-            return new EquatableList<string>(ordered);
+            return HasAnyModule(compilation.Assembly.GlobalNamespace, serviceCollection, moduleInterface, moduleAttr);
         }).WithTrackingName(System.Runtime.CompilerServices.TrackingNames.Resolve);
 
         var target = context.CompilationProvider.Select(static (compilation, _) =>
@@ -140,9 +109,9 @@ public sealed class MajalAssemblyRegistrationGenerator : IIncrementalGenerator
             return (AssemblyIdentifier: (string?)assemblyIdentifier, ValueObjectExtensionsClass: (string?)className);
         }).WithTrackingName(System.Runtime.CompilerServices.TrackingNames.Options);
 
-        context.RegisterSourceOutput(reactions.Combine(serviceRegistrations).Combine(modules).Combine(settingsInfo).Combine(target), static (ctx, source) =>
+        context.RegisterSourceOutput(reactions.Combine(hasServiceRegistrations).Combine(hasModules).Combine(settingsInfo).Combine(target), static (ctx, source) =>
         {
-            var ((((registrations, services), moduleTypes), (settings, singleDbContext)), (assemblyIdentifier, valueObjectExtensionsClass)) = source;
+            var ((((registrations, hasServices), hasAnyModule), (settings, singleDbContext)), (assemblyIdentifier, valueObjectExtensionsClass)) = source;
             if (assemblyIdentifier is null || valueObjectExtensionsClass is null) return;
 
             var ordered = registrations.IsDefaultOrEmpty
@@ -152,58 +121,46 @@ public sealed class MajalAssemblyRegistrationGenerator : IIncrementalGenerator
                     .ThenBy(r => r.Contract, StringComparer.Ordinal)
                     .ToList();
 
-            var orderedServices = services.IsDefaultOrEmpty
-                ? new List<ServiceRegistration>()
-                : services.Distinct()
-                    .OrderByDescending(s => s.IsSelf)
-                    .ThenBy(s => s.Implementation, StringComparer.Ordinal)
-                    .ThenBy(s => s.Contract, StringComparer.Ordinal)
-                    .ThenBy(s => s.Lifetime, StringComparer.Ordinal)
-                    .ThenBy(s => s.KeyLiteral ?? string.Empty, StringComparer.Ordinal)
-                    .ToList();
-
             ctx.AddSource("MajalAssemblyRegistration.g.cs",
                 SourceText.From(
                     new MajalAssemblyRegistrationTemplate(
                         assemblyIdentifier,
                         valueObjectExtensionsClass,
                         ordered,
-                        moduleTypes.ToList(),
-                        orderedServices,
+                        hasAnyModule,
+                        hasServices,
                         settings.ToList(),
                         singleDbContext).TransformText(),
                     Encoding.UTF8));
         });
     }
 
-    private static void CollectModules(
+    private static bool HasAnyModule(
         INamespaceSymbol ns,
         INamedTypeSymbol serviceCollection,
         INamedTypeSymbol? moduleInterface,
-        INamedTypeSymbol? moduleAttr,
-        ModuleGraph graph,
-        List<(string? ModuleName, string TypeName)> found,
-        HashSet<string> seenTypes)
+        INamedTypeSymbol? moduleAttr)
     {
         foreach (var type in ns.GetTypeMembers())
         {
-            CollectModuleType(type, serviceCollection, moduleInterface, moduleAttr, graph, found, seenTypes);
+            if (HasAnyModuleType(type, serviceCollection, moduleInterface, moduleAttr))
+                return true;
         }
 
         foreach (var childNs in ns.GetNamespaceMembers())
         {
-            CollectModules(childNs, serviceCollection, moduleInterface, moduleAttr, graph, found, seenTypes);
+            if (HasAnyModule(childNs, serviceCollection, moduleInterface, moduleAttr))
+                return true;
         }
+
+        return false;
     }
 
-    private static void CollectModuleType(
+    private static bool HasAnyModuleType(
         INamedTypeSymbol type,
         INamedTypeSymbol serviceCollection,
         INamedTypeSymbol? moduleInterface,
-        INamedTypeSymbol? moduleAttr,
-        ModuleGraph graph,
-        List<(string? ModuleName, string TypeName)> found,
-        HashSet<string> seenTypes)
+        INamedTypeSymbol? moduleAttr)
     {
         if (!type.IsGenericType && IsReachable(type))
         {
@@ -213,20 +170,16 @@ public sealed class MajalAssemblyRegistrationGenerator : IIncrementalGenerator
                 type.GetAttributes().Any(a => SymbolEqualityComparer.Default.Equals(a.AttributeClass, moduleAttr));
 
             if ((implementsInterface || hasModuleAttribute) && HasConfigureServicesMethod(type, serviceCollection))
-            {
-                var fqName = type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-                if (seenTypes.Add(fqName))
-                {
-                    var moduleInfo = graph.Modules.FirstOrDefault(m => SymbolEqualityComparer.Default.Equals(m.ClassSymbol, type));
-                    found.Add((moduleInfo?.Name, fqName));
-                }
-            }
+                return true;
         }
 
         foreach (var nested in type.GetTypeMembers())
         {
-            CollectModuleType(nested, serviceCollection, moduleInterface, moduleAttr, graph, found, seenTypes);
+            if (HasAnyModuleType(nested, serviceCollection, moduleInterface, moduleAttr))
+                return true;
         }
+
+        return false;
     }
 
     private static bool HasConfigureServicesMethod(INamedTypeSymbol type, INamedTypeSymbol serviceCollection)
@@ -426,13 +379,10 @@ public sealed class MajalAssemblyRegistrationGenerator : IIncrementalGenerator
         }
     }
 
-    private static EquatableList<ServiceRegistration> ExtractServiceRegistrations(INamedTypeSymbol? type)
+    private static bool HasServiceRegistration(INamedTypeSymbol? type)
     {
         if (type is null || type.IsAbstract || type.IsStatic || type.IsGenericType || !IsReachable(type))
-            return new EquatableList<ServiceRegistration>([]);
-
-        var raw = new List<(string Lifetime, INamedTypeSymbol Contract, string? KeyLiteral, bool IsSelf)>();
-        var unkeyedSelfLifetimes = new HashSet<string>(StringComparer.Ordinal);
+            return false;
 
         foreach (var attr in type.GetAttributes())
         {
@@ -443,54 +393,19 @@ public sealed class MajalAssemblyRegistrationGenerator : IIncrementalGenerator
                 continue;
             }
 
-            var (lifetime, isGeneric) = attrClass.MetadataName switch
-            {
-                "ScopedAttribute" => ("Scoped", false),
-                "ScopedAttribute`1" => ("Scoped", true),
-                "SingletonAttribute" => ("Singleton", false),
-                "SingletonAttribute`1" => ("Singleton", true),
-                "TransientAttribute" => ("Transient", false),
-                "TransientAttribute`1" => ("Transient", true),
-                _ => ((string?)null, false)
-            };
-            if (lifetime is null) continue;
+            if (attrClass.MetadataName is "ScopedAttribute" or "SingletonAttribute" or "TransientAttribute")
+                return true;
 
-            var contract = type;
-            if (isGeneric)
+            if (attrClass.MetadataName is "ScopedAttribute`1" or "SingletonAttribute`1" or "TransientAttribute`1" &&
+                attrClass.TypeArguments.Length == 1 &&
+                attrClass.TypeArguments[0] is INamedTypeSymbol namedContract &&
+                ImplementsOrInherits(type, namedContract))
             {
-                if (attrClass.TypeArguments.Length != 1 || attrClass.TypeArguments[0] is not INamedTypeSymbol namedContract)
-                    continue;
-                if (!ImplementsOrInherits(type, namedContract))
-                    continue;
-                contract = namedContract;
+                return true;
             }
-
-            var keyLiteral = ReadKeyLiteral(attr);
-            var isSelf = SymbolEqualityComparer.Default.Equals(contract, type);
-            if (isSelf && keyLiteral is null)
-            {
-                unkeyedSelfLifetimes.Add(lifetime);
-            }
-
-            raw.Add((lifetime, contract, keyLiteral, isSelf));
         }
 
-        if (raw.Count == 0)
-            return new EquatableList<ServiceRegistration>([]);
-
-        var implName = type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-        var results = new List<ServiceRegistration>(raw.Count);
-        foreach (var (lifetime, contract, keyLiteral, isSelf) in raw)
-        {
-            var contractName = contract.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-            var forwardToSelf = !isSelf &&
-                                keyLiteral is null &&
-                                lifetime is "Singleton" or "Scoped" &&
-                                unkeyedSelfLifetimes.Contains(lifetime);
-            results.Add(new ServiceRegistration(implName, contractName, lifetime, keyLiteral, isSelf, forwardToSelf));
-        }
-
-        return new EquatableList<ServiceRegistration>(results);
+        return false;
     }
 
     private static bool ImplementsOrInherits(INamedTypeSymbol type, INamedTypeSymbol contract)
@@ -503,50 +418,6 @@ public sealed class MajalAssemblyRegistrationGenerator : IIncrementalGenerator
         }
 
         return type.AllInterfaces.Any(i => SymbolEqualityComparer.Default.Equals(i, contract));
-    }
-
-    private static string? ReadKeyLiteral(AttributeData attr)
-    {
-        foreach (var arg in attr.NamedArguments)
-        {
-            if (arg.Key != "Key") continue;
-            if (arg.Value.IsNull) return null;
-            return FormatTypedConstant(arg.Value);
-        }
-
-        return null;
-    }
-
-    private static string? FormatTypedConstant(TypedConstant constant)
-    {
-        if (constant.Kind == TypedConstantKind.Type && constant.Value is ITypeSymbol typeSymbol)
-            return $"typeof({typeSymbol.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)})";
-
-        if (constant.Kind == TypedConstantKind.Enum && constant.Type is not null && constant.Value is not null)
-        {
-            var enumType = constant.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-            var raw = Convert.ToString(constant.Value, System.Globalization.CultureInfo.InvariantCulture);
-            return $"({enumType}){raw}";
-        }
-
-        return constant.Value switch
-        {
-            string s => Microsoft.CodeAnalysis.CSharp.SymbolDisplay.FormatLiteral(s, quote: true),
-            char c => Microsoft.CodeAnalysis.CSharp.SymbolDisplay.FormatLiteral(c, quote: true),
-            bool b => b ? "true" : "false",
-            int i => i.ToString(System.Globalization.CultureInfo.InvariantCulture),
-            uint ui => ui.ToString(System.Globalization.CultureInfo.InvariantCulture) + "u",
-            long l => l.ToString(System.Globalization.CultureInfo.InvariantCulture) + "L",
-            ulong ul => ul.ToString(System.Globalization.CultureInfo.InvariantCulture) + "UL",
-            short sh => $"(short){sh.ToString(System.Globalization.CultureInfo.InvariantCulture)}",
-            ushort ush => $"(ushort){ush.ToString(System.Globalization.CultureInfo.InvariantCulture)}",
-            byte bt => $"(byte){bt.ToString(System.Globalization.CultureInfo.InvariantCulture)}",
-            sbyte sbt => $"(sbyte){sbt.ToString(System.Globalization.CultureInfo.InvariantCulture)}",
-            float f => f.ToString("R", System.Globalization.CultureInfo.InvariantCulture) + "f",
-            double d => d.ToString("R", System.Globalization.CultureInfo.InvariantCulture) + "d",
-            decimal m => m.ToString(System.Globalization.CultureInfo.InvariantCulture) + "m",
-            _ => null
-        };
     }
 
     private static EquatableList<Registration> Registrations(INamedTypeSymbol? type)

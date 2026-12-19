@@ -161,7 +161,8 @@ public abstract partial class MajalDbContext<TLocale> : Microsoft.EntityFramewor
     protected override void OnConfiguring(Microsoft.EntityFrameworkCore.DbContextOptionsBuilder optionsBuilder)
     {
         base.OnConfiguring(optionsBuilder);
-        optionsBuilder.AddMajalInterceptors();
+        if (optionsBuilder.Options.FindExtension<MajalDbContextOptionsExtension>() is null)
+            optionsBuilder.AddMajalInterceptors();
     }
 }
 
@@ -254,6 +255,7 @@ public static class MajalEfCoreExtensions
                 is global::Microsoft.EntityFrameworkCore.Infrastructure.IDbContextOptions contextOptions
                 ? contextOptions.FindExtension<MajalDbContextOptionsExtension>()
                 : null;
+            extension?.Options.ApplyConventionDefaults(options);
             extension?.Options.ConfigureConventions?.Invoke(options);
         }
 

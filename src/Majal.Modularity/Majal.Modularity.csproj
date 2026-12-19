@@ -1,0 +1,34 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <PropertyGroup>
+        <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
+        <Nullable>enable</Nullable>
+        <ImplicitUsings>enable</ImplicitUsings>
+        <GenerateDocumentationFile>true</GenerateDocumentationFile>
+        <RootNamespace>Majal</RootNamespace>
+        <IsAotCompatible>true</IsAotCompatible>
+        <NoWarn>$(NoWarn);NU5128</NoWarn>
+    </PropertyGroup>
+
+    <PropertyGroup>
+        <PackageId>Majal.Modularity</PackageId>
+        <Description>Zero-EF-Core modularity, DI builder, and source-generated service/module registration for Majal applications.</Description>
+        <PackageTags>Domain-Driven Design;DDD;Modularity;DependencyInjection;Source Generator</PackageTags>
+        <IsPackable>true</IsPackable>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <ProjectReference Include="..\Majal.Abstractions\Majal.Abstractions.csproj" />
+        <ProjectReference Include="..\Majal.Modularity.Generators\Majal.Modularity.Generators.csproj" SetTargetFramework="TargetFramework=netstandard2.0" ReferenceOutputAssembly="false" SkipGetTargetFrameworkProperties="true" PrivateAssets="All" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <None Include="..\Majal.Modularity.Generators\bin\$(Configuration)\netstandard2.0\Majal.Modularity.Generators.dll" Pack="true" PackagePath="analyzers/dotnet/cs" Visible="false" />
+        <None Include="..\Majal.Modularity.Generators\bin\$(Configuration)\netstandard2.0\Majal.SourceGeneration.Common.dll" Pack="true" PackagePath="analyzers/dotnet/cs" Visible="false" />
+    </ItemGroup>
+
+</Project>
