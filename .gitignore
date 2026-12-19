@@ -21,7 +21,7 @@ mono_crash.*
 
 *.db
 *.db-*
-
+.artifacts/
 # Build results
 [Dd]ebug/
 [Dd]ebugPublic/

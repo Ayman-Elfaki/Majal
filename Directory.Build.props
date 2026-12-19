@@ -1,6 +1,7 @@
 <Project>
     <PropertyGroup>
         <PackageVersion>1.0.0-alpha.78</PackageVersion>
+        <IsPackable Condition="'$(IsPackable)' == ''">false</IsPackable>
         <Authors>Ayman Elfaki</Authors>
         <RepositoryType>git</RepositoryType>
         <RepositoryUrl>https://github.com/Ayman-Elfaki/Majal</RepositoryUrl>
@@ -9,6 +10,12 @@
         <PackageReadmeFile>Readme.md</PackageReadmeFile>
         <PackageLicenseFile>LICENSE</PackageLicenseFile>
         <PackageIcon>logo.png</PackageIcon>
+        <PublishRepositoryUrl>true</PublishRepositoryUrl>
+        <EmbedUntrackedSources>true</EmbedUntrackedSources>
+        <Deterministic>true</Deterministic>
+        <ContinuousIntegrationBuild Condition="'$(GITHUB_ACTIONS)' == 'true'">true</ContinuousIntegrationBuild>
+        <IncludeSymbols Condition="'$(IncludeSymbols)' == '' and '$(IncludeBuildOutput)' != 'false'">true</IncludeSymbols>
+        <SymbolPackageFormat>snupkg</SymbolPackageFormat>
     </PropertyGroup>
 
     <ItemGroup Condition="'$(IsPackable)' == 'true'">
