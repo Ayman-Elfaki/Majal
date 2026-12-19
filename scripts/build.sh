@@ -22,7 +22,6 @@ REPOSITORY_ROOT="$(dirname "$SCRIPT_DIR")"
 SOLUTION_PATH="${REPOSITORY_ROOT}/Majal.slnx"
 PACKAGE_OUTPUT="${REPOSITORY_ROOT}/.artifacts"
 ISOLATED_CACHE="${PACKAGE_OUTPUT}/nuget-cache"
-NUGET_CONFIG="${REPOSITORY_ROOT}/NuGet.config"
 SAMPLE_PROJECT="${REPOSITORY_ROOT}/samples/EShop/EShop.csproj"
 
 rm -rf "$PACKAGE_OUTPUT"
@@ -34,9 +33,9 @@ dotnet pack "$SOLUTION_PATH" -c Release -o "$PACKAGE_OUTPUT" --nologo
 # Restore and build EShop against the freshly packed .nupkg files using an isolated cache so
 # ~/.nuget/packages is never polluted during local alpha iteration.
 dotnet restore "$SAMPLE_PROJECT" \
-    --configfile "$NUGET_CONFIG" \
     --packages "$ISOLATED_CACHE" \
     -p:UsePackedMajal=true \
+    -p:RestoreAdditionalProjectSources="$PACKAGE_OUTPUT" \
     --nologo
 
 dotnet build "$SAMPLE_PROJECT" \

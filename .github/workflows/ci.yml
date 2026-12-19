@@ -49,7 +49,7 @@ jobs:
 
       - name: Verify packed packages with EShop E2E tests
         run: |
-          dotnet restore ./tests/EShop.E2ETests/EShop.E2ETests.csproj --configfile NuGet.config --packages ./.artifacts/nuget-cache -p:UsePackedMajal=true --nologo
+          dotnet restore ./tests/EShop.E2ETests/EShop.E2ETests.csproj --packages ./.artifacts/nuget-cache -p:UsePackedMajal=true -p:RestoreAdditionalProjectSources="${{ github.workspace }}/.artifacts" --nologo
           dotnet test ./tests/EShop.E2ETests/EShop.E2ETests.csproj -c Release -p:UsePackedMajal=true --no-restore
 
       - name: Typecheck EShop.Web
