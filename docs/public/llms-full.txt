@@ -1,0 +1,3178 @@
+# Majal — Complete Documentation
+
+> Majal is a high-performance C# Roslyn source generator library for implementing Domain-Driven Design (DDD) patterns in .NET.
+
+Official documentation site: https://ayman-elfaki.github.io/Majal/
+
+This document contains the complete official documentation, tutorials, and reference guides for Majal, formatted for consumption by Large Language Models (LLMs).
+
+---
+
+## Table of Contents
+
+### Getting Started
+- [Project Overview & Introduction](#introduction)
+- [Installation](#installation)
+- [Packages & Compatibility](#packages-and-compatibility)
+- [AI Agents & Coding Skill](#ai-agents-and-skill)
+
+### Domain Modeling
+- [Entities Guide](#entities-guide)
+- [Aggregates Guide](#aggregates-guide)
+- [Value Objects Guide](#value-objects-guide)
+- [State Machines Guide](#state-machines-guide)
+- [Timelines Guide](#timelines-guide)
+- [Errors & Outcome<T> Guide](#errors-and-outcomes)
+
+### Entity Traits
+- [Auditables Guide](#auditables-guide)
+- [Soft Deletes Guide](#soft-deletes-guide)
+- [Translatables Guide](#translatables-guide)
+- [Scopes Guide](#scopes-guide)
+- [Sortables Guide](#sortables-guide)
+
+### Integrations
+- [EF Core Setup & Conventions](#ef-core-setup)
+- [EF Core Querying & Caching](#ef-core-querying)
+- [Modularity & Settings](#modularity-and-settings)
+- [ASP.NET Core Integration](#aspnetcore-integration)
+- [Data Protection Integration](#data-protection-integration)
+
+### Tutorials
+- [Tutorials Overview](#tutorials-overview)
+- [Tutorial 1: Build Your First Domain](#tutorial-1-first-domain)
+- [Tutorial 2: EF Core & Minimal APIs](#tutorial-2-ef-core-api)
+- [Tutorial 3: Order Workflow & Reactions](#tutorial-3-order-workflow)
+- [Tutorial 4: Multi-Tenant Localized SaaS](#tutorial-4-multi-tenant-saas)
+- [Tutorial 5: Modular Monolith Architecture](#tutorial-5-modular-monolith)
+
+### Reference
+- [Attributes & Interfaces](#attributes-reference)
+- [Compiler Diagnostics (MJ001–MJ030)](#diagnostics-reference)
+- [Migration Guide](#migration-guide)
+
+---
+
+<!-- anchor: introduction -->
+## [Getting Started] Project Overview & Introduction
+_Source: [docs/content/1.getting-started/1.index.md](https://github.com/Ayman-Elfaki/Majal/blob/main/docs/content/1.getting-started/1.index.md)_
+
+Majal brings production-tested Domain-Driven Design (DDD) building blocks to .NET using **Roslyn incremental source generators** and **compile-time analyzers**. Mark your domain types with lightweight attributes and let the compiler emit the repetitive equality, identity, event queueing, auditing, soft-delete, state machine, timeline, and value-object boilerplate.
+
+## What Majal Generates
+
+  Time-ordered UUID v7 `Id` assigned in code, identity equality by runtime type and id, comparison helpers, foreign keys, and `[Encapsulated]` collections.
+  Domain event queues (`Raise`, `DequeueDomainEvents`), in-save reactions, `Touch()` for child changes, optimistic concurrency `Version`, and `EnsureInvariants()`.
+  Single-value `[ValueObject<T>]`, enum wrappers with static fields, and multi-property `[ValueObject]` with structural equality, parsing, and converters.
+  Declarative `[StateMachine]` status enums with `[TransitionsTo]` and append-only `[Timeline]` histories stored in a single JSON column.
+  Composable `[Auditable]`, `[SoftDeletable]`, `[Translatable<TLocale>]`, `[ScopeKey]`, and `[Sortable]` traits that integrate seamlessly with EF Core.
+  `Guard`, `DomainException` with snake_case catalogs, .NET 11 `Outcome<T>` unions, `[Module]` boundary enforcement, and `[Settings]`.
+
+## Design Principles
+
+Majal is modeled after a production modular monolith's domain kernel:
+
+- **Ids are assigned in code.** Entities receive time-ordered UUID v7 `Guid` ids upon construction, so you can raise domain events and build cross-aggregate references before hitting the database.
+- **Rules live inside the domain.** Aggregates validate invariants via `Guard` and `partial void EnsureInvariants()`, throwing `DomainException` (or returning `Outcome<T>`) with stable, machine-readable snake_case codes.
+- **Persistence state is never set by callers.** `CreatedAt`, `UpdatedAt`, `DeletedAt`, and `Version` have private setters and mutate exclusively through explicit interface methods called by `MajalSaveChangesInterceptor` with a single `TimeProvider` timestamp per save.
+- **Query filters are named.** Soft-delete, scope, and translation filters are named via `MajalQueryFilters`, letting you lift one filter (for example, `IncludeDeleted()`) without accidentally disabling tenant isolation.
+- **Zero reflection at runtime.** Event dispatchers, value-object converters, DI service registrations, and settings definitions are all generated at compile time.
+- **No EF Core attributes in generated domain code.** All mapping lives in `Majal.EntityFrameworkCore` conventions, keeping your domain layer clean and persistence-agnostic.
+
+## Full-Stack Sample
+
+The repository ships a complete reference implementation you can run locally:
+
+- **`samples/EShop`** — An ASP.NET Core + Wolverine.Http API exercising every Majal generator feature (entities, aggregates, value objects, translatables, soft deletes, auditables, sort orders, state machine with timeline, domain event reactions, after-commit publishing, version checks, C# 15 union payment methods, and `Outcome<T>` endpoints) over EF Core / SQLite.
+- **`samples/EShop.Web`** — A Nuxt UI front end communicating with the EShop API through `nuxt-api-party`'s server-side proxy.
+
+```bash
+# 1. Start the API
+dotnet run --project samples/EShop
+
+# 2. Start the Nuxt UI web app
+cd samples/EShop.Web
+bun install && bun run dev
+```
+
+## Where to Go Next
+
+### Install Majal
+Add the `Majal` NuGet package (and optional integration packages) in [Installation](#installation).
+
+### Explore the Packages
+Understand what lives in `Majal`, `Majal.EntityFrameworkCore`, `Majal.AspNetCore`, `Majal.DataProtection`, and `Majal.Modularity` in [Packages & Compatibility](#packages-and-compatibility).
+
+### Follow the Tutorials
+Walk through building a real domain, API, workflow, multi-tenant catalog, and modular monolith in the [Tutorials](#tutorials-overview).
+
+---
+
+<!-- anchor: installation -->
+## [Getting Started] Installation
+_Source: [docs/content/1.getting-started/2.installation.md](https://github.com/Ayman-Elfaki/Majal/blob/main/docs/content/1.getting-started/2.installation.md)_
+
+Majal is distributed as modular NuGet packages. Install the core `Majal` package to get all domain attributes, interfaces, `Guard`, `Outcome<T>`, and Roslyn source generators + analyzers.
+
+## Install the Core Package
+
+```bash [.NET CLI]
+dotnet add package Majal
+```
+
+```xml [PackageReference]
+<PackageReference Include="Majal" Version="<VERSION>" />
+```
+
+```powershell [Package Manager]
+Install-Package Majal
+```
+
+Add optional integration packages as needed:
+
+```bash [EF Core]
+dotnet add package Majal.EntityFrameworkCore
+```
+
+```bash [ASP.NET Core]
+dotnet add package Majal.AspNetCore
+```
+
+```bash [Data Protection]
+dotnet add package Majal.DataProtection
+```
+
+```bash [Modularity]
+dotnet add package Majal.Modularity
+```
+
+## Basic Usage
+
+Mark your classes with Majal attributes and declare them `partial`. The source generators emit the rest of the implementation at compile time.
+
+### Define your domain model
+
+```csharp
+using Majal;
+
+namespace MyProject.Domain;
+
+public sealed record UserRegistered(Guid UserId) : IDomainEvent;
+
+[Aggregate, Auditable, SoftDeletable]
+public sealed partial class User
+{
+    public string Username { get; private set; } = string.Empty;
+
+    public static User Register(string username)
+    {
+        var user = new User { Username = Guard.NotBlank(username, nameof(username)) };
+        user.Raise(new UserRegistered(user.Id));
+        return user;
+    }
+}
+```
+
+### Build your project
+
+```bash
+dotnet build
+```
+
+Majal automatically generates the rest of `User`:
+- `Id`: a time-ordered `Guid` (UUID v7), assigned when the user is created.
+- Equality by runtime type and id (`Equals`, `GetHashCode`, `==`, `!=`, `CompareTo`).
+- `Raise`, `DomainEvents`, `DequeueDomainEvents()`, `Touch()`, `partial void EnsureInvariants()`, and a `Version` concurrency token.
+- `CreatedAt` and `UpdatedAt`, stamped on save.
+- `DeletedAt`, `IsDeleted`, `Delete(now)`, and `Restore()`.
+
+### Use the generated code
+
+```csharp
+var user = User.Register("jdoe");
+// user.Id is already set, so the UserRegistered event carries it immediately.
+```
+
+Add `Majal.EntityFrameworkCore` and inherit from `MajalDbContext` (or compose with `UseMajal`) to have timestamps, soft deletes, versions, invariants, and domain event reactions handled automatically on save.
+
+## Building Majal from Source
+
+The generators target **.NET Standard 2.0** (Roslyn 4.8). To pack and build the samples against locally generated packages from the repository root:
+
+```powershell [PowerShell]
+./scripts/build.ps1
+```
+
+```bash [Bash]
+./scripts/build.sh
+```
+
+Run the full test suite (unit, functional, EF Core SQLite, and EShop E2E tests):
+
+```bash
+dotnet test Majal.slnx
+```
+
+## Next Steps
+
+- Learn about [Entities](#entities-guide) and [Aggregates](#aggregates-guide).
+- Add [EF Core Integration](#ef-core-setup) to persist your domain models.
+- Follow [Tutorial 1: Build Your First Domain](#tutorial-1-first-domain) for a complete walkthrough with unit tests.
+
+---
+
+<!-- anchor: packages-and-compatibility -->
+## [Getting Started] Packages & Compatibility
+_Source: [docs/content/1.getting-started/3.packages.md](https://github.com/Ayman-Elfaki/Majal/blob/main/docs/content/1.getting-started/3.packages.md)_
+
+Majal separates its zero-dependency abstractions and compile-time generators from optional runtime integrations so your domain project never pulls in unwanted framework packages.
+
+## Package Matrix
+
+| Package | Role | Key Dependencies |
+| --- | --- | --- |
+| `Majal` | Meta-package exposing `Majal.Abstractions` and `Majal.Generators` (all DDD source generators & analyzers). | Zero runtime dependencies |
+| `Majal.Abstractions` | Attributes (`[Entity]`, `[Aggregate]`, `[ValueObject]`, `[Module]`, etc.), interfaces, `Guard`, `DomainException`, and `Outcome<T>`. | None |
+| `Majal.EntityFrameworkCore` | `MajalDbContext<TLocale>`, `UseMajal`, conventions, save pipeline, interceptors, query helpers, keyset pagination, and C# 15 union conversion. | `Majal.Abstractions`, EF Core (10 or 11), `Humanizer.Core` |
+| `Majal.AspNetCore` | `MajalExceptionHandler`, `MajalProblem`, `Outcome<T>.ToHttpResult()`, and `AddReadOnlyRequests()`. | ASP.NET Core shared framework, `Majal.EntityFrameworkCore` |
+| `Majal.DataProtection` | `[Protected]` column encryption via `AddDataProtection()` and `ProtectedValueConverter`. | `Microsoft.AspNetCore.DataProtection`, `Majal.EntityFrameworkCore` |
+| `Majal.Modularity` | `AddMajal()` builder, `IMajalModule`, and modular monolith orchestration. | `Microsoft.Extensions.DependencyInjection.Abstractions` |
+
+`Majal.EntityFrameworkCore` does **not** force a database provider dependency — add whichever provider you use (`Microsoft.EntityFrameworkCore.Sqlite`, `Npgsql.EntityFrameworkCore.PostgreSQL`, `Microsoft.EntityFrameworkCore.SqlServer`, etc.).
+
+## Target Frameworks & .NET 11 Features
+
+| Component | Target Frameworks | Notes |
+| --- | --- | --- |
+| Source Generators (`Majal.Generators`, `Majal.EntityFrameworkCore.Generators`, `Majal.Modularity.Generators`) | `netstandard2.0` (Roslyn 4.8+) | Works across modern .NET SDKs and IDEs. |
+| `Majal` / `Majal.Abstractions` | `netstandard2.0`, `net10.0`, `net11.0` | `Outcome<T>` is a C# 15 `union` on .NET 11 and a matching `readonly struct` on earlier targets. |
+| `Majal.EntityFrameworkCore` | `net10.0` (EF Core 10), `net11.0` (EF Core 11) | `UnionConvention` (`MajalConventions.Unions`) and `MajalUnionJsonConverterFactory` ship in the `net11.0` build. |
+
+## Upgrading from an Earlier Alpha
+
+If you are upgrading from an earlier `1.0.0-alpha` release, see the complete breaking-change table in the [Migration Guide](#migration-guide).
+
+---
+
+<!-- anchor: ai-agents-and-skill -->
+## [Getting Started] AI Agents & Coding Skill
+_Source: [docs/content/1.getting-started/4.ai-agents.md](https://github.com/Ayman-Elfaki/Majal/blob/main/docs/content/1.getting-started/4.ai-agents.md)_
+
+Majal ships machine-readable documentation bundles so AI coding assistants (Claude Code, Cursor, GitHub Copilot, Gemini, etc.) can follow Majal's exact conventions without hallucinating outdated APIs.
+
+## Machine-Readable Documentation
+
+- **[llms.txt](/llms.txt)** — Compact index describing every Majal guide, tutorial, and reference page.
+- **[llms-full.txt](/llms-full.txt)** — Complete concatenated documentation in a single plain-Markdown file.
+
+After editing documentation in `docs/content/`, regenerate both files (in the repository root and `docs/public/`) by running:
+
+```bash
+node scripts/generate-llms.mjs
+```
+
+---
+
+## Majal Coding Assistant Skill
+
+Use the rules below as a system prompt or agent skill when generating or maintaining code that uses Majal.
+
+### 1. Entity and Aggregate Generation
+
+Use `[Entity]` and `[Aggregate]` attributes to define domain models (`[Aggregate]` implies `[Entity]`, so omit `[Entity]` unless customizing `TId` with `[Entity<TId>]`).
+
+- **Rules**: Classes **must** be `partial`.
+- **Generation**: Adds a UUID v7 `Guid` `Id` (`protected init`, assigned on creation) and equality by type and id. `[Entity<int>]` or `[assembly: EntityOptions(DefaultIdType = ...)]` choose another id type.
+- **Aggregates**: Raise `IDomainEvent` records through the protected `Raise(...)`; call the protected `Touch()` when only a child changed; callers publish `DequeueDomainEvents()` after saving. `Version` is the concurrency token.
+
+```csharp
+public sealed record ProductRenamed(Guid ProductId) : IDomainEvent;
+
+[Aggregate]
+public sealed partial class Product
+{
+    public string Name { get; private set; } = string.Empty;
+
+    public void Rename(string name)
+    {
+        Name = name;
+        Raise(new ProductRenamed(Id));
+    }
+}
+```
+
+### 2. Value Object Generation
+
+- **Simple (Generic)**: Use `[ValueObject<T>]` for single-value wrappers (primitives or enums). Generates `Value` property and conversion operators. For enum types, also generates `static readonly` fields for each enum member (e.g., `Status.Pending`).
+- **Complex (Non-Generic)**: Use `[ValueObject]` for multi-property objects (e.g., `Money`).
+- **Rules**: Classes or structs **must** be `partial` (records are not supported — `MJ009`).
+- **User Implementation**: For non-generic VOs, implement a `static Create(...)` factory method and `private IEnumerable<object?> GetEqualityComponents()`.
+
+```csharp
+[ValueObject<string>]
+public readonly partial struct ProjectName;
+
+[ValueObject<OrderStatus>]
+public readonly partial struct Status;
+
+[ValueObject]
+public readonly partial struct Money
+{
+    public required decimal Amount { get; init; }
+    public required string Currency { get; init; }
+
+    public static Money Create(decimal amount, string currency) =>
+        new() { Amount = amount, Currency = currency };
+
+    private IEnumerable<object?> GetEqualityComponents()
+    {
+        yield return Amount;
+        yield return Currency;
+    }
+}
+```
+
+### 3. Auditing and Soft Deletion
+
+- `[Auditable]`: Adds `CreatedAt` and `UpdatedAt` (private setters). The EF Core interceptor stamps them on save from the context's `TimeProvider`; never set them by hand.
+- `[SoftDeletable]`: Adds `DeletedAt`, `IsDeleted`, `Delete(now)`, and `Restore()`. A named `soft-delete` query filter hides deleted rows; `IncludeDeleted()` / `OnlyDeleted()` lift only that filter.
+
+### 4. Multi-Language Support
+
+- Use `[Translatable<TLocale>]` (usually `CultureInfo` or `string`) for translation rows; generates a `Locale` property of type `TLocale`.
+- With `[assembly: TranslatableOptions("en", "ar")]`, Majal also generates `LocalizedText` (required) and `Localized<T>` (`Localized<string?>` for optional text) records (`En`, `Ar`, `In(locale)`) stored inline as JSON columns.
+
+### 5. Sorting
+
+- `[Sortable]`: Adds `int SortOrder` and `MoveTo(int)`. `ReorderAsync(idsInOrder)` saves a new order in one statement.
+
+### 6. Scopes, State Machines, Timelines & Errors
+
+- `[ScopeKey]` on a `BranchId`/`TenantId`/`CustomerId` property scopes an entity. A context implementing `IScopedDbContext<TKey>` filters it to `Scope.Keys` (named `scope` filter); `[ScopeKey(Filtered = false)]` plus `GetOwnedAsync(owner, id)` / `TryGetOwnedAsync(owner, id)` handles per-query ownership. `VisibleOrGlobal(db.Scope)` reads a scope's rows plus global (null-key) rows.
+- Enforce rules with `Guard.*` (throws `DomainException` with a snake_case code); use `NotFoundException.For<T>(id)`, `ConflictException`, and `ForbiddenException`. Prefer `GetAsync(id)` and `EnsureUniqueAsync(...)` over hand-written lookups, and `LikePattern.Contains(term)` with `EF.Functions.Like(..., LikePattern.Escape)` for searches.
+- Name filters when lifting them: `IncludeDeleted()`, `OnlyDeleted()`, `AllScopes()`, `AllLocales()`, or `IgnoreMajalFilters()`, never `IgnoreQueryFilters()` (analyzer `MJ013`).
+- Status enums: `[StateMachine]` on the enum and `[TransitionsTo(...)]` on members, then `Status = Status.TransitionTo(target)` in the aggregate. Lifecycle history: `[Timeline]` and `Log(now, "event")`.
+
+### 7. Reactions, Caching, Paging & EF Core
+
+- `IDomainEventReaction<TEvent, TContext>` (scoped service) runs inside the save that raised the event and receives the saving context; its changes commit with the command and a throw aborts it. Register them with `services.AddMajal(majal => majal.Add<Assembly>())`.
+- An edit that sends back the `Version` it read calls `db.AssertVersion(aggregate, version)` before changing it.
+- Owned collections: `[Encapsulated] public partial IReadOnlyList<T> Items { get; }`, mutated through the generated `_items` list.
+- Cross-aggregate references: `[References<Branch>] public Guid BranchId`; indexed, checked with `db.EnsureReferencesExistAsync(entity, ct)`, and resolved with `db.Branches.LookupAsync(ids, b => b.Name)`.
+- Table names: `[assembly: TableNaming]` (snake_case plural) and `[assembly: DatabaseSchema("billing", Namespace = "App.Billing")]` or `[Module(Schema = "billing")]`.
+- `[Cached("tag")]` on an entity plus one `ICacheInvalidator` service invalidates those tags after commit.
+- `ToKeysetPageAsync(new KeysetRequest(after, before, size), order => order.Descending(...), e => new Row(...), ct)` for paging; keys must be non-null.
+- Reactions never call `SaveChanges`. A restricted scope cannot write outside it (`ScopeViolationException`).
+
+### Interaction Guidelines for AI
+
+1. **Always use `partial`** on classes/structs decorated with Majal attributes.
+2. **Refer to Samples**: Look at `samples/EShop` for idiomatic usage.
+3. **Remember Generated Code**: Members like `Id`, `CreatedAt`, `Locale`, `Version`, and `_items` exist at compile time even though they aren't in the user's source file.
+4. **EF Core Integration**: Add `Majal.EntityFrameworkCore` alongside `Majal`, prefer `MajalDbContext<TLocale>` or `UseMajal(this)`, call `base.ConfigureConventions(builder)` before custom rules, and customize via `ConfigureMajal(MajalConventionOptions)`.
+
+---
+
+<!-- anchor: entities-guide -->
+## [Domain Modeling] Entities Guide
+_Source: [docs/content/2.domain-modeling/1.entities.md](https://github.com/Ayman-Elfaki/Majal/blob/main/docs/content/2.domain-modeling/1.entities.md)_
+
+An **entity** is defined by its identity rather than its attributes: two entities with the same values are still different if their ids differ.
+
+Majal's `[Entity]` attribute generates the id and identity-based equality.
+
+## Usage
+
+Mark the class with `[Entity]`. The class must be `partial`, and so must any type it is nested in (`MJ008` otherwise). The generated part declares no access modifier, so the class keeps whatever accessibility you declare. Records aren't supported (`MJ009`), because they already define value-based equality.
+
+```csharp
+using Majal;
+
+namespace MyProject.Domain;
+
+[Entity]
+public sealed partial class Product
+{
+    public string Name { get; private set; } = string.Empty;
+
+    public static Product Create(string name) => new() { Name = name };
+}
+```
+
+## Ids
+
+By default the id is a `Guid` assigned when the entity is created, time-ordered (**UUID v7**, through `Guid.CreateVersion7()` on .NET 9 and later, `Guid.NewGuid()` before that). Time-ordered ids index well, sort in creation order, and work as a tie breaker for keyset pagination. Because the id exists before the first save, you can raise events and build references with it straight away.
+
+The `Id` setter is `protected init` (`private init` on a sealed class): an id is set once, by the entity itself.
+
+Other id types:
+
+```csharp
+[Entity<int>]          // left to the database (identity column)
+public partial class LegacyOrder;
+
+[assembly: EntityOptions(DefaultIdType = typeof(long))]   // changes what [Entity] means project-wide
+```
+
+Declare `Id` yourself and Majal keeps yours.
+
+## Generated Code
+
+```csharp
+partial class Product : IEntity<Guid>, IComparable, IComparable<Product>
+{
+    private Product() { }   // protected on a class that is not sealed, unless you declare a constructor
+
+    public Guid Id { get; private init; } = Guid.CreateVersion7();
+
+    public override bool Equals(object? obj);   // same runtime type and same id
+    public static bool operator ==(Product? a, Product? b);
+    public static bool operator !=(Product? a, Product? b);
+    public override int GetHashCode();          // from the type and the id
+    public int CompareTo(Product? other);       // by id
+}
+```
+
+A type that declares any constructor of its own gets no generated one. An entity that is only ever built in one place with an object initializer, such as an append-only log row, can declare `public SignInAttempt() { }` and use `init` properties: `new SignInAttempt { Email = email, Outcome = outcome }`. `MJ018` reports the public constructor as information; suppress it for that type.
+
+Two entities are equal when they have the same runtime type and the same id. A transient entity (one whose id is still the default, such as an `int` id before the first save) is equal only to itself.
+
+## Encapsulation
+
+An entity is in charge of its own state. Three analyzers encourage proper encapsulation (`Info` by default):
+
+| Rule | Reports | Instead |
+| --- | --- | --- |
+| `MJ017` | A public `set` or `init` accessor on an `[Entity]` or `[Aggregate]` (or a type derived from one) | A method that keeps the rules, with a `private set`. The code fix makes the accessor private. |
+| `MJ018` | A public constructor (or primary constructor) on a concrete entity | A static factory (`Create`) that validates its input, and a private constructor for EF Core. |
+| `MJ021` | A navigation (or collection) from an entity or aggregate to another aggregate root | Its id, marked `[References<T>]` (see [Aggregates](#aggregates-guide)). |
+
+A setter an interface requires, a static property, a `required` member (no code fix), and the constructors of an abstract entity are left alone. Raise these rules in `.editorconfig` to enforce them strictly:
+
+```ini
+[*.cs]
+dotnet_diagnostic.MJ017.severity = warning
+dotnet_diagnostic.MJ018.severity = warning
+dotnet_diagnostic.MJ021.severity = warning
+```
+
+## Foreign Keys
+
+For each navigation to another entity, Majal adds the foreign key property (`Customer` → `CustomerId`) with the target's id type, unless you declare it. Turn this off with `[Entity(GenerateForeignKeys = false)]` or `[assembly: EntityOptions(GenerateForeignKeys = false)]`.
+
+## Collections (`[Encapsulated]`)
+
+A collection only its entity may change needs a private list and a read-only view of it. Declare the view as a partial, get-only property and Majal writes the rest:
+
+```csharp
+[Aggregate]
+public sealed partial class Pricing
+{
+    [Encapsulated] public partial IReadOnlyList<PricingTier> Tiers { get; }
+    [Encapsulated] public partial IReadOnlyList<Guid> RoomIds { get; }
+
+    public void AddTier(PricingTier tier) => _tiers.Add(tier);   // the generated backing list
+}
+
+// Generated:
+// private global::System.Collections.Generic.List<PricingTier> _tiers = new();
+// public partial global::System.Collections.Generic.IReadOnlyList<PricingTier> Tiers => _tiers;
+```
+
+`IReadOnlyList<T>`, `IReadOnlyCollection<T>`, and `IEnumerable<T>` are backed by a `List<T>`, and `IReadOnlySet<T>` by a `HashSet<T>`; the field is the property's name in `_camelCase`. The property must be an instance `partial` property with only `get;` (C# 13 or later); anything else is reported as `MJ020`. With EF Core the collection is mapped through the field with no configuration (see [EF Core Integration](#ef-core-setup)).
+
+## References to Other Aggregates
+
+Aggregates point at each other by id, without navigations. Mark such an id (or a list of ids) with `[References<T>]`:
+
+```csharp
+[Aggregate]
+public sealed partial class Pricing
+{
+    [References<Branch>] public Guid? BranchId { get; private set; }
+    [References<Room>, Encapsulated] public partial IReadOnlyList<Guid> RoomIds { get; }
+}
+```
+
+With EF Core, a single id is indexed (`Indexed = false` turns that off) without a foreign key constraint, so the target can live in another module or schema, and `db.EnsureReferencesExistAsync(pricing, ct)` checks every marked id in one call (see [EF Core Querying](#ef-core-querying)). `[References(typeof(Branch))]` is the non-generic form.
+
+## With EF Core
+
+`MajalModelConvention` marks a `Guid` key as never generated by the database, so EF Core inserts (rather than updates) a new child it reaches through a navigation. See [EF Core Integration](#ef-core-setup).
+
+---
+
+<!-- anchor: aggregates-guide -->
+## [Domain Modeling] Aggregates Guide
+_Source: [docs/content/2.domain-modeling/2.aggregates.md](https://github.com/Ayman-Elfaki/Majal/blob/main/docs/content/2.domain-modeling/2.aggregates.md)_
+
+An **aggregate** is a cluster of domain objects that changes as one unit. Outside code holds a reference only to its **root**, and the root raises **domain events** that the rest of the system reacts to once the change is saved.
+
+Majal's `[Aggregate]` attribute implies `[Entity]` (so `[Entity]` is optional unless you want `[Entity<TId>]` or `GenerateForeignKeys`) and generates the aggregate infrastructure: a queue of domain events, a way to mark the root changed when only a child changed, and an optimistic concurrency `Version`.
+
+## Usage
+
+Mark the root with `[Aggregate]` (and optionally `[Entity<TId>]` to pick a custom id type). The class must be `partial`. Events implement `IDomainEvent`, a marker interface; keep them plain, serializable records so an outbox can store them.
+
+```csharp
+using Majal;
+
+namespace MyProject.Domain;
+
+public sealed record CartOpened(Guid CartId) : IDomainEvent;
+public sealed record ItemAdded(Guid CartId, string Product) : IDomainEvent;
+
+[Aggregate, Auditable]
+public sealed partial class Cart
+{
+    private readonly List<CartLine> _lines = [];
+
+    public IReadOnlyList<CartLine> Lines => _lines;
+
+    public static Cart Open()
+    {
+        var cart = new Cart();
+        cart.Raise(new CartOpened(cart.Id));
+        return cart;
+    }
+
+    public void Add(string product)
+    {
+        _lines.Add(CartLine.For(product));
+        Touch();                              // the root changes too, though none of its columns did
+        Raise(new ItemAdded(Id, product));
+    }
+}
+```
+
+To publish events after saving, dequeue them:
+
+```csharp
+db.Carts.Add(cart);
+await db.SaveChangesAsync(ct);
+
+foreach (var domainEvent in cart.DequeueDomainEvents())
+    await bus.PublishAsync(domainEvent);
+```
+
+`[Aggregate]` raises `IDomainEvent`. Use `[Aggregate<TEvent>]` for a narrower event type per aggregate, or set a project-wide default with `[assembly: AggregateOptions(DefaultDomainEventType = typeof(MyEvent))]`.
+
+## Generated Code
+
+```csharp
+partial class Cart : global::Majal.IAggregate<global::Majal.IDomainEvent>
+{
+    public uint Version { get; private set; }
+
+    public IReadOnlyCollection<IDomainEvent> DomainEvents { get; }
+    public IReadOnlyList<IDomainEvent> DequeueDomainEvents();   // returns and clears the queue
+    protected void Raise(IDomainEvent domainEvent);
+    protected void Touch();
+    partial void EnsureInvariants();                            // yours to implement, see below
+
+    // Save plumbing, implemented explicitly so it isn't part of the aggregate's own API:
+    bool IAggregate.ConsumeTouched();                           // read and reset by the EF Core interceptor
+    void IAggregate.EnsureInvariants();                         // calls your EnsureInvariants()
+    void IAggregate.IncrementVersion();
+}
+```
+
+`Raise` and `Touch` are `protected`: only the aggregate decides what happened to it. `ConsumeTouched`, `EnsureInvariants`, and `IncrementVersion` are reached only through `IAggregate`, so application code can't call them on an `Order` by accident.
+
+## Invariants
+
+An invariant is a rule that must hold whenever the aggregate is saved, whichever of its methods changed it: an order has at least one line, a basket holds at most three lines, a wallet's balance never goes below zero. Checking it in every method repeats it, and a new method can forget it. Implement the generated `partial void EnsureInvariants()` once instead, and throw a `DomainException` (or use `Guard`) when a rule is broken:
+
+```csharp
+[Aggregate]
+public sealed partial class Order
+{
+    private readonly List<OrderLine> _lines = [];
+
+    partial void EnsureInvariants()
+    {
+        Guard.Against(_lines.Count == 0, "An order needs at least one line.", "order_without_lines");
+        Guard.Against(_lines.Sum(l => l.Quantity) > 100, "An order holds at most 100 items.", "order_too_large");
+    }
+}
+```
+
+With the EF Core integration, `MajalSaveChangesInterceptor` calls it on every save for each aggregate that is added, modified, or touched (`Touch()`), after the domain event reactions have run and before any row is written or stamped. A broken rule aborts the whole save and leaves the change tracker as the command left it, so the command can fix the aggregate and save again. Aggregates the save doesn't write are not checked, so rows stored before a rule existed don't fail unrelated commands.
+
+Keep checks that need only the arguments (a blank name, a negative amount) in the method or value object that takes them: they fail earlier, closer to the cause. `EnsureInvariants` is for rules about the aggregate as a whole.
+
+`EnsureInvariants()` reads the aggregate as it is loaded, so **load the aggregate whole**. A query that omits a child collection gives `EnsureInvariants` an empty list. Configure children to load with the root using `builder.Navigation(o => o.LineItems).AutoInclude();`.
+
+Without the EF Core integration (or with your own save interceptor), call `((IAggregate)aggregate).EnsureInvariants()` before writing. An aggregate that doesn't implement the partial method has no rules, and the call does nothing.
+
+## Referencing Other Aggregates
+
+An aggregate is a consistency boundary: one command changes one aggregate, and other aggregates are referenced by id. A navigation from one root to another (or from a child to another root) lets a command load, change, and save both in one transaction, eroding the boundary. The analyzer `MJ021` (`Info`) reports it:
+
+```csharp
+[Aggregate]
+public partial class Order
+{
+    public Customer Customer { get; private set; }         // MJ021: Customer is another aggregate
+
+    [References<Customer>]
+    public Guid CustomerId { get; private set; }            // instead: by id
+}
+```
+
+Navigations to the entity's own type (a tree, such as a category's parent) and from a child entity back to the root that holds it are fine. Raise it to a warning in `.editorconfig` to enforce the rule:
+
+```ini
+[*.cs]
+dotnet_diagnostic.MJ021.severity = warning
+```
+
+## With EF Core
+
+With `Majal.EntityFrameworkCore` and `MajalDbContext<TLocale>`:
+
+- `Version` is a concurrency token. Saving increments it, and a save based on a stale copy throws `DbUpdateConcurrencyException`. On PostgreSQL you can map it to `xmin` instead.
+- When the caller read the aggregate earlier (an edit form sends back the `Version` it loaded), check that version before changing anything. Otherwise the save compares against the copy just loaded, and a stale edit silently overwrites newer changes:
+
+  ```csharp
+  var order = await db.Orders.GetAsync(id, ct);
+  db.AssertVersion(order, command.Version); // DbUpdateConcurrencyException (409) when it moved on; null skips the check
+  order.Rename(command.Name);
+  await db.SaveChangesAsync(ct);
+  ```
+
+- A root that called `Touch()` is saved even if only its children changed, so its `UpdatedAt` and `Version` move.
+- `DomainEvents` is not mapped.
+
+## Reacting in the Same Save
+
+Implement `IDomainEventReaction<TEvent, TContext>` for a follow-up that must happen in the same database transaction as the command, such as reserving stock when an order is placed:
+
+```csharp
+public sealed class ReserveStock : IDomainEventReaction<OrderPlaced, AppDbContext>
+{
+    public async Task ReactAsync(OrderPlaced placed, AppDbContext db, CancellationToken ct)
+    {
+        var item = await db.Stock.SingleAsync(s => s.Product == placed.Product, ct);
+        item.Take(placed.Quantity); // throws DomainException when there is not enough
+    }
+}
+
+builder.Services.AddScoped<IDomainEventReaction<OrderPlaced, AppDbContext>, ReserveStock>();
+```
+
+`IDomainEventReaction<TEvent, TContext>` is handed the context that is being saved, so a reaction that changes data always changes the right instance, whoever created the context (a framework such as Wolverine, a pool, or `new`). Reactions registered for a base type of the context, such as `MajalDbContext` or `DbContext`, run too. `IDomainEventReaction<TEvent>` has no context parameter; use it for reactions that don't touch the context, or that inject a context you know is the scope's.
+
+With `Majal.EntityFrameworkCore`, each project gets a generated method that registers every reaction it declares (scoped, idempotent), named after the assembly:
+
+```csharp
+builder.Services.AddMajal(majal => majal.AddEShop()); // assembly "EShop"; "Hotel.Sales" gets AddHotelSales
+```
+
+The analyzer `MJ014` (`Info`) points out domain events that no reaction in the project handles. Reactions run by the event's **exact** type, so an `IDomainEventReaction<OrderEvent>` does not run for an `OrderPlaced : OrderEvent`.
+
+- Reactions run before the save writes anything, and their changes are saved with the command's. A reaction that throws aborts the save.
+- Each reaction handles an event once, even across several saves. When one throws, the next save of the same context runs that reaction again, but not the ones that already succeeded. Events a reaction raises get their own reactions in the same save, up to `MajalDomainEventInterceptor.MaxReactionPasses` rounds.
+- A reaction must **not** call `SaveChanges`: its changes are saved with the command's, and a save from inside a reaction throws `InvalidOperationException`.
+- Reactions are resolved from the context's services; see [EF Core Integration](#ef-core-setup) for pooled and hand-made contexts.
+- Events stay on the aggregate, so you can still `DequeueDomainEvents()` after the commit and publish them for work that calls other services or may run later. `db.AfterCommit(...)` runs that work only once the save is committed (see [EF Core Integration](#ef-core-setup)):
+
+  ```csharp
+  db.Orders.Add(order);
+  db.AfterCommit(ct => bus.PublishAsync(order.DequeueDomainEvents(), ct));
+  await db.SaveChangesAsync(ct);
+  ```
+
+- Events must be reference types (records or classes), which `IDomainEvent` records are.
+
+---
+
+<!-- anchor: value-objects-guide -->
+## [Domain Modeling] Value Objects Guide
+_Source: [docs/content/2.domain-modeling/3.value-objects.md](https://github.com/Ayman-Elfaki/Majal/blob/main/docs/content/2.domain-modeling/3.value-objects.md)_
+
+A **Value Object** is defined by its attributes rather than a unique identity. Two value objects are equal if all their properties are equal, and they should be immutable.
+
+Majal provides `[ValueObject]` and `[ValueObject<T>]` to automate equality, comparison, parsing, JSON serialization, and EF Core conversion logic.
+
+## Usage
+
+### Simple (Generic) Value Objects
+
+For value objects that wrap a single primitive value (such as a `ProjectName` or `SKU`), use `[ValueObject<T>]`. This automatically generates a `Value` property, `Create` / `TryCreate`, and conversion operators.
+
+```csharp
+[ValueObject<string>]
+public readonly partial struct ProjectName;
+
+// Usage
+var name = ProjectName.Create("My Project");
+string value = name.Value;
+```
+
+### Enum-Based Value Objects
+
+For value objects that encapsulate an enum, use `[ValueObject<TEnum>]`. Majal automatically generates:
+
+- A `Value` property of the enum type.
+- `static readonly` fields for every enum member (e.g., `Status.Pending`), letting you use the value object as a direct, type-safe replacement for the enum.
+- Case-insensitive string parsing via `Parse` and `TryParse` (with `Enum.IsDefined` validation for non-flags enums).
+- Implicit/explicit conversions, JSON serialization, and EF Core converter support.
+
+```csharp
+public enum OrderStatus
+{
+    Pending,
+    Shipped,
+    Delivered
+}
+
+[ValueObject<OrderStatus>]
+public readonly partial struct Status;
+
+// Usage
+var status = Status.Pending;
+order.ChangeStatus(Status.Delivered);
+```
+
+### Complex (Non-Generic) Value Objects
+
+For value objects with multiple properties (like `Money` with amount and currency), use `[ValueObject]`. Provide a static `Create` factory method and a `GetEqualityComponents` method:
+
+```csharp
+[ValueObject]
+public readonly partial struct Money
+{
+    public required decimal Amount { get; init; }
+    public required string Currency { get; init; }
+
+    public static Money Create(decimal amount, string currency)
+    {
+        return new Money { Amount = amount, Currency = currency };
+    }
+
+    // Defines which properties are used for structural equality
+    private IEnumerable<object?> GetEqualityComponents()
+    {
+        yield return Amount;
+        yield return Currency;
+    }
+}
+```
+
+## Generated Code
+
+The `[ValueObject]` generator produces a partial type that:
+
+1. **Implements `IValueObject`** — marker interface for value objects.
+2. **Implements Equality**:
+   - Overrides `Equals(object obj)` to compare all components returned by `GetEqualityComponents`.
+   - Implements `==` and `!=` operators.
+   - Overrides `GetHashCode()` from the equality components.
+3. **Implements Comparison**: Implements `IComparable` and `IComparable<TValueObject>` (plus `<`, `>`, `<=`, `>=` operators so EF Core can compare converted columns in SQL keyset pagination).
+4. **Helper Methods**:
+   - **Generic Variant**: Adds a `Value` property, `Create(value)` and non-throwing `TryCreate(value)` (`Outcome<T>`) factory methods, an implicit conversion operator, and a `ToString()` override returning the underlying value's string representation.
+   - **Complex Variant**: Adds a `ToString()` override displaying all property names and values.
+
+## Benefits & Constraints
+
+- **True Value Equality**: Compares objects by content, not by reference.
+- **Immutability Support**: Works with `init`-only properties on `partial class` and `partial struct` types.
+- **Records Not Supported (`MJ009`)**: C# records already generate their own equality; use `partial class` or `partial struct`.
+- **Non-Generic Single-Value Constraint (`MJ010`)**: `[ValueObject<T>]` cannot be applied to generic types or types nested in generic types because converters are attached with `typeof()`.
+- **EF Core Integration**: Register all generated value-object converters in one line via `services.AddMajal(majal => majal.Add<Assembly>())` (see [EF Core Integration](#ef-core-setup)).
+
+---
+
+<!-- anchor: state-machines-guide -->
+## [Domain Modeling] State Machines Guide
+_Source: [docs/content/2.domain-modeling/4.state-machines.md](https://github.com/Ayman-Elfaki/Majal/blob/main/docs/content/2.domain-modeling/4.state-machines.md)_
+
+Most aggregates have a status that may only move along certain paths: an order goes from open to paid or canceled, never from canceled back to paid. Majal turns the allowed moves, written once on the status enum, into the checks every command needs.
+
+## Usage
+
+Mark the enum with `[StateMachine]` and list, on each member, the states it may move to with `[TransitionsTo]`. A member without `[TransitionsTo]` is final.
+
+```csharp
+[StateMachine]
+public enum OrderStatus
+{
+    [TransitionsTo(OrderStatus.Paid, OrderStatus.Canceled)]
+    Open,
+
+    [TransitionsTo(OrderStatus.Canceled, OrderStatus.Refunded)]
+    Paid,
+
+    Canceled,
+    Refunded,
+}
+```
+
+Majal generates `OrderStatusTransitions`, a static class of extension methods:
+
+| Member | Does |
+| --- | --- |
+| `status.CanTransitionTo(target)` | Whether the move is declared. |
+| `status.TransitionTo(target)` | Returns `target` when the move is declared, or when the status is already `target` (so repeating a command is harmless). Otherwise throws a `DomainException`. |
+| `status.TryTransitionTo(target)` | Non-throwing variant returning `Outcome<TEnum>` (`target` or a `DomainError` with `InvalidTransitionCode` and `Details`). |
+| `status.EnsureCanTransitionTo(target)` | Throws like `TransitionTo`, for checking before doing a command's work. |
+| `status.NextStates()` | The states it may move to, in declaration order. |
+| `status.IsFinal()` | Whether no transition leaves it. |
+| `OrderStatusTransitions.InvalidTransitionCode` | The error code: `invalid_order_status_transition`. |
+
+Use them inside your aggregate:
+
+```csharp
+[Aggregate]
+public sealed partial class Order
+{
+    public OrderStatus Status { get; private set; }
+
+    public void MarkPaid() => Status = Status.TransitionTo(OrderStatus.Paid);
+
+    public void Cancel() => Status = Status.TransitionTo(OrderStatus.Canceled);
+}
+```
+
+An invalid move throws `DomainException` with message `OrderStatus cannot change from Canceled to Paid.`, the code `invalid_order_status_transition`, and `Details` holding `From` and `To`, so front ends can explain it. See [Errors & Outcome\<T\>](#errors-and-outcomes).
+
+Rules that depend on more than the status (an invoice that can't change once sent to accounting, for example) stay in the aggregate right next to the generated check.
+
+## Diagnostics
+
+| Id | Severity | When |
+| --- | --- | --- |
+| `MJ011` | Error | A `[TransitionsTo]` argument isn't a member of the same enum. |
+| `MJ012` | Warning | An enum has `[TransitionsTo]` members but no `[StateMachine]`, so nothing is generated. |
+| `MJ019` | Error | The enum is private/protected, file-local, or nested in a generic type, so the top-level transitions class cannot access it. |
+
+A nested enum gets its container's name as a prefix (`Order.Stage` generates `OrderStageTransitions`), and the generated class is `internal` unless the enum and every type around it are public.
+
+---
+
+<!-- anchor: timelines-guide -->
+## [Domain Modeling] Timelines Guide
+_Source: [docs/content/2.domain-modeling/5.timelines.md](https://github.com/Ayman-Elfaki/Majal/blob/main/docs/content/2.domain-modeling/5.timelines.md)_
+
+A booking, order, or request often needs its history on screen: when it was created, confirmed, rescheduled, or canceled, by whom, and why. `[Timeline]` gives an entity an append-only list of those steps, stored in one JSON column.
+
+## Usage
+
+```csharp
+[Aggregate, Timeline]
+public sealed partial class Reservation
+{
+    public ReservationStatus Status { get; private set; }
+
+    public void Confirm(DateTimeOffset now, string staff)
+    {
+        Status = Status.TransitionTo(ReservationStatus.Confirmed);
+        Log(now, "confirmed", actor: staff);
+    }
+
+    public void Cancel(DateTimeOffset now, string reason, string? staff)
+    {
+        Status = Status.TransitionTo(ReservationStatus.Canceled);
+        Log(now, "canceled", reason, staff);
+    }
+}
+```
+
+Majal generates:
+
+- `IReadOnlyList<TimelineEntry> Timeline`, oldest step first, empty for a new entity.
+- `Log(at, event, note = null, actor = null)`, `protected` (`private` on a sealed class), which appends a step.
+- `Log(at, event, Actor actor, note = null)`, the same with an `Actor` that preserves its id.
+- The `ITimelined` interface.
+
+A `TimelineEntry` holds `At`, `Event`, `Note`, `Actor`, `ActorId`, and `IsSystem`. The event name is required (a blank one throws a `DomainException` with code `required`); keep it a stable name such as `confirmed` and translate it in the front end. Entries compare by value.
+
+`Log` takes the time as an argument rather than reading a clock, so tests and the persistence layer agree on it. Pass the same `now` the command uses.
+
+## Actors
+
+A name alone stops matching once a user renames themselves. Pass an `Actor` and the entry keeps the id (as text) beside the name, and marks steps taken by the system:
+
+```csharp
+public void Confirm(DateTimeOffset now, Actor by) => Log(now, "confirmed", by);
+public void Expire(DateTimeOffset now) => Log(now, "expired", Actor.SystemAs("expiry-job"));
+
+reservation.Confirm(now, Actor.Of(user.Name, user.Id));
+```
+
+- `Actor.Of(name, id?)` (with an overload for value-type ids) represents a person or service (a blank name throws `required`).
+- `Actor.System` represents the system named `system`, and `Actor.SystemAs(name)` names a specific job.
+- Actors compare by value. Entries stored before actor ids read with `ActorId = null` and `IsSystem = false`.
+
+## With EF Core
+
+`MajalDbContext` stores the timeline as one JSON text column (System.Text.Json's web defaults), so no table or migration per entity is needed. Each `Log` replaces the list reference, so EF Core always detects the change. On PostgreSQL you can store it as `jsonb`:
+
+```csharp
+modelBuilder.Entity<Reservation>().Property(r => r.Timeline).HasColumnType("jsonb");
+```
+
+The column holds the whole history, so keep timelines to lifecycle steps (tens of entries), not every field edit. For an audit trail of every change, use a separate table.
+
+---
+
+<!-- anchor: errors-and-outcomes -->
+## [Domain Modeling] Errors & Outcome<T> Guide
+_Source: [docs/content/2.domain-modeling/6.errors-and-outcomes.md](https://github.com/Ayman-Elfaki/Majal/blob/main/docs/content/2.domain-modeling/6.errors-and-outcomes.md)_
+
+Majal ships a compact error vocabulary in the `Majal` namespace so broken business rules surface as structured client errors with stable, machine-readable codes instead of unhandled 500 server errors.
+
+| Type | Meaning | Usual HTTP Status |
+| --- | --- | --- |
+| `DomainException(message, code)` | A business rule was broken. `Code` is stable and machine-readable; `Details` can carry structured specifics. | `422` |
+| `ConflictException(message, code)` | The request conflicts with the current state (e.g., concurrent slot booking). A `DomainException` with default code `conflict`. | `409` |
+| `ForbiddenException(message, code)` | The caller may not perform the action. A `DomainException` with default code `forbidden`; `ScopeViolationException` (`out_of_scope`) is a subclass. | `403` |
+| `NotFoundException.For<T>(id)` | The resource does not exist, or the caller may not see it. | `404` |
+
+## Guard
+
+`Guard` checks invariants inside the domain and throws a `DomainException`. Validators check the shape of an incoming request; the domain checks its rules with `Guard`, referencing its own constants rather than duplicating numbers.
+
+```csharp
+[Aggregate]
+public sealed partial class Coupon
+{
+    public const int MaxCodeLength = 32;
+
+    public string Code { get; private set; } = string.Empty;
+    public decimal Percent { get; private set; }
+
+    public static Coupon Create(string code, decimal percent)
+    {
+        Guard.Against(percent > 100, "A discount is at most 100%.", "coupon_percent_too_high");
+
+        return new Coupon
+        {
+            Code = Guard.MaxLength(code, MaxCodeLength, "Code").ToUpperInvariant(),
+            Percent = Guard.Positive(percent, "Percent"),
+        };
+    }
+}
+```
+
+| Method | Returns | Default Code |
+| --- | --- | --- |
+| `Against(condition, message, code)` | *(throws when true)* | `domain_rule` |
+| `NotBlank(value, name)` | the value, trimmed | `required` |
+| `Optional(value)` | the value trimmed, or `null` when blank | — |
+| `MaxLength(value, max, name)` | the value, trimmed | `required` when blank, else `too_long` |
+| `Defined(enumValue, name)` | the value when declared (any combination for `[Flags]`) | `invalid` |
+| `Positive` / `NotNegative(number, name)` | the number | `not_positive` / `negative` |
+| `NotEmpty(guid, name)` | the id | `required` |
+| `Email(value)` | lower-case email; domain needs a dot | `invalid_email` |
+| `Slug(value)` | lower-case slug | `invalid_slug` |
+| `Url(value)` | absolute http(s) URL, percent-encoded, or `null` when blank | `invalid_url` |
+
+Every method accepts an optional `code` parameter (for `MaxLength`, it overrides the length error code). Built-in generators also emit codes: `LocalizedText` throws `required` for blank text, `MoveTo` throws `negative` for negative positions, state machines throw `invalid_<enum>_transition`, and out-of-scope writes throw `ScopeViolationException` (`out_of_scope`).
+
+## Error Code Catalog
+
+Front ends translate error codes, so codes are part of your API contract. Every project referencing Majal receives a generated `<Assembly>ErrorCodes` class (`internal`, in the `Majal` namespace; `Hotel.Sales` becomes `HotelSalesErrorCodes`) containing:
+
+- A constant for every **constant** `code` passed to `Guard.*`, `DomainException`, `ConflictException`, `ForbiddenException`, or subclasses.
+- The `invalid_<enum>_transition` code of each `[StateMachine]` enum.
+- Majal's built-in codes (`required`, `too_long`, `not_unique`, `out_of_scope`, ...).
+- `All`, containing every code in ordinal order.
+
+```csharp
+Guard.Against(order.Lines.Count == 0, "An order needs a line.", "order_empty");
+
+// Generated
+internal static class ShopErrorCodes
+{
+    public const string OrderEmpty = "order_empty";
+    // ...
+    public static readonly IReadOnlyList<string> All = new string[] { /* ..., */ "order_empty" /* , ... */ };
+}
+```
+
+Use it in a test to verify your front end translates every single code:
+
+```csharp
+[Fact]
+public void EveryErrorCodeIsTranslated()
+{
+    var en = JsonNode.Parse(File.ReadAllText("../web/i18n/en.json"))!["errorCodes"]!.AsObject();
+    Assert.Empty(ShopErrorCodes.All.Where(code => !en.ContainsKey(code)));
+}
+```
+
+Codes built at runtime (`$"{kind}_missing"`) can't be discovered statically; keep them constant whenever possible.
+
+| Rule | Severity | Reports |
+| --- | --- | --- |
+| `MJ015` | Warning | A code that is not `snake_case` (`OrderEmpty`, `order-empty`). |
+| `MJ016` | Info | One code passed with multiple different constant messages. |
+
+## Errors as Values (`Outcome<T>`)
+
+`Outcome<T>` offers Majal's errors as values across all target frameworks, for code that prefers inspecting or switching on a result instead of catching exceptions:
+
+- On **.NET 11**, `Outcome<T>` is a C# 15 `union Outcome<T>(T, DomainError, NotFoundError)`.
+- On **`netstandard2.0` / .NET 10**, it is a matching `readonly struct` with the same API.
+
+| Type / Helper | Stands For |
+| --- | --- |
+| `DomainError(Code, Message, Kind)` | A `DomainException`; `Kind` is `Rule`, `Conflict`, or `Forbidden`, and `Details` carries over. |
+| `NotFoundError(Resource, Key)` | A `NotFoundException`. |
+| `Guard.Check.*` | Non-throwing equivalents of `Guard.*` returning `Outcome<T>` or `DomainError?`. |
+
+Key helpers on `Outcome<T>`:
+
+- `Outcome.Try(() => ...)` and `Outcome.TryAsync(...)` catch Majal's exceptions and convert them to `Outcome<T>`; unexpected exceptions propagate.
+- `outcome.GetValueOrThrow()`, `DomainError.ToException()`, and `NotFoundError.ToException()` convert back to exceptions.
+- `TryGetAsync(id)` and `TryGetOwnedAsync(owner, id)` return misses as `NotFoundError`.
+- Combinators on every target framework: `Succeeded`, `Failed`, `TryGetValue(out var value)`, `Match(...)`, `Map(...)`, `Bind(...)`, `MapAsync(...)`, `BindAsync(...)`, `Tap(...)`, `GetValueOrDefault(...)`, and `GetValueOrElse(...)`.
+
+```csharp
+// Exhaustive switch on .NET 11 C# 15 union:
+return await db.Orders.Include(o => o.LineItems).TryGetAsync(id, ct) switch
+{
+    Order order => Results.Ok(OrderDto.FromEntity(order)),
+    NotFoundError missing => missing.ToHttpResult(),
+    DomainError error => error.ToHttpResult(),
+    null => throw new InvalidOperationException(),
+};
+
+// Or fluent mapping with Majal.AspNetCore:
+return (await db.Orders.Include(o => o.LineItems).TryGetAsync(id, ct))
+    .Map(OrderDto.FromEntity)
+    .ToHttpResult();
+```
+
+## Mapping to HTTP
+
+Install [`Majal.AspNetCore`](#aspnetcore-integration) to register `MajalExceptionHandler` (RFC 7807 ProblemDetails) and use `Outcome<T>.ToHttpResult()`:
+
+```csharp
+builder.Services.AddMajal(majal => majal.AddExceptionHandler(options =>
+    options.Map<DbUpdateException>(ex =>
+        ex.InnerException is SqliteException { SqliteExtendedErrorCode: 2067 }
+            ? new MajalProblem(StatusCodes.Status409Conflict, "duplicate", ex.Message)
+            : null)));
+
+app.UseExceptionHandler();
+```
+
+---
+
+<!-- anchor: auditables-guide -->
+## [Entity Traits] Auditables Guide
+_Source: [docs/content/3.entity-traits/1.auditables.md](https://github.com/Ayman-Elfaki/Majal/blob/main/docs/content/3.entity-traits/1.auditables.md)_
+
+Majal's `[Auditable]` attribute adds creation and modification timestamps that the persistence layer maintains. Callers never set them directly.
+
+## Usage
+
+```csharp
+using Majal;
+
+namespace MyProject.Domain;
+
+[Entity, Auditable]
+public sealed partial class Invoice;
+```
+
+## Generated Code
+
+```csharp
+partial class Invoice : global::Majal.IAuditable
+{
+    public DateTimeOffset CreatedAt { get; private set; }
+    public DateTimeOffset UpdatedAt { get; private set; }
+
+    void IAuditable.StampCreated(DateTimeOffset now);   // sets both CreatedAt and UpdatedAt
+    void IAuditable.StampUpdated(DateTimeOffset now);   // sets UpdatedAt
+}
+```
+
+`UpdatedAt` equals `CreatedAt` until the first change, so it is never null and "recently changed" queries sort without special cases. The stamp methods are explicit interface members, keeping them out of domain code.
+
+## With EF Core
+
+`MajalSaveChangesInterceptor` stamps added and modified entities on every save, using a single timestamp read once per save from the context's `TimeProvider`. `TimeProvider` is auto-resolved from DI when registered; override `MajalDbContext.TimeProvider` only to customize it per context (for example, in unit tests):
+
+```csharp
+public sealed class AppDbContext(DbContextOptions<AppDbContext> options, TimeProvider clock)
+    : MajalDbContext(options)
+{
+    protected override TimeProvider TimeProvider => clock;
+}
+```
+
+An aggregate that called `Touch()` gets a new `UpdatedAt` even when only its children changed. See [Aggregates](#aggregates-guide) and [EF Core Integration](#ef-core-setup).
+
+---
+
+<!-- anchor: soft-deletes-guide -->
+## [Entity Traits] Soft Deletes Guide
+_Source: [docs/content/3.entity-traits/2.soft-deletes.md](https://github.com/Ayman-Elfaki/Majal/blob/main/docs/content/3.entity-traits/2.soft-deletes.md)_
+
+Some rows must stay after they are deleted because history (orders, reservations, invoices) still points at them. Majal's `[SoftDeletable]` attribute hides such entities instead of removing them from the database.
+
+## Usage
+
+```csharp
+using Majal;
+
+namespace MyProject.Domain;
+
+[Entity, SoftDeletable]
+public sealed partial class Category
+{
+    public string Name { get; private set; } = string.Empty;
+}
+
+category.Delete(clock.GetUtcNow());   // idempotent: a second call keeps the first timestamp
+category.Restore();
+```
+
+## Generated Code
+
+```csharp
+partial class Category : global::Majal.ISoftDeletable
+{
+    public DateTimeOffset? DeletedAt { get; private set; }
+    public bool IsDeleted => DeletedAt is not null;   // not mapped
+
+    public void Delete(DateTimeOffset now);
+    public void Restore();
+}
+```
+
+A single `DeletedAt` column says both whether and when — there is no separate boolean flag to drift out of sync.
+
+## With EF Core
+
+- **Named query filter.** `SoftDeleteFilterConvention` adds a filter named `MajalQueryFilters.SoftDelete` (`"soft-delete"`) that hides rows with a `DeletedAt`. Because it is named, you can lift it alone while keeping tenant, scope, and translation filters active:
+
+  ```csharp
+  var all = await db.Categories.IncludeDeleted().ToListAsync(ct);
+  var deletedOnly = await db.Categories.OnlyDeleted().ToListAsync(ct);
+  ```
+
+- **`Remove` becomes a soft delete.** `MajalSaveChangesInterceptor` turns `db.Categories.Remove(category)` into `category.Delete(now)` with the context's clock, saving the updated row instead of issuing a SQL `DELETE`.
+- **Children are not cascade-deleted.** When EF Core marks children of a removed parent as deleted, Majal reverses it: soft-deletable children are soft-deleted with the parent, and non-soft-deletable children are kept intact so `Restore()` brings the entire aggregate back. A child you explicitly removed from its collection is still deleted.
+- **Uniqueness.** `SoftDeleteUniqueIndexConvention` automatically applies a `"DeletedAt" IS NULL` filter to every unique index on an `ISoftDeletable` entity (unless `.IncludeDeleted()` is called on the index), freeing soft-deleted values for reuse. `EnsureUniqueAsync` checks soft-deleted rows by default; pass `ignoreQueryFilters: false` to match a filtered unique index.
+
+See [EF Core Integration](#ef-core-setup).
+
+---
+
+<!-- anchor: translatables-guide -->
+## [Entity Traits] Translatables Guide
+_Source: [docs/content/3.entity-traits/3.translatables.md](https://github.com/Ayman-Elfaki/Majal/blob/main/docs/content/3.entity-traits/3.translatables.md)_
+
+Building applications for a global audience often requires storing and managing content in multiple languages. Majal supports two complementary patterns:
+
+1. **Translation rows** (`[Translatable]` / `[Translatable<TLocale>]`) — suited for rich content with many fields or dynamic locales.
+2. **Inline localized values** (`LocalizedText` and `Localized<T>`) — suited for short titles or values in a fixed set of supported locales, stored as a single JSON column.
+
+## Translation Rows
+
+Mark your translation entity with `[Translatable]` (or `[Translatable<TLocale>]` for `CultureInfo` or custom locale types). The class must be `partial`.
+
+```csharp
+using Majal;
+
+namespace MyProject.Domain;
+
+[Entity, Translatable]
+public partial class ProductDescription
+{
+    public required string Name { get; init; }
+    public required string Description { get; init; }
+}
+
+// Usage
+var desc = new ProductDescription
+{
+    Name = "Hammer",
+    Locale = "en-US",
+    Description = "A tool for driving nails."
+};
+```
+
+### Generated Code
+
+```csharp
+partial class ProductDescription : global::Majal.ITranslatable<string>
+{
+    public required global::System.String Locale { get; set; }
+}
+```
+
+## Configuring Supported Locales
+
+Configure application-level supported locales using `[assembly: TranslatableOptions]`:
+
+```csharp
+using Majal;
+
+[assembly: TranslatableOptions("ar", "en")]
+// Or with named options:
+// [assembly: TranslatableOptions("ar", "en", Namespace = "MyProject.Localization")]
+```
+
+When `SupportedLocales` is specified, Majal generates `TranslatableExtensions.g.cs`:
+
+```csharp
+public static class TranslatableExtensions
+{
+    public static readonly string[] Locales = ["ar", "en"];
+
+    public static void ThrowIfMissingTranslations(this IEnumerable<ITranslatable<string>> translations);
+    public static bool IsMissingTranslations(this IEnumerable<ITranslatable<string>> translations);
+    public static bool IsLocaleSupported(this string locale);
+}
+```
+
+```csharp
+if (!locale.IsLocaleSupported())
+{
+    throw new ArgumentException($"Locale {locale} is not supported.");
+}
+
+// Throws DomainException (code "missing_translations") if any configured locale is missing
+descriptions.ThrowIfMissingTranslations();
+```
+
+## Inline Localized Text (`LocalizedText`)
+
+When `SupportedLocales` is configured, Majal also generates two value records with one property per locale: `LocalizedText` for required text and `Localized<T>` for optional or non-text values:
+
+```csharp
+[assembly: TranslatableOptions("en", "ar")]
+
+[Entity]
+public sealed partial class Room
+{
+    public LocalizedText Name { get; private set; } = null!;                          // required in every locale
+    public Localized<string?> Story { get; private set; } = Localized<string?>.Empty; // optional text
+}
+
+var name = new LocalizedText(en: "Garden Suite", ar: "جناح الحديقة");
+name.En;           // "Garden Suite"
+name.In("ar-SA");  // "جناح الحديقة"; matches language, falls back to first locale
+```
+
+- `LocalizedText` trims each value and throws `DomainException` (code `required`) if any value is blank. Reading stored values from the database does **not** re-run validation, so a legacy row cannot break queries.
+- Customize the thrown exception with `[assembly: TranslatableOptions("en", "ar", RequiredTextException = typeof(AppDomainException))]`.
+- `Localized<string?>` trims values, stores blanks as `null`, and falls back to another present locale in `In(...)`.
+- Locale codes convert to PascalCase property names (`en` → `En`, `pt-BR` → `PtBr`).
+- With EF Core, `LocalizedValueConvention` stores both as a single JSON column automatically. Configure `builder.ComplexProperty(r => r.Name)` explicitly if you prefer one column per locale. Set `GenerateLocalizedText = false` on `TranslatableOptions` if your project already defines these names.
+
+## Other Values per Locale (`Localized<T>`)
+
+`Localized<T>` holds any per-locale value, such as language-specific image asset ids:
+
+```csharp
+public Localized<Guid?> Logo { get; private set; } = Localized<Guid?>.Empty;
+
+var logo = new Localized<Guid?>(en: englishLogoId, ar: null);
+logo.In("ar");   // englishLogoId (falls back to first present value)
+logo.Values();   // distinct present values
+```
+
+A locale is considered missing when it is `null` (or a blank string, normalized to `null`). Use a nullable `T` when a locale may be absent.
+
+---
+
+<!-- anchor: scopes-guide -->
+## [Entity Traits] Scopes Guide
+_Source: [docs/content/3.entity-traits/4.scopes.md](https://github.com/Ayman-Elfaki/Majal/blob/main/docs/content/3.entity-traits/4.scopes.md)_
+
+Many apps show each caller only part of the data: a tenant's rows, a branch's rows, or a customer's own records. Majal turns that into one marked property and a named query filter so no query can accidentally leak another scope's rows.
+
+## Usage
+
+Mark the property that scopes an entity with `[ScopeKey]`. The class must be `partial`.
+
+```csharp
+[Entity]
+public sealed partial class Booking
+{
+    [ScopeKey]
+    public Guid BranchId { get; private init; }    // every booking belongs to a branch
+}
+
+[Entity]
+public sealed partial class Announcement
+{
+    [ScopeKey]
+    public Guid? BranchId { get; private init; }   // null: applies to every branch
+}
+
+[Entity]
+public sealed partial class Wallet
+{
+    [ScopeKey(Filtered = false)]                   // checked per query, not filtered globally
+    public Guid CustomerId { get; private init; }
+}
+```
+
+Majal implements `IScoped<TKey>` on each (`ScopeKey` returns the marked property).
+
+## Filtering with EF Core
+
+Have your `DbContext` implement `IScopedDbContext<TKey>` with a **public** `Scope` property returning the caller's scope:
+
+```csharp
+public sealed class AppDbContext(DbContextOptions<AppDbContext> options, IDataScope<Guid> scope)
+    : MajalDbContext(options), IScopedDbContext<Guid>
+{
+    public IDataScope<Guid> Scope { get; } = scope;
+
+    public DbSet<Booking> Bookings => Set<Booking>();
+}
+
+// Per request, e.g. from the signed-in staff member's branches:
+services.AddScoped<IDataScope<Guid>>(sp => staff.IsOrganizationWide
+    ? DataScope<Guid>.Unrestricted
+    : DataScope<Guid>.To(staff.BranchIds));
+```
+
+`MajalDbContext` (or `UseMajal(this)`) adds the named filter `MajalQueryFilters.Scope` (`"scope"`) to every entity whose filtered `[ScopeKey]` has type `TKey` or `TKey?`:
+
+- An **unrestricted** scope sees every row.
+- A **restricted** scope sees rows whose key is in `Scope.Keys`.
+- A row with a **null** key (global row) is visible and writable only to an unrestricted scope unless explicitly queried with `VisibleOrGlobal`.
+
+The scope is evaluated on every query, so a single EF Core model serves every caller safely.
+
+Writes are validated too. On save, a restricted scope may only add, modify, or remove rows whose key is in `Scope.Keys` (checking **both** before and after values on updates/deletes). Anything else throws `ScopeViolationException` (code `out_of_scope`, HTTP `403`), even if the row was loaded via `AllScopes()`.
+
+Lift only the scope filter when performing admin/cross-scope work:
+
+```csharp
+var allBranches = await db.Bookings.AllScopes().ToListAsync(ct);
+```
+
+## The Scope Root (`[ScopeRoot]`)
+
+The entity that *is* a scope (such as a `Branch` referenced by `BranchId`) has no key property to mark — its own `Id` is its key. Decorate it with `[ScopeRoot]`, and a restricted scope sees, edits, and deletes only the branches it holds; only an unrestricted scope can add one.
+
+```csharp
+[Entity, ScopeRoot]
+public partial class Branch { /* ... */ }
+
+[Entity]
+public partial class Room
+{
+    [ScopeKey] public Guid BranchId { get; private set; }
+}
+```
+
+Before persisting ids sent by a caller, verify all of them are visible to the caller (respecting scope and soft-delete filters):
+
+```csharp
+Guard.Against(
+    !await db.Branches.AllVisibleAsync(request.BranchIds, ct),
+    "A branch was not found.",
+    "unknown_branch");
+```
+
+`AllVisibleAsync` works on any entity query; duplicates count once and an empty list passes.
+
+## Global Rows
+
+To show a branch its own rows alongside global (`null`-key) rows, use `VisibleOrGlobal`:
+
+```csharp
+var announcements = await db.Announcements.VisibleOrGlobal(db.Scope).ToListAsync(ct);
+```
+
+It lifts only the scope filter, so soft-deleted rows remain hidden. Writes are still validated against the context's scope, so a restricted caller can read global rows without modifying them.
+
+## Owned Records
+
+For keys checked per query (such as a customer's own wallet), use `GetOwnedAsync` or `TryGetOwnedAsync`. Another owner's row appears identically to a missing row (`NotFoundException` / `NotFoundError`), preventing id-probing attacks:
+
+```csharp
+var wallet = await db.Wallets.GetOwnedAsync(currentCustomerId, walletId, ct);
+var outcome = await db.Wallets.TryGetOwnedAsync(currentCustomerId, walletId, ct);
+```
+
+See also [EF Core Querying](#ef-core-querying).
+
+---
+
+<!-- anchor: sortables-guide -->
+## [Entity Traits] Sortables Guide
+_Source: [docs/content/3.entity-traits/5.sortables.md](https://github.com/Ayman-Elfaki/Majal/blob/main/docs/content/3.entity-traits/5.sortables.md)_
+
+Majal's `[Sortable]` attribute is for entities that users arrange manually (for example, via drag-and-drop menus, boards, or display lists).
+
+## Usage
+
+```csharp
+using Majal;
+
+namespace MyProject.Domain;
+
+[Entity, Sortable]
+public sealed partial class MenuItem
+{
+    public string Label { get; private set; } = string.Empty;
+}
+
+item.MoveTo(2);
+var menu = items.OrderBy(i => i.SortOrder);
+```
+
+## Generated Code
+
+```csharp
+partial class MenuItem : global::Majal.ISortable
+{
+    public int SortOrder { get; private set; }
+
+    public void MoveTo(int sortOrder);   // a negative position throws DomainException ("negative")
+}
+```
+
+## Reordering in One Statement (`ReorderAsync`)
+
+`Majal.EntityFrameworkCore` provides `ReorderAsync`, which persists a complete new order without loading entities into memory. Each id receives its zero-based index in the list:
+
+```csharp
+await db.MenuItems
+    .Where(i => i.MenuId == menuId)
+    .ReorderAsync(idsInOrder, ct);
+```
+
+- Issues `UPDATE ... SET SortOrder = CASE ...` statements through `ExecuteUpdateAsync`, batched automatically (default `batchSize: 1000`; pass a custom size via `ReorderAsync(idsInOrder, batchSize: 100, ct)`).
+- Rows matching the query that aren't in `idsInOrder` move after the listed items while preserving their relative order, so positions never collide.
+- `InferredIndexConvention` automatically indexes `(SortOrder, Id)`.
+- Because `ExecuteUpdateAsync` bypasses EF Core interceptors, invalidate any `[Cached]` tags manually after reordering.
+
+---
+
+<!-- anchor: ef-core-setup -->
+## [Integrations] EF Core Setup & Conventions
+_Source: [docs/content/4.integrations/1.ef-core.md](https://github.com/Ayman-Elfaki/Majal/blob/main/docs/content/4.integrations/1.ef-core.md)_
+
+Majal provides seamless Entity Framework Core integration through conventions, interceptors, and a unified save pipeline that automates DDD persistence rules without polluting your domain layer with EF Core attributes.
+
+## Enabling EF Core Integration
+
+Install `Majal.EntityFrameworkCore` alongside `Majal` and your chosen EF Core database provider:
+
+```xml
+<PackageReference Include="Majal" Version="<VERSION>" />
+<PackageReference Include="Majal.EntityFrameworkCore" Version="<VERSION>" />
+<PackageReference Include="Microsoft.EntityFrameworkCore" Version="<VERSION>" />
+```
+
+The runtime ships one build per EF Core major version: `lib/net10.0` for EF Core 10 and `lib/net11.0` for EF Core 11. It does **not** bring a database provider dependency — add `Microsoft.EntityFrameworkCore.Sqlite`, `Npgsql.EntityFrameworkCore.PostgreSQL`, or `Microsoft.EntityFrameworkCore.SqlServer` yourself.
+
+## Base `MajalDbContext`
+
+Inherit from `MajalDbContext<TLocale>` (or `MajalDbContext` for string locales) to wire everything automatically:
+
+- `UseMajal(...)` registers `MajalModelConvention`, value-object converters, and the named soft-delete, scope, and translation query filters.
+- `AddMajalInterceptors()` registers, in order: `MajalDomainEventInterceptor`, `MajalSaveChangesInterceptor`, `MajalCacheInvalidationInterceptor`, and `MajalAfterCommitInterceptor`. `TimeProvider` is auto-resolved from DI when registered.
+
+```csharp
+public sealed class AppDbContext(
+    DbContextOptions<AppDbContext> options,
+    ILocaleProvider<CultureInfo> localeProvider,
+    TimeProvider clock)
+    : MajalDbContext<CultureInfo>(options, localeProvider.GetCurrentLocale())
+{
+    public DbSet<Product> Products => Set<Product>();
+
+    // Optional: TimeProvider is auto-resolved from DI; override only to customize per context.
+    protected override TimeProvider TimeProvider => clock;
+
+    protected override void ConfigureConventions(ModelConfigurationBuilder builder)
+    {
+        base.ConfigureConventions(builder);
+        builder.Properties<CultureInfo>().HaveConversion<CultureInfoValueConverter>();
+    }
+}
+```
+
+## Composing Majal on Any `DbContext`
+
+You don't have to inherit from `MajalDbContext` (for example, when using ASP.NET Core `IdentityDbContext`):
+
+```csharp
+builder.Services.AddDbContext<AppDbContext>(options =>
+    options.UseNpgsql(connectionString).UseMajal()); // resolves TimeProvider from DI automatically
+```
+
+Then in your `DbContext`:
+
+```csharp
+protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
+{
+    base.ConfigureConventions(configurationBuilder);
+    configurationBuilder.UseMajal(this);
+}
+```
+
+If the context implements `ITranslatableDbContext<TLocale>`, `UseMajal(this)` applies the translation query filter automatically (or call `configurationBuilder.UseMajalTranslatables(this);` explicitly for AOT builds). Any `IMajalModelContributor` registered in DI (such as `majal.Add<Assembly>()` and `majal.AddDataProtection()`) is applied automatically.
+
+## Choosing Conventions
+
+Every convention is enabled by default. Override `ConfigureMajal` (or pass a lambda to `UseMajal(this, configure)`) to toggle individual conventions or configure their options:
+
+```csharp
+protected override void ConfigureMajal(MajalConventionOptions options)
+{
+    options.Conventions &= ~(MajalConventions.EnumsAsNames | MajalConventions.SoftDeleteFilter);
+    options.Collections.ColumnType = "jsonb";
+    options.Collections.PrimitivesAsJson = true;
+    options.Collections.JsonOptions = AppJson.Options;
+    options.Indexes.Index<IBranchScoped>(nameof(IBranchScoped.BranchId));
+    options.Tables.Pluralize = word => word == "Sms" ? word : null;
+}
+```
+
+You can also use fluent helpers: `options.Disable(MajalConventions.EnumsAsNames | MajalConventions.TableNaming)`.
+
+| `MajalConventions` | Convention |
+| --- | --- |
+| `Model` | `MajalModelConvention`: `DomainEvents` unmapped, `Guid` ids never DB-generated. |
+| `VersionToken` | Aggregate `Version` configured as a concurrency token (turn off to map to PostgreSQL `xmin`). |
+| `EnumsAsNames` | `EnumStorageConvention`: stores enums as string member names. |
+| `LocalizedValues` | `LocalizedValueConvention`: stores `LocalizedText` / `Localized<T>` as JSON columns. |
+| `EncapsulatedCollections` | `EncapsulatedCollectionConvention` with `options.Collections`. |
+| `DeclaredMaxLengths` | `DeclaredMaxLengthConvention`: reads `const int Max{Property}Length`. |
+| `InferredIndexes` | `InferredIndexConvention` with `options.Indexes`. |
+| `TableNaming` | `TableNamingConvention` with `options.Tables`. |
+| `SoftDeleteFilter` | Named `soft-delete` query filter. |
+| `SoftDeleteUniqueIndexes` | `SoftDeleteUniqueIndexConvention` (`"DeletedAt" IS NULL`). |
+| `ValueConversions` | Generated value-object converters and timeline JSON conversion. |
+| `ScopeFilters` | Named `scope` query filter for `IScopedDbContext<TKey>`. |
+| `TranslationFilter` | Named `translation` query filter for `ITranslatableDbContext<TLocale>`. |
+| `Settings` | `SettingsConvention`: registers `MajalSettingEntry` on `majal_settings`. |
+| `Unions` | `UnionConvention` (.NET 11) with `options.Unions`. |
+
+## Model Conventions
+
+### Unique Indexes of Soft-Deletable Entities
+
+`SoftDeleteUniqueIndexConvention` gives every unique index on an `ISoftDeletable` entity the relational filter `"DeletedAt" IS NULL` (using provider quoting and mapped column name), allowing soft-deleted values to be reused:
+
+```csharp
+builder.HasIndex(b => b.Slug).IsUnique();                     // filtered
+builder.HasIndex(i => i.Number).IsUnique().IncludeDeleted();  // unfiltered
+builder.HasIndex(r => r.Code).IsUnique().HasFilter("...");    // explicit filter wins
+```
+
+### Declared String Lengths
+
+`DeclaredMaxLengthConvention` limits a string property to `public const int Max{Property}Length` declared on its type (or base/complex type), keeping domain `Guard.MaxLength` and database column width in sync. Explicit `HasMaxLength`, `[MaxLength]`, and `[StringLength]` win.
+
+### Enums Stored as Names
+
+`EnumStorageConvention` stores enum properties as their member name in a string column sized to the longest member name. It leaves an enum as a number when:
+
+- The enum is `[Flags]`.
+- The enum or property is decorated with `[StoredAsNumber]`.
+- Explicit `HasConversion<int>()` or a value converter is already configured.
+
+```csharp
+[StoredAsNumber]
+public enum Priority { Low, High }
+```
+
+### Localized Values as JSON Columns
+
+`LocalizedValueConvention` maps every `LocalizedText` and `Localized<T>` property (`ILocalizedValue`) as a complex property stored in one JSON column named after the property. Explicit `ComplexProperty(x => x.Name)` (without `ToJson()`) stores one column per locale.
+
+### Collections (`[Encapsulated]`)
+
+`EncapsulatedCollectionConvention` maps the generated backing field of `[Encapsulated]` collections: entity collections stay navigations, lists of primitives stay primitive collections, and value objects / records / sets of primitives are stored as a single JSON column with a value comparer. Customize via `options.Collections` (`ColumnType`, `JsonOptions`, `PrimitivesAsJson`).
+
+### Inferred Indexes
+
+`InferredIndexConvention` indexes columns that queries filter or sort on unless an index or key already starts with them:
+
+- `[ScopeKey]` properties.
+- Single-id `[References<T>]` properties (unless `Indexed = false`).
+- `(SortOrder, Id)` on `ISortable` entities.
+
+Add your own contracts via `options.Indexes.Index<T>(...)` and `options.Indexes.IndexMarked<TAttribute>()`.
+
+### Table and Schema Names
+
+```csharp
+[assembly: TableNaming]                                                 // PricingChange -> pricing_changes
+[assembly: DatabaseSchema("schedules", Namespace = "Hotel.Schedules")] // one schema per module
+
+[Entity, DatabaseSchema("audit")]
+public sealed partial class LoginAttempt;
+```
+
+`TableNamingConvention` uses `Humanizer.Core` for snake_case pluralization (customize `SnakeCase`, `Plural`, or `options.Tables.Pluralize`). For modular monoliths, `[Module(Schema = "...")]` handles schema binding automatically (see [Modularity](#modularity-and-settings)).
+
+### JSON Columns
+
+`HasJsonConversion()` stores any list, record, or object as a JSON column with a value comparer so in-place mutations are detected on save:
+
+```csharp
+modelBuilder.Entity<Product>().Property(p => p.Tags).HasJsonConversion();
+modelBuilder.Entity<Room>().Property(r => r.Hours).HasJsonConversion().HasColumnType("jsonb");
+```
+
+### Value Objects
+
+Register your assembly's value-object conventions and domain event reactions together via `services.AddMajal(majal => majal.Add<Assembly>())`, or call `configurationBuilder.RegisterValueObjectsConventions()` directly inside `ConfigureConventions` when building contexts without DI.
+
+## Saving: `MajalSaveChangesInterceptor`
+
+One ordered pass over the change tracker per save, using one timestamp from `TimeProvider`:
+
+1. Validates `[ScopeKey]` writes for restricted scopes (`ScopeViolationException`).
+2. Converts `Remove` of `ISoftDeletable` entities into `Delete(now)` and prevents unintended cascade deletes.
+3. Stamps `CreatedAt`/`UpdatedAt` on `IAuditable` entities.
+4. Marks aggregates that called `Touch()` as modified even when only children changed.
+5. Calls `EnsureInvariants()` on added, modified, or touched aggregates before writing.
+6. Increments `Version` on modified aggregates for optimistic concurrency.
+
+## One Context per Scope
+
+Opt in to detecting accidental duplicate `DbContext` instances within one DI scope:
+
+```csharp
+builder.Services.AddMajal(majal => majal.AddContextGuard());                             // logs warning
+builder.Services.AddMajal(majal => majal.AddContextGuard(MajalContextGuardMode.Throw));  // throws
+```
+
+## Domain Event Reactions: `MajalDomainEventInterceptor`
+
+Before each save writes to the database, `MajalDomainEventInterceptor` resolves and runs `IDomainEventReaction<TEvent>` and `IDomainEventReaction<TEvent, TContext>` services for every new domain event on tracked aggregates.
+
+- **Pooled contexts**: Call `.AddMajalInterceptors()` on the pool options and assign `db.Services = sp;` per scope.
+- **Hand-constructed contexts (`new`)**: Assign `db.Services = sp;`.
+- **Wolverine / inline-created contexts**: Prefer `IDomainEventReaction<TEvent, TContext>`, which receives the exact saving context instance.
+
+## After-Commit Work: `MajalAfterCommitInterceptor`
+
+Queue non-transactional side effects (publishing events, sending emails, webhooks) to execute **only** after the save or explicit transaction commits:
+
+```csharp
+db.Orders.Add(order);
+db.AfterCommit(ct => email.SendReceiptAsync(order.Id, ct));
+await db.SaveChangesAsync(ct);
+```
+
+- Failed saves or rolled-back transactions drop queued actions.
+- Exceptions thrown by an after-commit callback are logged without failing the committed save.
+- For guaranteed delivery, write to an outbox table within the same save transaction.
+
+## Union Properties (.NET 11)
+
+On .NET 11, C# 15 union properties are automatically mapped by `UnionConvention` to a single tagged JSON column (`{"$case":"CreditCardPayment","value":{...}}`):
+
+```csharp
+public sealed record CreditCardPayment(string CardholderName, string Last4Digits);
+public sealed record PayPalPayment(string PayerEmail);
+public union PaymentMethod(CreditCardPayment, PayPalPayment);
+
+[Aggregate]
+public sealed partial class Order
+{
+    public PaymentMethod Payment { get; private set; }
+    public Discount? Discount { get; private set; }
+}
+```
+
+Use the same tagged JSON format in ASP.NET Core APIs:
+
+```csharp
+builder.Services.ConfigureHttpJsonOptions(o =>
+    o.SerializerOptions.Converters.Add(new MajalUnionJsonConverterFactory()));
+```
+
+Customize store type and serializer options via `options.Unions.ColumnType` and `options.Unions.JsonOptions`.
+
+---
+
+<!-- anchor: ef-core-querying -->
+## [Integrations] EF Core Querying & Caching
+_Source: [docs/content/4.integrations/2.ef-core-querying.md](https://github.com/Ayman-Elfaki/Majal/blob/main/docs/content/4.integrations/2.ef-core-querying.md)_
+
+Majal's query extensions remove repetitive lookup, filtering, search, pagination, and caching code while guaranteeing that named filters and scope checks are never accidentally bypassed.
+
+## Named Query Filters
+
+Majal registers three **named** query filters so lifting one preserves the others:
+
+| Filter | Name | Hides | Helper |
+| --- | --- | --- | --- |
+| Soft delete | `MajalQueryFilters.SoftDelete` | Rows with `DeletedAt != null` | `IncludeDeleted()` / `OnlyDeleted()` |
+| Scope | `MajalQueryFilters.Scope` | Rows outside `db.Scope` | `AllScopes()` |
+| Translation | `MajalQueryFilters.Translation` | Rows in other locales | `AllLocales()` |
+
+```csharp
+var everything = await db.Products
+    .IgnoreQueryFilters([MajalQueryFilters.SoftDelete, MajalQueryFilters.Translation])
+    .ToListAsync(ct);
+
+var deleted = await db.Products.OnlyDeleted().ToListAsync(ct);
+```
+
+`IgnoreMajalFilters()` lifts all Majal filters while preserving any custom filters added under other names. Calling parameterless `IgnoreQueryFilters()` triggers analyzer **`MJ013`**, because it silently disables tenant/scope isolation too.
+
+## Query Helpers
+
+`MajalQueryableExtensions` provides single-query helpers honoring active filters:
+
+```csharp
+// Returns the entity, or throws NotFoundException (404 when mapped).
+var product = await db.Products.GetAsync(id, ct);
+
+// Non-throwing Outcome<T> lookups:
+var outcome = await db.Products.TryGetAsync(id, ct);
+
+// Ownership checks: another owner's row looks identical to missing (404).
+var wallet = await db.Wallets.GetOwnedAsync(customerId, walletId, ct);
+var walletOutcome = await db.Wallets.TryGetOwnedAsync(customerId, walletId, ct);
+
+// Uniqueness check: throws DomainException (code "not_unique") if another row matches.
+await db.Categories.EnsureUniqueAsync(c => c.Slug == slug, category, "The slug is taken.", cancellationToken: ct);
+```
+
+`EnsureUniqueAsync` ignores query filters by default so soft-deleted or other-branch rows clash like a plain unique index. Pass `ignoreQueryFilters: false` when paired with a filtered unique index (such as `SoftDeleteUniqueIndexConvention`'s default `"DeletedAt" IS NULL` index).
+
+To prevent lost updates from edit forms, verify the caller's version before mutating:
+
+```csharp
+var order = await db.Orders.GetAsync(id, ct);
+db.AssertVersion(order, command.Version); // throws DbUpdateConcurrencyException (409) if stale; null skips
+```
+
+## References to Other Aggregates
+
+For id properties marked [`[References<T>]`](/domain-modeling/entities#references-to-other-aggregates), validate every non-empty id in one call:
+
+```csharp
+var pricing = Pricing.Create(command.Name, command.BranchId, command.RoomIds);
+await db.EnsureReferencesExistAsync(pricing, ct); // DomainException "unknown_branch" / "unknown_room"
+```
+
+Customize the thrown exception by implementing `IMissingReferenceErrors` on your `DbContext` or passing a factory overload:
+
+```csharp
+await db.EnsureReferencesExistAsync(
+    pricing,
+    missing => new AppDomainException("Pick another room.", "room_gone"),
+    ct);
+```
+
+Fetch display names for referenced ids in one query with `LookupAsync` (includes soft-deleted rows by default so historical records still show names):
+
+```csharp
+var branchNames = await db.Branches.LookupAsync(list.Select(p => p.BranchId), b => b.Name, cancellationToken: ct);
+var visibleOnly = await db.Rooms.LookupAsync(roomIds, r => r.Name, includeDeleted: false, cancellationToken: ct);
+```
+
+## Search & `LikePattern`
+
+Escape `%`, `_`, and `\` safely when matching user text:
+
+```csharp
+var matches = db.Products
+    .Where(p => EF.Functions.Like(p.Name, LikePattern.Contains(term), LikePattern.Escape));
+```
+
+Or decorate string properties with `[Searchable]` and use `.Search(term)` (blank terms leave the query untouched):
+
+```csharp
+[Entity]
+public partial class Customer
+{
+    [Searchable] public string Name { get; private set; } = "";
+    [Searchable] public string? Email { get; private set; }
+}
+
+var page = await db.Customers
+    .Search(query.Search)
+    .WhereIf(query.Status is not null, c => c.Status == query.Status)
+    .OrderBy(c => c.Name)
+    .ToKeysetPageAsync(new KeysetRequest(query.After, query.Before, query.Size), cancellationToken: ct);
+```
+
+Case sensitivity follows the column's collation: SQLite's `LIKE` and SQL Server's default collations are case-insensitive; PostgreSQL's `LIKE` is case-sensitive unless you configure a case-insensitive collation or `citext`.
+
+## Keyset Pagination
+
+`ToKeysetPageAsync` performs stable, O(log n) cursor pagination. Cursors carry the edge row's key values (with `Id` appended as the final tie breaker), so deep pages remain fast and deleted edge rows never break pagination.
+
+```csharp
+// Default order: by Id (UUID v7 follows creation order).
+var page = await db.Orders.ToKeysetPageAsync(
+    new KeysetRequest(After: cursor, Size: 20),
+    cancellationToken: ct);
+
+// Custom order + projection in a single query:
+var page = await db.Products.ToKeysetPageAsync(
+    new KeysetRequest(after, before, size),
+    order => order.Descending(p => p.Price).Ascending(p => p.Slug),
+    p => new ProductRow(p.Id, p.Slug),
+    ct);
+
+// Last page with optional total row count:
+var tail = await db.Orders.ToKeysetPageAsync(
+    KeysetRequest.LastPage(20) with { IncludeTotal = true },
+    cancellationToken: ct);
+```
+
+- Returned properties: `Items`, `HasPrevious`, `HasNext`, `StartCursor`, `EndCursor`, and `TotalCount` (`null` unless `IncludeTotal = true`).
+- Malformed or order-mismatched cursors throw `DomainException` (`invalid_cursor`); setting both `After` and `Before` throws `ArgumentException`.
+- Sort keys **must** be non-nullable columns (use a fallback like `p => p.Weight ?? 0`).
+- Majal value objects work directly as sort keys thanks to generated comparison operators.
+- Add a composite index matching the sort order and ending with `Id`.
+
+## Cache Invalidation (`[Cached]`)
+
+Mark cached entities with `[Cached("tag")]` and register an `ICacheInvalidator` service:
+
+```csharp
+[Aggregate, Cached("catalog")]
+public sealed partial class Product { /* ... */ }
+
+public sealed class HybridCacheInvalidator(HybridCache cache) : ICacheInvalidator
+{
+    public Task InvalidateAsync(IReadOnlyCollection<string> tags, CancellationToken ct) =>
+        cache.RemoveByTagAsync(tags, ct).AsTask();
+}
+
+builder.Services.AddSingleton<ICacheInvalidator, HybridCacheInvalidator>();
+```
+
+`MajalCacheInvalidationInterceptor` collects the tags of added, modified, or deleted `[Cached]` entities (defaulting to the type name if no tags are specified) and invokes `InvalidateAsync` **after** the save or transaction commits. Failures are logged without rolling back committed data. Remember to invalidate manually after bulk `ExecuteUpdate` / `ExecuteDelete` calls such as `ReorderAsync`.
+
+---
+
+<!-- anchor: modularity-and-settings -->
+## [Integrations] Modularity & Settings
+_Source: [docs/content/4.integrations/3.modularity.md](https://github.com/Ayman-Elfaki/Majal/blob/main/docs/content/4.integrations/3.modularity.md)_
+
+Majal brings modular monolith conventions straight into the compiler and EF Core runtime:
+
+1. **Module declaration & automatic DI wiring** (`[Module]`, `IMajalModule`, `Add<Assembly>()`).
+2. **Database schema binding** (`Schema = "..."` integrated with `TableNamingConvention`).
+3. **Compile-time boundary enforcement** (`MJ022`–`MJ026`, `[ModuleInternal]`).
+4. **Typed database settings** (`[Settings]`, `ISettings<T>`, `SettingsConvention`).
+5. **Automatic service registration** (`[Scoped]`, `[Singleton]`, `[Transient]`).
+
+## Declaring a Module
+
+### Class-Based Module
+
+Decorate a class inside the module's root namespace with `[Module]`. Implement `IMajalModule` (or declare a `static void ConfigureServices(IServiceCollection)` method):
+
+```csharp
+using Majal;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace MyApp.Catalog;
+
+[Module(Schema = "catalog")]
+public sealed class CatalogModule : IMajalModule
+{
+    public static void ConfigureServices(IServiceCollection services)
+    {
+        services.AddScoped<CatalogService>();
+    }
+}
+```
+
+The module name defaults to the class name minus a trailing `Module` suffix (`CatalogModule` → `Catalog`), and its root namespace defaults to the class's namespace (`MyApp.Catalog`).
+
+Declare allowed dependencies with `DependsOn` (type-safe) or `DependsOnNames`:
+
+```csharp
+[Module(Schema = "sales", DependsOn = [typeof(CatalogModule)])]
+public static class SalesModule
+{
+    public static void ConfigureServices(IServiceCollection services)
+    {
+        services.AddScoped<OrderService>();
+    }
+}
+```
+
+For read-only reporting modules that need to query across modules, set `Unrestricted = true`:
+
+```csharp
+[Module(Unrestricted = true)]
+public sealed class ReportingModule : IMajalModule { /* ... */ }
+```
+
+### Assembly-Level Module
+
+```csharp
+[assembly: Module("Catalog", Namespace = "MyApp.Catalog", Schema = "catalog")]
+[assembly: Module("Sales", Namespace = "MyApp.Sales", Schema = "sales", DependsOnNames = ["Catalog"])]
+```
+
+## Automatic DI Registration
+
+Calling `services.AddMajal(majal => majal.Add<Assembly>())` discovers every reachable `IMajalModule` and `[Module]` class, orders them topologically so dependencies register before dependents, and invokes each `ConfigureServices` **once** (idempotent).
+
+## Database Schema Binding
+
+When `[Module(Schema = "catalog")]` is placed on a class, `ModuleSchemaGenerator` emits `[assembly: DatabaseSchema("catalog", Namespace = "MyApp.Catalog")]` unless an explicit `[assembly: DatabaseSchema(..., Namespace = "...")]` already exists. `TableNamingConvention` honors both, with explicit `[DatabaseSchema]` winning on equal namespace length.
+
+## Compile-Time Boundary Diagnostics
+
+Once an assembly declares at least one `[Module]`, Majal enforces boundaries on every build:
+
+| ID | Severity | Description |
+| --- | --- | --- |
+| `MJ022` | Warning | Cross-module dependency not listed in `DependsOn` / `DependsOnNames` (and caller is not `Unrestricted`). |
+| `MJ023` | Error | Cyclic module dependency graph or unknown module name in `DependsOnNames`. |
+| `MJ024` | Warning | Cross-module reference to an internal namespace or `[ModuleInternal]` type (enforced even for `DependsOn` and `Unrestricted`). |
+| `MJ025` | Warning | Cross-module query against another module's `DbSet<TEntity>` property or `DbContext.Set<TEntity>()`. |
+| `MJ026` | Error | Invalid `[Module]` declaration (missing `Namespace`, duplicate name/namespace, or non-module `DependsOn` type). |
+
+By default, sub-namespaces containing `Persistence`, `Portal`, `Public`, or `Endpoints` are treated as internal. Customize them per module with `InternalNamespaces`:
+
+```csharp
+[Module(InternalNamespaces = ["Persistence", "Internal"])]
+```
+
+Hide any public type from other modules with `[ModuleInternal]`:
+
+```csharp
+[ModuleInternal]
+public sealed class InternalCatalogHelper { }
+```
+
+Promote warnings to errors in `.editorconfig`:
+
+```ini
+dotnet_diagnostic.MJ022.severity = error
+dotnet_diagnostic.MJ024.severity = error
+dotnet_diagnostic.MJ025.severity = error
+```
+
+## Settings (`ISettings<T>`)
+
+Declare database-backed, strongly-typed settings with `[Settings]` — no entity subclass, no `DbSet`, and no store class required:
+
+```csharp
+[Settings("payments", Scoped = true)]
+public sealed record PaymentSettings(bool OnlineEnabled = true, int MaxRetries = 3)
+{
+    public void Validate() =>
+        Guard.Against(MaxRetries < 0, "MaxRetries cannot be negative.", "invalid_max_retries");
+}
+
+public sealed class CheckoutService(ISettings<PaymentSettings> settings)
+{
+    public async Task PayAsync(CancellationToken ct)
+    {
+        var current = await settings.GetAsync(ct); // scope ?? global ?? default
+    }
+}
+```
+
+- **Single shared table**: `SettingsConvention` (`MajalConventions.Settings`, enabled by default) maps `MajalSettingEntry` to `majal_settings` with a unique index on `(Module, SectionKey, ScopeKey)` — one migration regardless of how many settings records you define.
+- **Zero reflection**: Generates `ISettingsDefinition<T>` with inferred module name, section key, default factory, and validation call.
+- **Auto-bound `DbContext`**: Single-`DbContext` assemblies bind `IMajalSettingsContext` automatically; otherwise call `majal.UseSettingsDbContext<MyDbContext>()`.
+- **Operations**: `GetAsync`, `GetForEditAsync` (`VersionedSetting<T>`), `SaveAsync` (optimistic concurrency via `expectedVersion`), and `DeleteOverrideAsync`, plus post-commit invalidation when `IMajalSettingsCache` is registered.
+- **Validation (`MJ030`)**: Reports invalid targets, missing default factories, or duplicate `(Module, SectionKey)` pairs at compile time.
+
+## Automatic Service Registration
+
+Decorate services directly with `[Scoped]`, `[Singleton]`, or `[Transient]` (and generic contract forms `[Scoped<TService>]`, `[Singleton<TService>]`, `[Transient<TService>]`):
+
+```csharp
+[Singleton, Singleton<ICacheInvalidator>]
+public sealed class InMemoryCacheInvalidator : ICacheInvalidator { /* ... */ }
+
+[Scoped<ILocaleProvider<string>>]
+public class HttpLocaleProvider(IHttpContextAccessor accessor) : ILocaleProvider<string> { /* ... */ }
+```
+
+Majal generates `Add<Assembly>Services(this IServiceCollection)` and invokes it automatically from `Add<Assembly>(this IMajalBuilder)`:
+
+- **Shared-instance forwarding**: Combining `[Singleton, Singleton<I>]` or `[Scoped, Scoped<I>]` forwards `I` to the concrete registration so both resolve to the exact same instance.
+- **Multi-implementation contracts**: Multiple classes sharing `[Scoped<IPort>]` register via `TryAddEnumerable` so `IEnumerable<IPort>` returns all of them.
+- **Keyed services**: Pass `Key = "primary"` (strings, primitives, enums, or `typeof(...)`) for keyed DI registration.
+- **Idempotent**: Safe to call repeatedly.
+
+| ID | Severity | Description |
+| --- | --- | --- |
+| `MJ027` | Error | Attribute applied to an abstract, static, open generic, or inaccessible class. |
+| `MJ028` | Error | Class does not implement or inherit from `TService`. |
+| `MJ029` | Warning | Captive dependency: a `[Singleton]` injects a `[Scoped]` service. |
+
+---
+
+<!-- anchor: aspnetcore-integration -->
+## [Integrations] ASP.NET Core Integration
+_Source: [docs/content/4.integrations/4.aspnetcore.md](https://github.com/Ayman-Elfaki/Majal/blob/main/docs/content/4.integrations/4.aspnetcore.md)_
+
+The optional **`Majal.AspNetCore`** package bridges Majal's domain exceptions, `Outcome<T>` results, and read-only DbContext hints to ASP.NET Core without adding web dependencies to `Majal.Abstractions` or `Majal.EntityFrameworkCore`.
+
+## Installation
+
+```bash
+dotnet add package Majal.AspNetCore
+```
+
+## Exception Handling (`MajalExceptionHandler`)
+
+`MajalExceptionHandler` implements ASP.NET Core's `IExceptionHandler` to convert Majal domain exceptions and EF Core concurrency conflicts into RFC 7807 `ProblemDetails` responses with `extensions.code` and `extensions.details`:
+
+| Exception | HTTP Status | `extensions.code` |
+| --- | --- | --- |
+| `NotFoundException` | `404 Not Found` | `"not_found"` |
+| `ConflictException` | `409 Conflict` | `conflict.Code` |
+| `ForbiddenException` (incl. `ScopeViolationException`) | `403 Forbidden` | `forbidden.Code` (`"out_of_scope"`) |
+| `DomainException` | `422 Unprocessable Entity` | `rule.Code` |
+| `DbUpdateConcurrencyException` | `409 Conflict` | `"concurrency"` |
+
+Register it inside `AddMajal(...)` and map provider-specific exceptions (like unique-constraint violations) with `options.Map<TException>(...)`:
+
+```csharp
+builder.Services.AddMajal(majal => majal
+    .AddEShop()
+    .AddExceptionHandler(options => options.Map<DbUpdateException>(ex =>
+        ex.InnerException is SqliteException { SqliteExtendedErrorCode: 2067 } // SQLITE_CONSTRAINT_UNIQUE
+            ? new MajalProblem(StatusCodes.Status409Conflict, "duplicate", ex.Message)
+            : null)));
+
+var app = builder.Build();
+app.UseExceptionHandler();
+```
+
+Returning `null` from a custom mapper falls through to later mappers and Majal's built-in defaults. `AddExceptionHandler` automatically calls `services.AddProblemDetails()`.
+
+## Mapping `Outcome<T>` to HTTP Results
+
+`MajalOutcomeHttpExtensions` maps `Outcome<T>`, `DomainError`, and `NotFoundError` to `IResult` responses matching `MajalExceptionHandler` identically:
+
+```csharp
+app.MapGet("/orders/{id:guid}", async (Guid id, EShopDbContext db, CancellationToken ct) =>
+    (await db.Orders.Include(o => o.LineItems).TryGetAsync(id, ct))
+        .Map(OrderDto.FromEntity)
+        .ToHttpResult());
+
+// Custom success response (e.g., 201 Created):
+app.MapPost("/orders", async (CreateOrderRequest req, OrderService service, CancellationToken ct) =>
+    (await service.PlaceAsync(req, ct))
+        .ToHttpResult(order => Results.Created($"/orders/{order.Id}", order)));
+```
+
+| Error Kind | HTTP Status | `extensions.code` |
+| --- | --- | --- |
+| `NotFoundError` | `404 Not Found` | `"not_found"` |
+| `DomainErrorKind.Rule` | `422 Unprocessable Entity` | `error.Code` |
+| `DomainErrorKind.Conflict` | `409 Conflict` | `error.Code` |
+| `DomainErrorKind.Forbidden` | `403 Forbidden` | `error.Code` |
+
+## Read-Only Requests (`AddReadOnlyRequests`)
+
+Register `MajalReadOnlyRequestHint` to mark every `MajalDbContext` created during a `GET`, `HEAD`, or `OPTIONS` request as read-only:
+
+```csharp
+builder.Services.AddMajal(majal => majal
+    .AddReadOnlyRequests());
+```
+
+- Queries execute without change tracking (lower memory overhead, faster reads).
+- Calling `SaveChanges` / `SaveChangesAsync` during a read-only request throws `MajalReadOnlyException` before any reactions run.
+- Outside an HTTP request (such as background jobs), the hint returns `false`, so contexts track and save normally.
+- Individual requests can override `db.IsReadOnly = false` (or `true`).
+- `AddReadOnlyRequests()` automatically registers `IHttpContextAccessor` via `TryAddSingleton`.
+
+---
+
+<!-- anchor: data-protection-integration -->
+## [Integrations] Data Protection Integration
+_Source: [docs/content/4.integrations/5.data-protection.md](https://github.com/Ayman-Elfaki/Majal/blob/main/docs/content/4.integrations/5.data-protection.md)_
+
+The optional **`Majal.DataProtection`** package encrypts sensitive string columns transparently using ASP.NET Core's `IDataProtectionProvider` — values are stored as ciphertext in the database and materialized as plaintext in your domain objects.
+
+## Installation
+
+```bash
+dotnet add package Majal.DataProtection
+```
+
+## Usage
+
+### Mark sensitive properties with `[Protected]`
+
+```csharp
+[Entity]
+public sealed partial class PaymentGateway
+{
+    [Protected]
+    public string ApiKey { get; private set; } = string.Empty;
+
+    [Protected(Purpose = "webhook-secret")]
+    public string? WebhookSecret { get; private set; }
+}
+```
+
+### Register Data Protection and Majal
+
+```csharp
+builder.Services.AddDataProtection(); // Persist keys in production (e.g., PersistKeysTo...)
+builder.Services.AddMajal(majal => majal
+    .AddDataProtection());
+builder.Services.AddDbContext<AppDbContext>(...);
+```
+
+For contexts configured without DI, call `configurationBuilder.UseMajalDataProtection(provider)` directly inside `ConfigureConventions`.
+
+## How It Works
+
+`ProtectedPropertyConvention` inspects both entity properties and nested complex-type properties and attaches a `ProtectedValueConverter` using a purpose string scoped to `Majal.Protected`:
+
+```
+Majal.Protected -> <Purpose ?? "{EntityName}.{PropertyName}">
+```
+
+Because each property uses its own purpose, ciphertext copied from one column cannot be decrypted in another.
+
+## Important Caveats
+
+Always set an explicit `Purpose = "..."` before renaming an entity or property in production — otherwise previously encrypted rows cannot be decrypted after deployment.
+
+- **Strings only**: Applying `[Protected]` to a non-`string` property throws `InvalidOperationException` when the model builds.
+- **Provider required**: If no `IDataProtectionProvider` is registered when building the model, `ProtectedPropertyConvention` throws `InvalidOperationException`.
+- **Key persistence**: The model builds once per `DbContext` type using the singleton provider. Losing Data Protection keys causes `CryptographicException` when loading encrypted rows.
+- **Not queryable**: Data Protection produces a new randomized ciphertext on every save, so `[Protected]` columns cannot be filtered, compared, sorted, or uniquely indexed by value in SQL.
+
+---
+
+<!-- anchor: tutorials-overview -->
+## [Tutorials] Tutorials Overview
+_Source: [docs/content/5.tutorials/1.index.md](https://github.com/Ayman-Elfaki/Majal/blob/main/docs/content/5.tutorials/1.index.md)_
+
+These five progressive tutorials build real, idiomatic .NET applications using Majal. Every tutorial mirrors patterns used in the repository's full-stack reference app (`samples/EShop`).
+
+## Prerequisites
+
+- **.NET 10 SDK** (or **.NET 11 SDK** for C# 15 union examples)
+- An IDE or editor with Roslyn analyzer support (Rider, Visual Studio, or VS Code with C# Dev Kit)
+- Basic familiarity with C#, EF Core, and ASP.NET Core Minimal APIs
+
+## Learning Path
+
+  **Beginner · 15 min** — Model an `Order` aggregate with `[ValueObject]`, `[Encapsulated]`, `[References<T>]`, `Guard`, `EnsureInvariants()`, and deterministic unit tests.
+  **Beginner · 20 min** — Connect `MajalDbContext`, unified `AddMajal(...)`, `AddExceptionHandler`, `Outcome<T>.ToHttpResult()`, and keyset pagination.
+  **Intermediate · 20 min** — Add a `[StateMachine]` status enum, append-only `[Timeline]` with `Actor`, in-save `IDomainEventReaction`, and `AfterCommit` publishing.
+  **Intermediate · 25 min** — Build a scoped, multi-language catalog with `[ScopeKey]`, `[Translatable]`, `LocalizedText`, `[SoftDeletable]`, `[Sortable]`, and `[Cached]`.
+  **Advanced · 30 min** — Structure a modular monolith with `[Module]`, schema-per-module isolation, boundary checks (`MJ022`–`MJ025`), `[Settings]`, and `[Protected]`.
+
+## Mapping to `samples/EShop`
+
+| Tutorial | Corresponding EShop Feature |
+| --- | --- |
+| 1. First Domain | `samples/EShop/Modules/Orders/Entities/`, `ValueObjects/` |
+| 2. EF Core & API | `samples/EShop/Program.cs`, `Persistence/EShopDbContext.cs`, `Modules/Orders/Endpoints/` |
+| 3. Workflow & Reactions | `OrderStatus`, `Timeline`, `Modules/Customers/Reactions/` |
+| 4. Multi-Tenant & Localized | `Modules/Categories/`, `Modules/Products/`, `Modules/Stores/` |
+| 5. Modular Monolith | `Modules/*/*Module.cs`, `[Settings]`, `[Protected]` |
+
+---
+
+<!-- anchor: tutorial-1-first-domain -->
+## [Tutorials] Tutorial 1: Build Your First Domain
+_Source: [docs/content/5.tutorials/2.build-your-first-domain.md](https://github.com/Ayman-Elfaki/Majal/blob/main/docs/content/5.tutorials/2.build-your-first-domain.md)_
+
+In this tutorial, you will build a clean, persistence-agnostic domain layer for an e-commerce ordering system using only the core **`Majal`** package.
+
+**Level:** Beginner · **Time:** ~15 minutes · **Package:** `Majal`
+
+## What You'll Build
+
+- Value objects: `Sku` (`[ValueObject<string>]`) and `Money` (`[ValueObject]`)
+- Child entity: `OrderLine` (`[Entity]`)
+- Aggregate root: `Order` (`[Aggregate, Auditable]`) with `[Encapsulated]`, `[References<Customer>]`, `EnsureInvariants()`, and `OrderPlaced` domain event
+- Deterministic unit tests verifying equality, invariants, and events
+
+### Create the project and install Majal
+
+```bash
+dotnet new classlib -n OrderFlow.Domain
+cd OrderFlow.Domain
+dotnet add package Majal
+```
+
+### Define Value Objects
+
+Create `ValueObjects.cs`. Notice that both types are `partial` structs (never records — `MJ009`).
+
+```csharp
+using Majal;
+
+namespace OrderFlow.Domain;
+
+[ValueObject<string>]
+public readonly partial struct Sku
+{
+    public const int MaxLength = 32;
+
+    public static Sku Of(string raw)
+    {
+        var normalized = Guard.MaxLength(raw, MaxLength, nameof(raw), "sku_too_long")
+            .ToUpperInvariant();
+        return Create(normalized);
+    }
+}
+
+[ValueObject]
+public readonly partial struct Money
+{
+    public required decimal Amount { get; init; }
+    public required string Currency { get; init; }
+
+    public static Money Create(decimal amount, string currency)
+    {
+        Guard.NotNegative(amount, nameof(amount));
+        var code = Guard.NotBlank(currency, nameof(currency)).ToUpperInvariant();
+        Guard.Against(code.Length != 3, "Currency must be a 3-letter ISO code.", "invalid_currency");
+        return new Money { Amount = amount, Currency = code };
+    }
+
+    public Money Multiply(int quantity)
+    {
+        Guard.Positive(quantity, nameof(quantity));
+        return Create(Amount * quantity, Currency);
+    }
+
+    public static Money Zero(string currency = "USD") => Create(0m, currency);
+
+    public Money Add(Money other)
+    {
+        Guard.Against(Currency != other.Currency, "Cannot add different currencies.", "currency_mismatch");
+        return Create(Amount + other.Amount, Currency);
+    }
+
+    private IEnumerable<object?> GetEqualityComponents()
+    {
+        yield return Amount;
+        yield return Currency;
+    }
+}
+```
+
+### Define the Domain Event and Child Entity
+
+Create `OrderLine.cs`:
+
+```csharp
+using Majal;
+
+namespace OrderFlow.Domain;
+
+public sealed record OrderPlaced(Guid OrderId, Guid CustomerId, Money Total) : IDomainEvent;
+
+[Entity]
+public sealed partial class OrderLine
+{
+    public Sku Sku { get; private init; }
+    public int Quantity { get; private set; }
+    public Money UnitPrice { get; private init; }
+
+    public Money Subtotal => UnitPrice.Multiply(Quantity);
+
+    internal static OrderLine Create(Sku sku, int quantity, Money unitPrice)
+    {
+        Guard.Positive(quantity, nameof(quantity));
+        return new OrderLine
+        {
+            Sku = sku,
+            Quantity = quantity,
+            UnitPrice = unitPrice
+        };
+    }
+
+    internal void IncreaseQuantity(int extra)
+    {
+        Guard.Positive(extra, nameof(extra));
+        Quantity += extra;
+    }
+}
+```
+
+### Build the `Order` Aggregate Root
+
+Create `Order.cs`. Notice `[Aggregate]` implies `[Entity]`, and `CustomerId` uses `[References<Customer>]` instead of holding a direct navigation (avoiding `MJ021`).
+
+```csharp
+using Majal;
+
+namespace OrderFlow.Domain;
+
+[Aggregate, Auditable]
+public sealed partial class Order
+{
+    public const int MaxTotalQuantity = 100;
+
+    [References<Customer>]
+    public Guid CustomerId { get; private init; }
+
+    [Encapsulated]
+    public partial IReadOnlyList<OrderLine> Lines { get; }
+
+    public Money Total => _lines.Aggregate(Money.Zero(), (acc, line) => acc.Add(line.Subtotal));
+
+    public static Order Place(Guid customerId, IEnumerable<(Sku Sku, int Qty, Money Price)> items)
+    {
+        Guard.NotEmpty(customerId, nameof(customerId));
+
+        var order = new Order { CustomerId = customerId };
+        foreach (var (sku, qty, price) in items)
+        {
+            order.AddLine(sku, qty, price);
+        }
+
+        // Enforce aggregate-level invariants before returning
+        ((IAggregate)order).EnsureInvariants();
+
+        order.Raise(new OrderPlaced(order.Id, order.CustomerId, order.Total));
+        return order;
+    }
+
+    public void AddLine(Sku sku, int quantity, Money unitPrice)
+    {
+        var existing = _lines.FirstOrDefault(l => l.Sku == sku);
+        if (existing is not null)
+        {
+            existing.IncreaseQuantity(quantity);
+        }
+        else
+        {
+            _lines.Add(OrderLine.Create(sku, quantity, unitPrice));
+        }
+
+        Touch(); // Mark aggregate root changed even when only a child changed
+    }
+
+    partial void EnsureInvariants()
+    {
+        Guard.Against(_lines.Count == 0, "An order must contain at least one line.", "order_empty");
+        Guard.Against(
+            _lines.Sum(l => l.Quantity) > MaxTotalQuantity,
+            $"An order cannot exceed {MaxTotalQuantity} items.",
+            "order_too_large");
+    }
+}
+```
+
+### Write Unit Tests
+
+```csharp
+using OrderFlow.Domain;
+using Majal;
+
+public sealed class OrderTests
+{
+    [Fact]
+    public void Place_assigns_uuid_v7_id_and_raises_event()
+    {
+        var customerId = Guid.CreateVersion7();
+        var order = Order.Place(customerId, [(Sku.Of("abc-1"), 2, Money.Create(25m, "USD"))]);
+
+        Assert.NotEqual(Guid.Empty, order.Id);
+        Assert.Equal(Money.Create(50m, "USD"), order.Total);
+
+        var events = order.DequeueDomainEvents();
+        var placed = Assert.IsType<OrderPlaced>(Assert.Single(events));
+        Assert.Equal(order.Id, placed.OrderId);
+        Assert.Empty(order.DequeueDomainEvents());
+    }
+
+    [Fact]
+    public void Place_without_lines_throws_order_empty()
+    {
+        var ex = Assert.Throws<DomainException>(() => Order.Place(Guid.CreateVersion7(), []));
+        Assert.Equal("order_empty", ex.Code);
+    }
+
+    [Fact]
+    public void Money_equality_is_structural()
+    {
+        Assert.Equal(Money.Create(10m, "usd"), Money.Create(10m, "USD"));
+        Assert.NotEqual(Money.Create(10m, "USD"), Money.Create(10m, "EUR"));
+    }
+}
+```
+
+## What You Achieved
+
+- Zero hand-written `Equals`, `GetHashCode`, `==`, `!=`, `CompareTo`, or `Id` generation.
+- Every business rule throws a `DomainException` with a `snake_case` code automatically registered in `OrderFlowDomainErrorCodes.All`.
+- Ready for persistence with zero EF Core dependencies inside `OrderFlow.Domain`.
+
+Next: [Tutorial 2: EF Core & Minimal APIs](#tutorial-2-ef-core-api).
+
+---
+
+<!-- anchor: tutorial-2-ef-core-api -->
+## [Tutorials] Tutorial 2: EF Core & Minimal APIs
+_Source: [docs/content/5.tutorials/3.ef-core-and-api.md](https://github.com/Ayman-Elfaki/Majal/blob/main/docs/content/5.tutorials/3.ef-core-and-api.md)_
+
+Building on Tutorial 1, you will wire `OrderFlow.Domain` to SQLite via `Majal.EntityFrameworkCore` and expose clean ASP.NET Core Minimal APIs using `Majal.AspNetCore`.
+
+**Level:** Beginner · **Time:** ~20 minutes · **Packages:** `Majal.EntityFrameworkCore`, `Majal.AspNetCore`, `Microsoft.EntityFrameworkCore.Sqlite`
+
+### Create the API project and install packages
+
+```bash
+dotnet new web -n OrderFlow.Api
+cd OrderFlow.Api
+dotnet add reference ../OrderFlow.Domain/OrderFlow.Domain.csproj
+dotnet add package Majal.EntityFrameworkCore
+dotnet add package Majal.AspNetCore
+dotnet add package Microsoft.EntityFrameworkCore.Sqlite
+```
+
+### Enable Table Naming & Create `OrderFlowDbContext`
+
+```csharp
+using Majal;
+using Microsoft.EntityFrameworkCore;
+using OrderFlow.Domain;
+
+[assembly: TableNaming]
+
+namespace OrderFlow.Api;
+
+public sealed class OrderFlowDbContext(DbContextOptions<OrderFlowDbContext> options)
+    : MajalDbContext(options)
+{
+    public DbSet<Order> Orders => Set<Order>();
+    public DbSet<Customer> Customers => Set<Customer>();
+
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
+    {
+        base.OnModelCreating(modelBuilder);
+
+        modelBuilder.Entity<Order>(order =>
+        {
+            // Ensure EnsureInvariants() always sees all line items
+            order.Navigation(o => o.Lines).AutoInclude();
+            order.ComplexProperty(o => o.Total);
+        });
+
+        modelBuilder.Entity<OrderLine>(line =>
+        {
+            line.ComplexProperty(l => l.UnitPrice);
+        });
+    }
+}
+```
+
+### Register Majal in `Program.cs`
+
+Use the unified `AddMajal(...)` builder to register:
+- `AddOrderFlowDomain()` (generated value-object converters + event reactions)
+- `AddReadOnlyRequests()` (automatic no-tracking & write guard on `GET`/`HEAD`/`OPTIONS`)
+- `AddContextGuard()` (catches accidental duplicate contexts per scope)
+- `AddExceptionHandler(...)` (RFC 7807 `ProblemDetails` for all Majal exceptions + custom SQLite unique constraint mapping)
+
+```csharp
+using Majal;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+using OrderFlow.Api;
+using OrderFlow.Domain;
+
+var builder = WebApplication.CreateBuilder(args);
+
+builder.Services.AddSingleton(TimeProvider.System);
+
+builder.Services.AddMajal(majal => majal
+    .AddOrderFlowDomain()
+    .AddReadOnlyRequests()
+    .AddContextGuard(MajalContextGuardMode.Throw)
+    .AddExceptionHandler(options => options.Map<DbUpdateException>(ex =>
+        ex.InnerException is SqliteException { SqliteExtendedErrorCode: 2067 }
+            ? new MajalProblem(StatusCodes.Status409Conflict, "duplicate", ex.Message)
+            : null)));
+
+builder.Services.AddDbContext<OrderFlowDbContext>(options =>
+    options.UseSqlite("Data Source=orderflow.db"));
+
+var app = builder.Build();
+app.UseExceptionHandler();
+```
+
+### Add Endpoints with `Outcome<T>` and Keyset Pagination
+
+```csharp
+app.MapPost("/orders", async (PlaceOrderRequest req, OrderFlowDbContext db, CancellationToken ct) =>
+{
+    var items = req.Lines.Select(l => (Sku.Of(l.Sku), l.Quantity, Money.Create(l.UnitPrice, l.Currency)));
+    var order = Order.Place(req.CustomerId, items);
+
+    // Validates [References<Customer>] in one query
+    await db.EnsureReferencesExistAsync(order, ct);
+
+    db.Orders.Add(order);
+    await db.SaveChangesAsync(ct);
+
+    return Results.Created($"/orders/{order.Id}", OrderDto.From(order));
+});
+
+// Errors as values: 200 OK or 404 ProblemDetails with code "not_found"
+app.MapGet("/orders/{id:guid}", async (Guid id, OrderFlowDbContext db, CancellationToken ct) =>
+    (await db.Orders.TryGetAsync(id, ct))
+        .Map(OrderDto.From)
+        .ToHttpResult());
+
+// Cursor-based keyset pagination (UUID v7 ids sort by creation time)
+app.MapGet("/orders", async (string? after, string? before, int size, OrderFlowDbContext db, CancellationToken ct) =>
+{
+    var page = await db.Orders.ToKeysetPageAsync(
+        new KeysetRequest(after, before, Math.Clamp(size, 1, 100)),
+        projection: o => new OrderSummaryDto(o.Id, o.CustomerId, o.Total.Amount, o.CreatedAt),
+        cancellationToken: ct);
+
+    return Results.Ok(page);
+});
+
+// Optimistic concurrency check on edits
+app.MapPost("/orders/{id:guid}/lines", async (Guid id, AddLineRequest req, OrderFlowDbContext db, CancellationToken ct) =>
+{
+    var order = await db.Orders.GetAsync(id, ct);
+    db.AssertVersion(order, req.ExpectedVersion);
+
+    order.AddLine(Sku.Of(req.Sku), req.Quantity, Money.Create(req.UnitPrice, req.Currency));
+    await db.SaveChangesAsync(ct);
+
+    return Results.Ok(OrderDto.From(order));
+});
+
+app.Run();
+```
+
+## Verify It Works
+
+1. Send `POST /orders` with an empty `Lines` array → HTTP `422 Unprocessable Entity` with `"code": "order_empty"`.
+2. Send `GET /orders/{unknownId}` → HTTP `404 Not Found` with `"code": "not_found"`.
+3. Send `POST /orders/{id}/lines` with a stale `ExpectedVersion` → HTTP `409 Conflict` with `"code": "concurrency"`.
+
+Next: [Tutorial 3: Order Workflow & Reactions](#tutorial-3-order-workflow).
+
+---
+
+<!-- anchor: tutorial-3-order-workflow -->
+## [Tutorials] Tutorial 3: Order Workflow & Reactions
+_Source: [docs/content/5.tutorials/4.order-workflow-state-machine.md](https://github.com/Ayman-Elfaki/Majal/blob/main/docs/content/5.tutorials/4.order-workflow-state-machine.md)_
+
+Real business entities follow strict lifecycles and trigger both **transactional** side effects (reserve stock inside the same database transaction) and **post-commit** side effects (send email or publish integration events after commit).
+
+**Level:** Intermediate · **Time:** ~20 minutes
+
+### Declare the `[StateMachine]` Enum
+
+```csharp
+using Majal;
+
+namespace OrderFlow.Domain;
+
+[StateMachine]
+public enum OrderStatus
+{
+    [TransitionsTo(OrderStatus.Paid, OrderStatus.Canceled)]
+    Placed,
+
+    [TransitionsTo(OrderStatus.Shipped, OrderStatus.Refunded)]
+    Paid,
+
+    [TransitionsTo(OrderStatus.Delivered)]
+    Shipped,
+
+    Delivered,
+    Canceled,
+    Refunded
+}
+```
+
+Majal generates `OrderStatusTransitions` with `CanTransitionTo`, `TransitionTo`, `TryTransitionTo`, `EnsureCanTransitionTo`, `NextStates`, `IsFinal`, and `InvalidTransitionCode` (`"invalid_order_status_transition"`).
+
+### Add `[Timeline]` and Lifecycle Methods to `Order`
+
+```csharp
+public sealed record OrderPaid(Guid OrderId, DateTimeOffset PaidAt) : IDomainEvent;
+public sealed record OrderCanceled(Guid OrderId, string Reason) : IDomainEvent;
+
+[Aggregate, Auditable, Timeline]
+public sealed partial class Order
+{
+    public OrderStatus Status { get; private set; } = OrderStatus.Placed;
+
+    public void MarkPaid(DateTimeOffset now, Actor actor)
+    {
+        Status = Status.TransitionTo(OrderStatus.Paid);
+        Log(now, "paid", actor);
+        Raise(new OrderPaid(Id, now));
+    }
+
+    public void Cancel(DateTimeOffset now, string reason, Actor actor)
+    {
+        Guard.NotBlank(reason, nameof(reason));
+        Status = Status.TransitionTo(OrderStatus.Canceled);
+        Log(now, "canceled", actor, note: reason);
+        Raise(new OrderCanceled(Id, reason));
+    }
+}
+```
+
+Because `EnumStorageConvention` and `MajalJsonConversion` are enabled by default:
+- `Status` is stored as `"Placed"`, `"Paid"`, etc. (not fragile integers).
+- `Timeline` is stored as a single JSON text column (or `jsonb` on PostgreSQL) with zero extra tables.
+
+### Add an In-Save Domain Event Reaction
+
+Use `IDomainEventReaction<TEvent, TContext>` for follow-up work that **must** succeed or roll back atomically inside the same transaction:
+
+```csharp
+using Majal;
+using OrderFlow.Api;
+using OrderFlow.Domain;
+
+public sealed class IncrementCustomerPaidCount : IDomainEventReaction<OrderPaid, OrderFlowDbContext>
+{
+    public async Task ReactAsync(OrderPaid evt, OrderFlowDbContext db, CancellationToken ct)
+    {
+        var order = await db.Orders.GetAsync(evt.OrderId, ct);
+        var customer = await db.Customers.GetAsync(order.CustomerId, ct);
+        customer.RecordPaidOrder();
+        // Do NOT call SaveChangesAsync here — Majal commits it with the command!
+    }
+}
+```
+
+Because `AddOrderFlowApi()` is generated automatically, calling `majal.AddOrderFlowApi()` registers `IncrementCustomerPaidCount` as a scoped reaction with zero reflection.
+
+### Queue Post-Commit Side Effects with `AfterCommit`
+
+Work that talks to external services (emails, webhooks, message buses) must only run after the database commit succeeds:
+
+```csharp
+app.MapPost("/orders/{id:guid}/pay", async (
+    Guid id,
+    OrderFlowDbContext db,
+    TimeProvider clock,
+    IEmailSender emails,
+    CancellationToken ct) =>
+{
+    var order = await db.Orders.GetAsync(id, ct);
+    order.MarkPaid(clock.GetUtcNow(), Actor.Of("checkout-api"));
+
+    db.AfterCommit(token =>
+    {
+        var events = order.DequeueDomainEvents();
+        return emails.SendReceiptAsync(order.Id, events, token);
+    });
+
+    await db.SaveChangesAsync(ct);
+    return Results.Ok(new
+    {
+        order.Id,
+        order.Status,
+        NextStates = order.Status.NextStates(),
+        order.Timeline
+    });
+});
+```
+
+## Try Invalid Transitions
+
+Calling `POST /orders/{id}/pay` on a `Canceled` order throws `DomainException`:
+- HTTP status: `422 Unprocessable Entity`
+- `extensions.code`: `"invalid_order_status_transition"`
+- `extensions.details`: `{ "from": "Canceled", "to": "Paid" }`
+
+Calling `MarkPaid` twice on an already-`Paid` order succeeds harmlessly (same-state transitions are idempotent).
+
+Next: [Tutorial 4: Multi-Tenant Localized SaaS](#tutorial-4-multi-tenant-saas).
+
+---
+
+<!-- anchor: tutorial-4-multi-tenant-saas -->
+## [Tutorials] Tutorial 4: Multi-Tenant Localized SaaS
+_Source: [docs/content/5.tutorials/5.multi-tenant-localized-saas.md](https://github.com/Ayman-Elfaki/Majal/blob/main/docs/content/5.tutorials/5.multi-tenant-localized-saas.md)_
+
+SaaS catalogs commonly need tenant isolation, multiple languages, soft deletion with reusable slugs, drag-and-drop ordering, and cache invalidation. Majal lets you compose all six traits cleanly on one entity.
+
+**Level:** Intermediate · **Time:** ~25 minutes
+
+### Configure Supported Locales
+
+Add assembly-level options to enable `LocalizedText` and `Localized<T>`:
+
+```csharp
+using Majal;
+
+[assembly: TranslatableOptions("en", "ar")]
+```
+
+### Model the Tenant (`[ScopeRoot]`) and Catalog `Category`
+
+```csharp
+using Majal;
+
+namespace Catalog.Domain;
+
+[Aggregate, ScopeRoot, SoftDeletable]
+public sealed partial class Tenant
+{
+    public string Name { get; private set; } = string.Empty;
+
+    public static Tenant Create(string name) =>
+        new() { Name = Guard.NotBlank(name, nameof(name)) };
+}
+
+[Aggregate, SoftDeletable, Sortable, Auditable, Cached("catalog")]
+public sealed partial class Category
+{
+    public const int MaxSlugLength = 80;
+
+    [ScopeKey]
+    public Guid TenantId { get; private init; }
+
+    public string Slug { get; private set; } = string.Empty;
+    public LocalizedText Name { get; private set; } = null!;
+    public Localized<string?> Description { get; private set; } = Localized<string?>.Empty;
+
+    public static Category Create(Guid tenantId, string slug, LocalizedText name, Localized<string?>? description = null)
+    {
+        return new Category
+        {
+            TenantId = Guard.NotEmpty(tenantId, nameof(tenantId)),
+            Slug = Guard.Slug(Guard.MaxLength(slug, MaxSlugLength, nameof(slug))),
+            Name = name,
+            Description = description ?? Localized<string?>.Empty
+        };
+    }
+}
+```
+
+What EF Core configures automatically with zero extra Fluent API:
+- `Slug` gets max length `80` (`DeclaredMaxLengthConvention`).
+- `Name` and `Description` are stored as JSON columns (`LocalizedValueConvention`).
+- `TenantId` and `(SortOrder, Id)` are indexed (`InferredIndexConvention`).
+- `DeletedAt` gets a named `soft-delete` filter; `TenantId` gets a named `scope` filter.
+
+### Configure `IScopedDbContext<Guid>` and Unique Index
+
+```csharp
+public sealed class CatalogDbContext(
+    DbContextOptions<CatalogDbContext> options,
+    IDataScope<Guid> scope)
+    : MajalDbContext(options), IScopedDbContext<Guid>
+{
+    public IDataScope<Guid> Scope { get; } = scope;
+
+    public DbSet<Tenant> Tenants => Set<Tenant>();
+    public DbSet<Category> Categories => Set<Category>();
+
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
+    {
+        base.OnModelCreating(modelBuilder);
+
+        // SoftDeleteUniqueIndexConvention automatically filters this with "DeletedAt" IS NULL!
+        modelBuilder.Entity<Category>()
+            .HasIndex(c => new { c.TenantId, c.Slug })
+            .IsUnique();
+    }
+}
+```
+
+### Register Scope & Cache Invalidator
+
+```csharp
+[Singleton, Singleton<ICacheInvalidator>]
+public sealed class HybridCacheInvalidator(HybridCache cache) : ICacheInvalidator
+{
+    public Task InvalidateAsync(IReadOnlyCollection<string> tags, CancellationToken ct) =>
+        cache.RemoveByTagAsync(tags, ct).AsTask();
+}
+
+builder.Services.AddHybridCache();
+builder.Services.AddScoped<IDataScope<Guid>>(sp =>
+{
+    var http = sp.GetRequiredService<IHttpContextAccessor>().HttpContext;
+    var tenantHeader = http?.Request.Headers["X-Tenant-Id"].FirstOrDefault();
+    return Guid.TryParse(tenantHeader, out var tenantId)
+        ? DataScope<Guid>.To(tenantId)
+        : DataScope<Guid>.Unrestricted;
+});
+```
+
+### Reorder and Safely Soft-Delete Categories
+
+```csharp
+// Drag-and-drop reorder in one batched UPDATE statement
+app.MapPut("/categories/reorder", async (
+    IReadOnlyList<Guid> idsInOrder,
+    CatalogDbContext db,
+    ICacheInvalidator cache,
+    CancellationToken ct) =>
+{
+    await db.Categories.ReorderAsync(idsInOrder, ct);
+
+    // ReorderAsync uses ExecuteUpdateAsync which bypasses interceptors
+    await cache.InvalidateAsync(["catalog"], ct);
+    return Results.NoContent();
+});
+
+// Soft-delete frees the slug for reuse immediately
+app.MapDelete("/categories/{id:guid}", async (Guid id, CatalogDbContext db, CancellationToken ct) =>
+{
+    var category = await db.Categories.GetAsync(id, ct);
+    db.Categories.Remove(category); // converted to Delete(now)
+    await db.SaveChangesAsync(ct);  // invalidates "catalog" tag after commit
+    return Results.NoContent();
+});
+
+// Admin endpoint lifting ONLY soft-delete while keeping tenant scope active
+app.MapGet("/categories/trash", (CatalogDbContext db, CancellationToken ct) =>
+    db.Categories.OnlyDeleted().OrderByDescending(c => c.DeletedAt).ToListAsync(ct));
+```
+
+Next: [Tutorial 5: Modular Monolith Architecture](#tutorial-5-modular-monolith).
+
+---
+
+<!-- anchor: tutorial-5-modular-monolith -->
+## [Tutorials] Tutorial 5: Modular Monolith Architecture
+_Source: [docs/content/5.tutorials/6.modular-monolith.md](https://github.com/Ayman-Elfaki/Majal/blob/main/docs/content/5.tutorials/6.modular-monolith.md)_
+
+As an application grows, keeping modules decoupled prevents spaghetti dependencies. In this tutorial, you will structure a two-module monolith (`Catalog` and `Billing`) with compiler-enforced boundaries, separate database schemas, strongly-typed settings, and encrypted secrets.
+
+**Level:** Advanced · **Time:** ~30 minutes · **Packages:** `Majal`, `Majal.EntityFrameworkCore`, `Majal.DataProtection`, `Majal.Modularity`
+
+### Define Module Declarations & Schemas
+
+Create `Modules/Catalog/CatalogModule.cs`:
+
+```csharp
+using Majal;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace Commerce.Catalog;
+
+[Module(Schema = "catalog")]
+public sealed class CatalogModule : IMajalModule
+{
+    public static void ConfigureServices(IServiceCollection services)
+    {
+        // Additional manual registrations (most use [Scoped]/[Singleton]/[Transient])
+    }
+}
+```
+
+Create `Modules/Billing/BillingModule.cs`, explicitly declaring its dependency on `CatalogModule`:
+
+```csharp
+using Commerce.Catalog;
+using Majal;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace Commerce.Billing;
+
+[Module(Schema = "billing", DependsOn = [typeof(CatalogModule)])]
+public sealed class BillingModule : IMajalModule
+{
+    public static void ConfigureServices(IServiceCollection services) { }
+}
+```
+
+Majal automatically binds every entity in `Commerce.Catalog.*` to schema `catalog`, and every entity in `Commerce.Billing.*` to schema `billing`.
+
+### Add Encrypted Credentials with `[Protected]`
+
+Inside `Commerce.Billing`:
+
+```csharp
+using Majal;
+
+namespace Commerce.Billing;
+
+[Aggregate]
+public sealed partial class PaymentProvider
+{
+    public string Name { get; private set; } = string.Empty;
+
+    [Protected(Purpose = "billing-provider-api-key")]
+    public string ApiKey { get; private set; } = string.Empty;
+
+    public static PaymentProvider Create(string name, string apiKey) => new()
+    {
+        Name = Guard.NotBlank(name, nameof(name)),
+        ApiKey = Guard.NotBlank(apiKey, nameof(apiKey))
+    };
+}
+```
+
+### Add Strongly-Typed Module `[Settings]`
+
+Inside `Commerce.Billing`:
+
+```csharp
+using Majal;
+
+namespace Commerce.Billing;
+
+[Settings("payments", Scoped = true)]
+public sealed record PaymentSettings(bool OnlineEnabled = true, int MaxRetries = 3)
+{
+    public void Validate() =>
+        Guard.Against(MaxRetries < 0, "MaxRetries cannot be negative.", "invalid_max_retries");
+}
+
+[Scoped]
+public sealed class CheckoutService(ISettings<PaymentSettings> settings)
+{
+    public async Task<bool> CanAcceptOnlinePaymentAsync(CancellationToken ct)
+    {
+        var current = await settings.GetAsync(ct);
+        return current.OnlineEnabled;
+    }
+}
+```
+
+All settings sections across all modules share one single `majal_settings` table — no extra entities or migrations needed.
+
+### Hide Internal Implementation Types
+
+Mark public helper types that other modules must never call directly with `[ModuleInternal]`:
+
+```csharp
+namespace Commerce.Catalog;
+
+[ModuleInternal]
+public sealed class CatalogPriceCalculator { /* ... */ }
+```
+
+### Enforce Boundaries Strictly in `.editorconfig`
+
+Promote Majal's modular-monolith warnings to build errors:
+
+```ini
+[*.cs]
+dotnet_diagnostic.MJ022.severity = error  # Undeclared cross-module dependency
+dotnet_diagnostic.MJ024.severity = error  # Access to internal namespace or [ModuleInternal]
+dotnet_diagnostic.MJ025.severity = error  # Cross-module DbSet<TEntity> query
+```
+
+Now if `Catalog` accidentally references `Billing`, or `Billing` queries `db.Products` directly inside `Commerce.Billing`, the build fails immediately.
+
+### Wire Everything in `Program.cs`
+
+```csharp
+[assembly: TableNaming]
+
+builder.Services.AddDataProtection();
+builder.Services.AddMajal(majal => majal
+    .AddCommerce()           // Topological IMajalModule wiring + [Scoped]/[Singleton] + reactions + VOs
+    .AddDataProtection()     // Enables [Protected] column encryption
+    .AddReadOnlyRequests()
+    .AddExceptionHandler());
+```
+
+## Congratulations!
+
+You have completed the full Majal tutorial series. Check out the [Attributes Reference](#attributes-reference) and [Diagnostics Reference](#diagnostics-reference) whenever you need a quick lookup, or inspect `samples/EShop` to see all of these patterns running together.
+
+---
+
+<!-- anchor: attributes-reference -->
+## [Reference] Attributes & Interfaces
+_Source: [docs/content/6.reference/1.attributes.md](https://github.com/Ayman-Elfaki/Majal/blob/main/docs/content/6.reference/1.attributes.md)_
+
+All Majal attributes and interfaces live in the `Majal` namespace inside `Majal.Abstractions` (zero external dependencies).
+
+## Domain Modeling
+
+| Attribute | Target | Implements / Generates |
+| --- | --- | --- |
+| `[Entity]` / `[Entity<TId>]` | `partial class` | `IEntity<TId>`, `IComparable<T>`, UUID v7 `Guid` `Id` (default), identity equality, FK properties. |
+| `[assembly: EntityOptions(...)]` | Assembly | Sets `DefaultIdType` and `GenerateForeignKeys` project-wide. |
+| `[Aggregate]` / `[Aggregate<TEvent>]` | `partial class` | Implies `[Entity]`; adds `IAggregate<TEvent>`, `Version`, `DomainEvents`, `Raise`, `Touch`, `DequeueDomainEvents`, `partial void EnsureInvariants()`. |
+| `[assembly: AggregateOptions(...)]` | Assembly | Sets `DefaultDomainEventType` project-wide. |
+| `[Encapsulated]` | `partial` get-only property | Generates private `_camelCase` `List<T>` or `HashSet<T>` backing field mapped by EF Core. |
+| `[References<T>]` / `[References(typeof(T))]` | Property | Marks a cross-aggregate id reference; inferred index, `EnsureReferencesExistAsync`, `LookupAsync`. |
+| `[ValueObject]` | `partial class` / `struct` | `IValueObject`, structural equality & comparison from `GetEqualityComponents()`. |
+| `[ValueObject<T>]` | `partial class` / `struct` | Single-value wrapper (or enum wrapper with static fields), `Value`, `Create`, `TryCreate`, conversions, EF/JSON converters. |
+| `[StateMachine]` | `enum` | Generates `<Enum>Transitions` static extension class (`CanTransitionTo`, `TransitionTo`, `TryTransitionTo`, `EnsureCanTransitionTo`, `NextStates`, `IsFinal`). |
+| `[TransitionsTo(...)]` | Enum member | Declares valid target states for a `[StateMachine]` enum. |
+| `[Timeline]` | `partial class` | `ITimelined`, append-only `IReadOnlyList<TimelineEntry> Timeline`, `Log(...)` overloads, JSON storage. |
+
+## Entity Traits
+
+| Attribute | Target | Implements / Generates |
+| --- | --- | --- |
+| `[Auditable]` | `partial class` | `IAuditable`, `CreatedAt`, `UpdatedAt` stamped on save from `TimeProvider`. |
+| `[SoftDeletable]` | `partial class` | `ISoftDeletable`, `DeletedAt`, `IsDeleted`, `Delete(now)`, `Restore()`, named `soft-delete` filter. |
+| `[Translatable]` / `[Translatable<TLocale>]` | `partial class` | `ITranslatable<TLocale>`, required `Locale` property, named `translation` filter. |
+| `[assembly: TranslatableOptions(...)]` | Assembly | Configures `SupportedLocales`, `LocalizedText`, `Localized<T>`, `TranslatableExtensions`, `RequiredTextException`. |
+| `[ScopeKey]` | Property | `IScoped<TKey>`, named `scope` query filter & write validation (`Filtered = false` for manual ownership checks). |
+| `[ScopeRoot]` | `partial class` | Marks an entity whose own `Id` acts as a scope key. |
+| `[Sortable]` | `partial class` | `ISortable`, `int SortOrder`, `MoveTo(int)`, `(SortOrder, Id)` index, `ReorderAsync`. |
+
+## Persistence, Caching & Security
+
+| Attribute | Target | Purpose |
+| --- | --- | --- |
+| `[Cached("tag", ...)]` | Class | Invalidates listed cache tags (or type name) after commit via `ICacheInvalidator`. |
+| `[Protected]` | `string` property | Encrypts/decrypts column via ASP.NET Core Data Protection (`Majal.DataProtection`). |
+| `[StoredAsNumber]` | `enum` / property | Opts out of `EnumStorageConvention` string storage, keeping numeric values. |
+| `[Searchable]` | `string` property | Includes property in `query.Search(term)` with safe `LikePattern` escaping. |
+| `[assembly: TableNaming]` | Assembly | Enables snake_case plural table names via `Humanizer.Core`. |
+| `[DatabaseSchema("schema")]` | Class / Assembly | Binds entity or namespace to a database schema. |
+
+## Modularity, Settings & DI
+
+| Attribute | Target | Purpose |
+| --- | --- | --- |
+| `[Module]` | Class / Assembly | Declares module boundary, `Schema`, `DependsOn`, `DependsOnNames`, `InternalNamespaces`, `Unrestricted`. |
+| `[ModuleInternal]` | Type | Hides a `public` type from other modules (`MJ024`). |
+| `[Settings("key", Scoped = ...)]` | Class / Record | Zero-reflection database-backed settings section (`ISettings<T>`) stored in `majal_settings`. |
+| `[Scoped]` / `[Scoped<TService>]` | Class | Auto-registers scoped DI service (optional `Key = ...`). |
+| `[Singleton]` / `[Singleton<TService>]` | Class | Auto-registers singleton DI service (optional `Key = ...`). |
+| `[Transient]` / `[Transient<TService>]` | Class | Auto-registers transient DI service (optional `Key = ...`). |
+
+## Key Interfaces
+
+- `IEntity<TId>` — entity identity contract
+- `IAggregate` / `IAggregate<TEvent>` — aggregate root save plumbing & event queue
+- `IDomainEvent` — marker interface for domain events
+- `IDomainEventReaction<TEvent>` / `IDomainEventReaction<TEvent, TContext>` — in-save transactional reactions
+- `IValueObject` — marker interface for value objects
+- `IAuditable`, `ISoftDeletable`, `ISortable`, `ITimelined`, `IScoped<TKey>`, `ITranslatable<TLocale>`, `ILocalizedValue`
+- `IScopedDbContext<TKey>`, `ITranslatableDbContext<TLocale>`, `IMissingReferenceErrors`, `IMajalUnitOfWork`
+- `ICacheInvalidator`, `ILocaleProvider<TLocale>`, `ISettings<T>`, `IMajalModule`, `IMajalBuilder`
+
+---
+
+<!-- anchor: diagnostics-reference -->
+## [Reference] Compiler Diagnostics (MJ001–MJ030)
+_Source: [docs/content/6.reference/2.diagnostics.md](https://github.com/Ayman-Elfaki/Majal/blob/main/docs/content/6.reference/2.diagnostics.md)_
+
+Majal includes Roslyn analyzers across `Majal.Generators` and `Majal.EntityFrameworkCore.Generators` that catch mistakes at compile time.
+
+## Diagnostics Reference (`MJ001`–`MJ030`)
+
+| ID | Category | Default Severity | Description |
+| --- | --- | --- | --- |
+| `MJ001` | Usage | Error | A trait attribute (e.g., `[Auditable]`, `[SoftDeletable]`) requires `[Entity]` or `[Aggregate]` on the same class. |
+| `MJ002` | Usage | Error | A non-generic `[ValueObject]` type must implement the static `Create(...)` factory method. |
+| `MJ003` | Usage | Error | A non-generic `[ValueObject]` type must implement `GetEqualityComponents()`. |
+| `MJ004` | Usage | Error | `[ValueObject<T>]` generic argument must be a primitive type or enum. |
+| `MJ005` | Usage | Error | Value object should be instantiated via its `Create(...)` factory method instead of `new`. |
+| `MJ006` | Usage | Error | Value object defines additional properties not covered by its equality contract. |
+| `MJ007` | Usage | Warning | Derived entity class with navigation properties must be `partial` to generate foreign keys. |
+| `MJ008` | Usage | Error | Target type (and every enclosing type) must be declared `partial`. |
+| `MJ009` | Usage | Error | Records are not supported for `[Entity]`, `[Aggregate]`, or `[ValueObject]` because records generate their own equality. |
+| `MJ010` | Usage | Error | `[ValueObject<T>]` cannot be generic or nested inside a generic type. |
+| `MJ011` | Usage | Error | A `[TransitionsTo]` argument is not a member of the same enum. |
+| `MJ012` | Usage | Warning | Enum has `[TransitionsTo]` members without `[StateMachine]`, so nothing is generated. |
+| `MJ013` | Usage | Warning | Parameterless `IgnoreQueryFilters()` disables all filters including scope isolation; use `IncludeDeleted()`, `OnlyDeleted()`, `AllScopes()`, `AllLocales()`, or `IgnoreMajalFilters()`. |
+| `MJ014` | Usage | Info | Domain event has no `IDomainEventReaction<TEvent>` declared in the project. |
+| `MJ015` | Naming | Warning | Error code passed to `Guard` or `DomainException` is not `snake_case`. |
+| `MJ016` | Design | Info | Same error code is used with multiple different constant messages. |
+| `MJ017` | Design | Info | Entity or aggregate property has a public `set` or `init` accessor (includes code fix to make private). |
+| `MJ018` | Design | Info | Concrete entity or aggregate declares a public constructor instead of a static factory method. |
+| `MJ019` | Usage | Error | `[StateMachine]` enum is private/protected, file-local, or nested in a generic type. |
+| `MJ020` | Usage | Error | `[Encapsulated]` must decorate an instance `partial` get-only property of type `IReadOnlyList<T>`, `IReadOnlyCollection<T>`, `IEnumerable<T>`, or `IReadOnlySet<T>`. |
+| `MJ021` | Design | Info | Entity or aggregate holds a navigation to another aggregate root instead of a `[References<T>]` id. |
+| `MJ022` | Design | Warning | Cross-module dependency is not declared in `DependsOn` / `DependsOnNames` (and caller is not `Unrestricted`). |
+| `MJ023` | Usage | Error | Cyclic module dependency graph or unknown module name in `DependsOnNames`. |
+| `MJ024` | Design | Warning | Cross-module reference to an internal namespace or `[ModuleInternal]` type. |
+| `MJ025` | Design | Warning | Cross-module query against another module's `DbSet<TEntity>` property or `DbContext.Set<TEntity>()`. |
+| `MJ026` | Usage | Error | Invalid `[Module]` declaration (missing `Namespace`, duplicates, or non-module type in `DependsOn`). |
+| `MJ027` | Usage | Error | Service registration attribute applied to an abstract, static, open generic, or inaccessible class. |
+| `MJ028` | Usage | Error | Decorated class does not implement or derive from `TService`. |
+| `MJ029` | Design | Warning | Captive dependency: a `[Singleton]` service depends on a `[Scoped]` service. |
+| `MJ030` | Usage | Error | Invalid `[Settings]` declaration (invalid target, missing default factory, or duplicate `(Module, SectionKey)`). |
+
+## Configuring Severities in `.editorconfig`
+
+Promote suggestions or warnings to build errors—or suppress specific rules—in `.editorconfig`:
+
+```ini
+[*.cs]
+# Enforce strict DDD encapsulation
+dotnet_diagnostic.MJ017.severity = warning
+dotnet_diagnostic.MJ018.severity = warning
+dotnet_diagnostic.MJ021.severity = warning
+
+# Enforce modular monolith boundaries as build errors
+dotnet_diagnostic.MJ022.severity = error
+dotnet_diagnostic.MJ024.severity = error
+dotnet_diagnostic.MJ025.severity = error
+
+# Suppress unhandled event info if published only via outbox
+dotnet_diagnostic.MJ014.severity = none
+```
+
+---
+
+<!-- anchor: migration-guide -->
+## [Reference] Migration Guide
+_Source: [docs/content/6.reference/3.migration.md](https://github.com/Ayman-Elfaki/Majal/blob/main/docs/content/6.reference/3.migration.md)_
+
+Use this reference table when upgrading from an earlier `1.0.0-alpha` release of Majal.
+
+## API & Behavior Changes
+
+| Before | Now |
+| --- | --- |
+| `[Archivable]`, `IsArchived`, `ArchivedOn` | `[SoftDeletable]`, `DeletedAt`, `Delete(now)`, `Restore()` |
+| `IgnoreArchivableFilter()` | `IncludeDeleted()` / `IgnoreQueryFilters(MajalQueryFilters.SoftDeleteOnly)` |
+| `[Ordinal]`, `uint Ordinal` | `[Sortable]`, `int SortOrder`, `MoveTo(int)` |
+| `CreatedOn`, `UpdatedOn?` (settable) | `CreatedAt`, `UpdatedAt` (stamped on save from `TimeProvider`) |
+| `Publish(e)`, `Events`, `Clear()` | `Raise(e)`, `DomainEvents`, `DequeueDomainEvents()` |
+| `[Aggregate]` raises `object` | `[Aggregate]` raises `IDomainEvent` |
+| `[Entity]` id is `int` | `[Entity]` id is a UUID v7 `Guid`, `protected init` |
+| `AuditableSaveChangesInterceptor`, `ArchivableSaveChangesInterceptor` | `MajalSaveChangesInterceptor` |
+| Unique indexes of soft-deletable entities cover deleted rows | Filtered with `"DeletedAt" IS NULL`; call `IncludeDeleted()` on the index to keep deleted rows |
+| Enum columns stored as numbers | Stored as member names; migrate data or mark enum/property `[StoredAsNumber]` |
+| `[ScopeKey]` and `ISortable` columns unindexed unless configured | Indexed by `InferredIndexConvention` (add migration to create indexes) |
+| `ComplexProperty(x => x.Name, c => c.ToJson())` for `LocalizedText` | Mapped automatically by `LocalizedValueConvention` |
+| `Majal.DataTransferObjects` (`[DtoFor]`, `IExpectedVersion`) | Removed; use explicit DTOs and pass `expectedVersion` to `AssertVersion(aggregate, uint?)` |
+| `[assembly: SortableOptions(...)]` | Removed; pass `batchSize` directly to `ReorderAsync(idsInOrder, batchSize, ct)` |
+| `[assembly: TranslatableOptions(typeof(Ex), ...)]` / `ExceptionType` | Removed; `ThrowIfMissingTranslations()` throws `DomainException("missing_translations")` |
+| `Actor<TId>` | Non-generic `Actor` (`Actor.Of(name, id)`) |
+| `IgnoreSoftDeleteFilter()`, `IgnoreTranslatableFilter()` | `IncludeDeleted()`, `OnlyDeleted()`, `AllLocales()` (or `IgnoreQueryFilters(MajalQueryFilters.*Only)`) |
+| `UseMajal<TLocale, TContext>(this)`, `UseMajalConventions(configure, this)` | `UseMajal(this)` / `UseMajal(this, configure)` |
+| `OptionalLocalizedText`, `OptionalLocalizedText.Empty` | `Localized<string?>`, `Localized<string?>.Empty` (identical JSON, no migration needed) |
+| `new TableNamingConvention(naming)` | `new TableNamingConvention(new TableNamingOptions { Fallback = naming })` |
+| `[Entity, Aggregate]` required together | `[Aggregate]` implies `[Entity]` (`[Entity<TId>]` optional for custom id types) |
+| `aggregate.ConsumeTouched()` (public on aggregate) | `((IAggregate)aggregate).ConsumeTouched()` |
+| `IAggregate` implemented by hand | Also implement `void EnsureInvariants()` |
+| `AddMajalContextGuard(...)`, `AddMajalReadOnlyHint<T>()`, `AddMajalModelContributor(...)`, `AddMajalReadOnlyRequests()`, `AddMajalDataProtection()` | `services.AddMajal(majal => majal.AddContextGuard(...).AddReadOnlyHint<T>().AddModelContributor(...).AddReadOnlyRequests().AddDataProtection())` |
+| `Add<Assembly>DomainEventReactions()` + `Add<Assembly>MajalValueObjects()` | `services.AddMajal(majal => majal.Add<Assembly>())` |
+| Hand-written `IExceptionHandler` for Majal exceptions | `services.AddMajal(majal => majal.AddExceptionHandler(...))` (`Majal.AspNetCore`) |
+| `IgnoreQueryFilters(MajalQueryFilters.*Only)` | `IncludeDeleted()`, `OnlyDeleted()`, `AllScopes()`, `AllLocales()`, `IgnoreMajalFilters()` |
+
+## Database Migration Notes
+
+- Column renames and additions: `ArchivedOn` → `DeletedAt`, `Ordinal` → `SortOrder`, `CreatedOn` → `CreatedAt`, plus `Version` on aggregates. Keep `[assembly: EntityOptions(DefaultIdType = typeof(int))]` if existing primary keys are integers.
+- For existing integer enum columns migrated to `EnumStorageConvention`, add a data migration converting numeric values to member names:
+
+  ```csharp
+  migrationBuilder.Sql("""
+      UPDATE "Orders" SET "Status" = CASE CAST("Status" AS TEXT)
+          WHEN '0' THEN 'Placed' WHEN '1' THEN 'Paid' WHEN '2' THEN 'Shipped'
+          WHEN '3' THEN 'Delivered' WHEN '4' THEN 'Canceled' ELSE "Status" END;
+      """);
+  ```
+
+---

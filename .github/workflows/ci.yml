@@ -20,6 +20,11 @@ jobs:
             10.x
             11.x
 
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
 
@@ -53,3 +58,9 @@ jobs:
       - name: Typecheck EShop.Web
         working-directory: samples/EShop.Web
         run: bun install --frozen-lockfile && bun run typecheck
+
+      - name: Typecheck and generate docs
+        working-directory: docs
+        env:
+          NUXT_APP_BASE_URL: /Majal/
+        run: bun install --frozen-lockfile && bun run typecheck && bun run generate

@@ -18,7 +18,10 @@ once extracted, so bump the version (or clear `~/.nuget/packages/majal*`) before
 
 In `samples/EShop.Web`: `bun install`, `bun run typecheck`.
 
-After a change to the docs, run `node scripts/generate-llms.mjs` to refresh `llms.txt` and `llms-full.txt`.
+In `docs/` (Nuxt 4 + Nuxt UI v4 + Nuxt Content v3 documentation site, single source of truth in `docs/content/`):
+`bun install`, `bun run dev`, `bun run typecheck`, `bun run lint`, `NUXT_APP_BASE_URL=/Majal/ bun run generate`.
+
+After a change to `docs/content/`, run `node scripts/generate-llms.mjs` to refresh `llms.txt` and `llms-full.txt` (in both the repo root and `docs/public/`).
 
 ## Design
 
@@ -93,5 +96,5 @@ The generated model follows the Hotel project's domain kernel:
   snapshots in `Snapshots/Verified`; accept an intended change with `MAJAL_UPDATE_SNAPSHOTS=1 dotnet test`), a row in
   `ShapeMatrixTests` for a new feature, and a behavior test that compiles and runs it (`tests/Majal.FunctionalTests`, or `tests/Majal.EntityFrameworkCore.Tests` for EF Core).
 - A change to a generated member's name or type is a breaking change: update the docs' migration table
-  (`docs/ef-core.md`) and the EShop sample, and add a sample migration.
+  (`docs/content/6.reference/3.migration.md`) and the EShop sample, and add a sample migration.
 - Private fields are `_camelCase` (`.editorconfig`).

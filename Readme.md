@@ -33,7 +33,7 @@ The library ships as a set of Roslyn analyzer/source generator packages that can
 The design follows a production modular monolith's domain kernel: ids assigned in code, rules inside the domain,
 persistence concerns (timestamps, soft deletes, versions) applied in one place on save, and named query filters that
 can be lifted one at a time. Upgrading from an earlier alpha? See
-[Migrating from the previous API](docs/ef-core.md#migrating-from-the-previous-api).
+[Migration Guide](https://ayman-elfaki.github.io/Majal/reference/migration).
 
 ## NuGet Packages
 
@@ -115,19 +115,15 @@ This keeps the context setup consistent and removes the need to manually registe
 
 ## Documentation
 
-- [Getting Started](docs/getting-started.md)
-- [Aggregates Guide](docs/aggregates.md)
-- [Entities Guide](docs/entities.md)
-- [Value Objects Guide](docs/value-objects.md)
-- [Soft Deletes Guide](docs/soft-deletes.md)
-- [Auditables Guide](docs/auditables.md)
-- [Translatables Guide](docs/translatables.md)
-- [Sortables Guide](docs/sortables.md)
-- [Scopes Guide](docs/scopes.md)
-- [State Machines Guide](docs/state-machines.md)
-- [Timelines Guide](docs/timelines.md)
-- [Domain Errors Guide](docs/errors.md)
-- [EF Core Integration](docs/ef-core.md)
+Browse the interactive documentation, search, and hands-on tutorials at **[ayman-elfaki.github.io/Majal](https://ayman-elfaki.github.io/Majal/)**:
+
+- [Getting Started](https://ayman-elfaki.github.io/Majal/getting-started) ([`docs/content/1.getting-started`](docs/content/1.getting-started))
+- [Domain Modeling](https://ayman-elfaki.github.io/Majal/domain-modeling/entities) — Entities, Aggregates, Value Objects, State Machines, Timelines, Errors & `Outcome<T>`
+- [Entity Traits](https://ayman-elfaki.github.io/Majal/entity-traits/auditables) — Auditables, Soft Deletes, Translatables, Scopes, Sortables
+- [Integrations](https://ayman-elfaki.github.io/Majal/integrations/ef-core) — EF Core, Querying & Caching, Modularity & Settings, ASP.NET Core, Data Protection
+- [Tutorials](https://ayman-elfaki.github.io/Majal/tutorials) — 5-part hands-on guide from first domain to modular monolith
+- [Reference](https://ayman-elfaki.github.io/Majal/reference/attributes) — Attributes & Interfaces, Diagnostics (`MJ001`–`MJ030`), Migration Guide
+- Machine-readable docs for AI assistants: [`llms.txt`](llms.txt) · [`llms-full.txt`](llms-full.txt)
 
 
 ## Contributing
