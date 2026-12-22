@@ -28,7 +28,7 @@ public sealed class GeneratorTests
         }
         """)]
     public void Aggregates_of_every_shape_compile(string aggregate) =>
-        GeneratorHarness.Run("namespace Shop; [Id] public readonly partial record struct NoteId; " + aggregate).AssertClean();
+        GeneratorHarness.Run("namespace Shop; [Module(\"shop\")] public sealed partial class ShopModule; [Id] public readonly partial record struct NoteId; " + aggregate).AssertClean();
 
     [Theory]
     [InlineData("[Get(\"/x\"), Public] public sealed record Request; [Handle] static int Handle(Request request) => 1;")]
@@ -36,7 +36,7 @@ public sealed class GeneratorTests
     [InlineData("[Delete(\"/x\"), Public] public sealed record Request(Sku Sku); [Handle] static void Handle(Request request) { }")]
     [InlineData("[Put(\"/x\"), Public] public sealed record Request(ValueList<Line> Lines, Line? One); [Handle] static Task Handle(Request request, IQueryable<OrderRow> orders) => Task.CompletedTask;")]
     [InlineData("[Post(\"/x\"), Public] public sealed record Request(NonEmptyList<Line> Lines); [Handle] static async Task<Decision<Order.Open>> Handle(Request request) { await Task.Yield(); return Order.Place(request.Lines); }")]
-    [InlineData("[Post(\"/x\"), Public] public sealed record Request(OrderId Id); [Handle] static Decision<Order> Handle(Request request, [Load] Order order) => new Accepted<Order>(order, []);")]
+    [InlineData("[Post(\"/x\"), Public] public sealed record Request(OrderId Id); [Handle] static Decision<Order> Handle(Request request, [Load] Order order) => order switch { Order.Open open => open.Add(new Line(Sku.Create(\"a\"), 1)).Then(o => (Decision<Order>)new Refused(\"no\", \"No.\")), Order.Paid => new Refused(\"paid\", \"Paid.\") };")]
     [InlineData("public sealed record Happened(OrderId Id) : IDomainEvent; [On<Happened>] static void Handle(Happened happened) { }")]
     public void Features_of_every_shape_compile(string members) =>
         GeneratorHarness.Run(Shop.Domain, $"namespace Shop; [Feature] public static partial class Probe {{ {members} }}").AssertClean();
@@ -47,6 +47,38 @@ public sealed class GeneratorTests
         var result = GeneratorHarness.Run(Shop.Domain.Replace("[State(\"open\")]", "[State(\"pending\")]"), Shop.PayOrder);
 
         Assert.Contains("\"order\", \"pending\", cancellationToken", result.GeneratedTrees.Single(t => t.FilePath.EndsWith("PayOrder.Slice.g.cs")).ToString());
+    }
+
+    [Fact]
+    public void An_unguarded_endpoint_lets_nobody_in()
+    {
+        var result = GeneratorHarness.Run(Shop.Domain, Shop.PayOrder.Replace(", Authorize<Anyone>", ""));
+
+        Assert.Equal("MJ301", Assert.Single(result.Problems).Id);
+        Assert.Contains("Allows(global::Majal.SliceContext context) => false;", result.GeneratedTrees.Single(t => t.FilePath.EndsWith("PayOrder.Slice.g.cs")).ToString());
+    }
+
+    [Fact]
+    public void Policies_win_over_public()
+    {
+        var slice = GeneratorHarness.Run(Shop.Domain, Shop.PayOrder.Replace("Authorize<Anyone>", "Authorize<Anyone>, Public"))
+            .GeneratedTrees.Single(t => t.FilePath.EndsWith("PayOrder.Slice.g.cs")).ToString();
+
+        Assert.DoesNotContain("IsPublic", slice);
+        Assert.Contains("context.Allows<global::Shop.Anyone>()", slice);
+    }
+
+    [Fact]
+    public void Moving_a_declaration_renders_nothing_again()
+    {
+        var compilation = GeneratorHarness.Compile(Shop.Domain);
+        var driver = GeneratorHarness.CreateDriver().RunGenerators(compilation, TestContext.Current.CancellationToken);
+
+        var moved = GeneratorHarness.Compile("\n\n" + Shop.Domain);
+        driver = driver.RunGenerators(compilation.ReplaceSyntaxTree(compilation.SyntaxTrees[0], moved.SyntaxTrees[0]), TestContext.Current.CancellationToken);
+
+        var outputs = driver.GetRunResult().Results.SelectMany(r => r.TrackedOutputSteps).SelectMany(s => s.Value).SelectMany(s => s.Outputs);
+        Assert.All(outputs, o => Assert.Equal(IncrementalStepRunReason.Cached, o.Reason));
     }
 
     [Fact]

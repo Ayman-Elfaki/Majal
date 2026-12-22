@@ -68,6 +68,11 @@ public interface IRowShape
     /// <summary>A list of composite values, stored as one JSON column.</summary>
     void CompositeList<T>(string property)
         where T : class;
+
+    /// <summary>A list of value objects, stored as a list of their values.</summary>
+    void ValueObjectList<TSelf, TValue>(string property)
+        where TSelf : IValueObject<TSelf, TValue>
+        where TValue : notnull;
 }
 
 /// <summary>The stored row does not make up a valid state, for example a paid order without its payment.</summary>

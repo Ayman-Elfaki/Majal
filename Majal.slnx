@@ -14,6 +14,7 @@
   <Folder Name="/src/">
     <Project Path="src/Majal.Abstractions/Majal.Abstractions.csproj" />
     <Project Path="src/Majal.AspNetCore/Majal.AspNetCore.csproj" />
+    <Project Path="src/Majal.CodeFixes/Majal.CodeFixes.csproj" />
     <Project Path="src/Majal.EntityFrameworkCore/Majal.EntityFrameworkCore.csproj" />
     <Project Path="src/Majal.Generators/Majal.Generators.csproj" />
     <Project Path="src/Majal.SourceGeneration.Common/Majal.SourceGeneration.Common.csproj" />

@@ -52,7 +52,7 @@ internal sealed class FeatureTemplate(FeatureModel model) : BaseTemplate
         }
         else
         {
-            WriteLine($"protected override bool Allows(global::Majal.SliceContext context) => {string.Join(" && ", endpoint.Policies.Select(p => $"context.Allows<{p}>()"))};");
+            WriteLine($"protected override bool Allows(global::Majal.SliceContext context) => {(endpoint.Policies.Count == 0 ? "false" : string.Join(" && ", endpoint.Policies.Select(p => $"context.Allows<{p}>()")))};");
             WriteLine("");
         }
 

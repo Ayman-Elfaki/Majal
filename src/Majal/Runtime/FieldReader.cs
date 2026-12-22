@@ -162,6 +162,7 @@ public sealed class FieldReader
         { IsEnum: true } => $"value; use one of {string.Join(", ", Enum.GetNames(type))}",
         _ when type == typeof(DateTimeOffset) || type == typeof(DateTime) || type == typeof(DateOnly) => "date",
         _ when type == typeof(bool) => "true or false",
-        _ => "number",
+        _ when type.IsPrimitive || type == typeof(decimal) => "number",
+        _ => "value",
     };
 }

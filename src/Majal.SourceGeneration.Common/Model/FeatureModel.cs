@@ -59,28 +59,45 @@ public sealed record FeatureModel(
 
         return new FeatureModel(TypeShape.From(symbol), new(usings), input.ToFullyQualifiedName(), endpoint, handler.Name, new(arguments),
             ResultOf(handler.ReturnType),
-            methods.FirstOrDefault(m => m.HasMajalAttribute("ValidateAttribute"))?.Name,
-            methods.FirstOrDefault(m => m.HasMajalAttribute("RespondAttribute"))?.Name);
+            methods.FirstOrDefault(m => m.HasMajalAttribute("ValidateAttribute") && Signatures.IsValidator(m, input))?.Name,
+            methods.FirstOrDefault(m => m.HasMajalAttribute("RespondAttribute") && Signatures.IsResponder(m, handler))?.Name);
     }
 
-    private static AttributeData? EndpointOf(INamedTypeSymbol type) => type.GetAttributes()
-        .FirstOrDefault(a => a.AttributeClass?.BaseType is { Name: "EndpointAttribute" } b && b.ContainingNamespace.ToDisplayString() == nameof(Majal));
+    public static AttributeData? EndpointOf(INamedTypeSymbol type) => EndpointsOf(type).FirstOrDefault();
+
+    public static IEnumerable<AttributeData> EndpointsOf(INamedTypeSymbol type) => type.GetAttributes()
+        .Where(a => a.AttributeClass?.BaseType is { Name: "EndpointAttribute" } b && b.ContainingNamespace.ToDisplayString() == nameof(Majal));
 
     private static EndpointModel ReadEndpoint(INamedTypeSymbol request, Diagnostics diagnostics)
     {
         var attribute = EndpointOf(request)!;
         var policies = request.GetAttributes().Where(a => a.AttributeClass is { Name: "AuthorizeAttribute", TypeArguments.Length: 1 })
             .Select(a => a.AttributeClass!.TypeArguments[0].ToFullyQualifiedName()).ToList();
-        var isPublic = request.HasMajalAttribute("PublicAttribute");
-        if (policies.Count == 0 && !isPublic) diagnostics.Add(MajalDiagnostics.Unguarded, request, request.Name);
-
+        // Policies win over [Public], so a contradiction never opens an endpoint.
+        var isPublic = policies.Count == 0 && request.HasMajalAttribute("PublicAttribute");
         var fields = TypeFacts.MembersOf(request).ToList();
-        var stored = request.GetMembers().OfType<IPropertySymbol>().Count(p => p.Name != "EqualityContract" && p.SetMethod is not null);
-        if (!request.IsRecord || fields.Count != stored) diagnostics.Add(MajalDiagnostics.RequestShape, request, request.Name);
+        foreach (var unreadable in Unreadable(request, []))
+            diagnostics.Add(MajalDiagnostics.RequestShape, unreadable.DeclaringSyntaxReferences.Length > 0 ? unreadable : request, unreadable.Name);
 
         var name = attribute.AttributeClass!.Name;
         return new EndpointModel(name.Substring(0, name.Length - "Attribute".Length).ToUpperInvariant(),
             attribute.ConstructorArguments.FirstOrDefault().Value as string ?? "/", isPublic, new(policies), new(fields));
+    }
+
+    /// <summary>The records of a request with data that the generated reader would leave out, the nested ones included.</summary>
+    private static IEnumerable<INamedTypeSymbol> Unreadable(ITypeSymbol type, List<ITypeSymbol> seen)
+    {
+        if (type is INamedTypeSymbol { TypeArguments.Length: 1 } wrapper
+            && (wrapper.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T || Signatures.IsMajal(wrapper, "ValueList") || Signatures.IsMajal(wrapper, "NonEmptyList")))
+            return Unreadable(wrapper.TypeArguments[0], seen);
+        if (type is not INamedTypeSymbol record || TypeFacts.PrimitiveOf(record) is not null || seen.Contains(record, SymbolEqualityComparer.Default)) return [];
+        if (!record.IsRecord) return seen.Count == 0 ? [record] : [];
+
+        seen.Add(record);
+        var parameters = TypeFacts.PrimaryConstructor(record)?.Parameters ?? [];
+        var isWhole = record.IsReferenceType && record.GetMembers().OfType<IPropertySymbol>().Where(AggregateModel.IsStored)
+            .All(p => parameters.Any(q => q.Name == p.Name));
+        return (isWhole ? Enumerable.Empty<INamedTypeSymbol>() : [record]).Concat(parameters.SelectMany(p => Unreadable(p.Type, seen)));
     }
 
     private static ArgumentModel ArgumentOf(IParameterSymbol parameter, INamedTypeSymbol input, Diagnostics diagnostics, CancellationToken ct)
@@ -104,22 +121,25 @@ public sealed record FeatureModel(
         }
 
         string? Named(string name) => load.NamedArguments.FirstOrDefault(a => a.Key == name).Value.Value as string;
-        var member = Named("Id");
-        if (member is null)
+        var named = Named("Id");
+        var members = input.GetMembers().OfType<IPropertySymbol>().ToList();
+        var matches = members.Where(p => SymbolEqualityComparer.Default.Equals(p.Type, id) && (named is null || p.Name == named)).ToList();
+        if (matches.Count != 1)
         {
-            var matches = input.GetMembers().OfType<IPropertySymbol>().Where(p => SymbolEqualityComparer.Default.Equals(p.Type, id)).ToList();
-            if (matches.Count != 1)
-            {
-                diagnostics.Add(MajalDiagnostics.LoadId, parameter, input.Name, id.Name, parameter.Name);
-                return null;
-            }
+            diagnostics.Add(MajalDiagnostics.LoadId, parameter, input.Name, id.Name, parameter.Name);
+            return null;
+        }
 
-            member = matches[0].Name;
+        var version = Named("Version");
+        if (version is not null && !members.Any(p => p.Name == version && p.Type.WithNullableAnnotation(NullableAnnotation.NotAnnotated).ToDisplayString() is "long" or "long?"))
+        {
+            diagnostics.Add(MajalDiagnostics.LoadVersion, parameter, input.Name, version);
+            return null;
         }
 
         var isState = !SymbolEqualityComparer.Default.Equals(parameter.Type, aggregate);
         return new LoadModel(aggregate.ToFullyQualifiedName(), id.ToFullyQualifiedName(), Names.Snake(aggregate.Name),
-            isState ? AggregateModel.StoredNameOf(parameter.Type) : null, member, Named("Version"));
+            isState ? AggregateModel.StoredNameOf(parameter.Type) : null, matches[0].Name, version);
     }
 
     private static ResultModel ResultOf(ITypeSymbol type)
@@ -139,7 +159,8 @@ public sealed record FeatureModel(
             : new ResultModel(ResultKind.Value, isAsync);
     }
 
-    private static INamedTypeSymbol? AggregateOf(ITypeSymbol type)
+    /// <summary>The aggregate that <paramref name="type"/> is, or is a state of.</summary>
+    public static INamedTypeSymbol? AggregateOf(ITypeSymbol? type)
     {
         for (var current = type as INamedTypeSymbol; current is not null; current = current.BaseType)
         {

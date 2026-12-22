@@ -11,9 +11,31 @@ MJ105 | Majal | Error | State must be a sealed record of its aggregate
 MJ106 | Majal | Error | State name used twice
 MJ107 | Majal | Error | Decision method is not marked
 MJ108 | Majal | Error | Marker on the wrong kind of method
+MJ109 | Majal | Error | Name is taken by the generated part
+MJ110 | Majal | Error | Aggregate holds data that can change or cannot be stored
+MJ111 | Majal | Error | Aggregate field is not stored
+MJ112 | Majal | Error | Decision made without checking invariants
+MJ113 | Majal | Error | Identity of an aggregate changed
+MJ114 | Majal | Error | Decision is ignored
+MJ115 | Majal | Error | Switch forgets a case
+MJ116 | Majal | Error | Row is written behind the aggregate's back
+MJ117 | Majal | Error | Marked method has the wrong signature
+MJ118 | Majal | Error | Attribute has no effect here
+MJ119 | Majal | Error | Method returns a state without a decision
+MJ150 | Majal | Hidden | Type can be made partial
 MJ200 | Majal | Error | Value type has the wrong shape
+MJ201 | Majal | Error | Id without a value
 MJ300 | Majal | Error | Feature has no single handler
 MJ301 | Majal | Error | Endpoint does not say who may use it
 MJ302 | Majal | Error | [Load] needs an aggregate
 MJ303 | Majal | Error | Cannot tell which id to load
 MJ304 | Majal | Error | Request must be a positional record
+MJ305 | Majal | Error | GET changes something
+MJ306 | Majal | Error | Two endpoints answer the same request
+MJ307 | Majal | Error | Route parameter is not read
+MJ308 | Majal | Error | Endpoint is both public and guarded
+MJ309 | Majal | Error | Feature has several triggers
+MJ310 | Majal | Error | Cannot tell which version to check
+MJ400 | Majal | Error | Not in any module
+MJ401 | Majal | Error | Two modules own one namespace
+MJ402 | Majal | Error | Two modules have one name

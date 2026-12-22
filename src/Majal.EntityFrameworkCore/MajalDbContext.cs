@@ -74,6 +74,12 @@ public abstract class MajalDbContext(DbContextOptions options) : DbContext(optio
             where T : class
         {
         }
+
+        public void ValueObjectList<TSelf, TValue>(string property)
+            where TSelf : IValueObject<TSelf, TValue>
+            where TValue : notnull
+        {
+        }
     }
 
     private sealed class RowMapping(ModelBuilder model, bool hasSchemas) : IModuleVisitor
@@ -92,6 +98,8 @@ public abstract class MajalDbContext(DbContextOptions options) : DbContext(optio
 
             var shape = new RowShape<TRow>(row);
             TAggregate.Describe(shape);
+            foreach (var composite in row.Metadata.GetComplexProperties().Where(IsAmbiguous).ToList())
+                row.ComplexProperty(composite.ClrType, composite.Name).HasDiscriminator("Exists", typeof(bool)).HasValue(true);
             foreach (var property in row.Metadata.GetProperties().ToList()) property.SetColumnName(Snake(property.Name));
             foreach (var composite in row.Metadata.GetComplexProperties().Where(c => !c.IsCollection).ToList()) NameColumns(composite, Snake(composite.Name));
 
@@ -99,6 +107,10 @@ public abstract class MajalDbContext(DbContextOptions options) : DbContext(optio
             if (!hasSchemas) table = $"{_schema}_{table}";
             row.ToTable(table, hasSchemas ? _schema : null, t => t.HasCheckConstraint($"ck_{table}_state", shape.Check()));
         }
+
+        /// <summary>When every part is optional, the columns alone do not tell an empty value from none.</summary>
+        private static bool IsAmbiguous(IMutableComplexProperty composite) =>
+            composite is { IsCollection: false, IsNullable: true } && composite.ComplexType.GetProperties().All(p => p.IsNullable);
 
         private static void NameColumns(IMutableComplexProperty composite, string prefix)
         {
@@ -128,6 +140,11 @@ public abstract class MajalDbContext(DbContextOptions options) : DbContext(optio
         public void CompositeList<T>(string property)
             where T : class =>
             row.ComplexCollection<List<T>, T>(property, list => list.ToJson(Snake(property)));
+
+        public void ValueObjectList<TSelf, TValue>(string property)
+            where TSelf : IValueObject<TSelf, TValue>
+            where TValue : notnull =>
+            row.PrimitiveCollection<List<TSelf>>(property).ElementType().HasConversion(typeof(ValueObjectConverter<TSelf, TValue>));
 
         /// <summary>The state is a known one, and the columns it needs have a value.</summary>
         public string Check() => string.Join(" OR ", _states.Select(state =>

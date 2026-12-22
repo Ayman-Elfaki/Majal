@@ -17,5 +17,7 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\samples\EShop\EShop.csproj" />
+    <ProjectReference Include="..\..\src\Majal.Generators\Majal.Generators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="..\..\src\Majal.SourceGeneration.Common\Majal.SourceGeneration.Common.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
   </ItemGroup>
 </Project>

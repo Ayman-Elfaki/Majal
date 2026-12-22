@@ -11,5 +11,13 @@ public sealed record ModuleModel(TypeShape Shape, string Name, EquatableList<str
             .Select(a => a.AttributeClass!.TypeArguments[0].ToFullyQualifiedName())));
 }
 
+public static class ModuleNamespaces
+{
+    /// <summary>The innermost module namespace that <paramref name="ns"/> is in.</summary>
+    public static string? OwnerOf(string ns, IEnumerable<string?> modules) => modules
+        .Where(m => m is not null && (ns == m || ns.StartsWith(m + ".", StringComparison.Ordinal)))
+        .OrderByDescending(m => m!.Length).FirstOrDefault();
+}
+
 /// <summary>Something a module contains, as the call that describes it.</summary>
 public sealed record ModuleItem(string Namespace, string Call);

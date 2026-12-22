@@ -180,6 +180,8 @@ internal sealed class AggregateTemplate(AggregateModel model) : BaseTemplate
 
             foreach (var column in _columns.Where(c => c.Type is { IsList: true, Element.Kind: ValueKind.Composite }))
                 WriteLine($"shape.CompositeList<{column.Type.Element!.Name}>({Names.Literal(column.Name)});");
+            foreach (var column in _columns.Where(c => c.Type is { IsList: true, Element.Kind: ValueKind.ValueObject }))
+                WriteLine($"shape.ValueObjectList<{column.Type.Element!.Name}, {column.Type.Element.Primitive}>({Names.Literal(column.Name)});");
         }
 
         WriteLine("");

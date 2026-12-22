@@ -46,25 +46,14 @@ public static class Targets
         });
 }
 
-/// <summary>Collects the diagnostics of one target while it is read.</summary>
+/// <summary>Collects what keeps one target from being generated, while it is read.</summary>
 public sealed class Diagnostics
 {
     private readonly List<DiagnosticInfo> _items = [];
 
-    /// <summary>Whether something is wrong that no code can be generated for.</summary>
-    public bool HasErrors { get; private set; }
+    public bool HasErrors => _items.Count > 0;
 
-    public void Add(DiagnosticDescriptor descriptor, ISymbol symbol, params string[] arguments)
-    {
-        Report(descriptor, symbol, arguments);
-        HasErrors = true;
-    }
-
-    /// <summary>
-    /// Reports a mistake that the generated code does not depend on. The code is still generated, so the mistake is not
-    /// buried under errors about missing members.
-    /// </summary>
-    public void Report(DiagnosticDescriptor descriptor, ISymbol symbol, params string[] arguments) =>
+    public void Add(DiagnosticDescriptor descriptor, ISymbol symbol, params string[] arguments) =>
         _items.Add(DiagnosticInfo.Create(descriptor, symbol, arguments));
 
     public EquatableList<DiagnosticInfo> ToList() => new(_items);

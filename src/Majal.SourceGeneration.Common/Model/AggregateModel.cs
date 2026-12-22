@@ -41,15 +41,17 @@ public sealed record AggregateModel(
 
     public static AggregateModel? Extract(INamedTypeSymbol symbol, Diagnostics diagnostics, CancellationToken ct)
     {
-        var nested = symbol.GetTypeMembers().Where(t => t.HasMajalAttribute("StateAttribute")).ToList();
-        if (!symbol.IsRecord || symbol.IsValueType || symbol.IsGenericType || symbol.ContainingType is not null
+        // A nested record of the aggregate is meant to be a state, also when its attribute was forgotten.
+        var nested = symbol.GetTypeMembers()
+            .Where(t => t.HasMajalAttribute("StateAttribute") || SymbolEqualityComparer.Default.Equals(t.BaseType, symbol)).ToList();
+        if (!symbol.IsRecord || symbol.IsValueType || symbol.IsGenericType || symbol.ContainingType is not null || HasParameters(symbol)
             || (nested.Count == 0 ? !symbol.IsSealed : !IsClosed(symbol)))
         {
             diagnostics.Add(MajalDiagnostics.AggregateShape, symbol, symbol.Name);
             return null;
         }
 
-        var properties = ReadProperties(symbol, diagnostics);
+        var properties = ReadProperties(symbol);
         var id = properties.FirstOrDefault(p => p.Name == "Id");
         if (id is not { Type: { Kind: ValueKind.ValueObject, IsNullable: false } })
         {
@@ -67,7 +69,7 @@ public sealed record AggregateModel(
                 continue;
             }
 
-            if (!state.IsRecord || !state.IsSealed || !SymbolEqualityComparer.Default.Equals(state.BaseType, symbol))
+            if (!state.IsRecord || !state.IsSealed || HasParameters(state) || !state.HasMajalAttribute("StateAttribute") || !SymbolEqualityComparer.Default.Equals(state.BaseType, symbol))
             {
                 diagnostics.Add(MajalDiagnostics.StateShape, state, state.Name, symbol.Name);
                 continue;
@@ -75,8 +77,11 @@ public sealed record AggregateModel(
 
             var stored = StoredNameOf(state);
             if (states.Any(s => s.StoredName == stored)) diagnostics.Add(MajalDiagnostics.DuplicateState, state, symbol.Name, stored);
-            states.Add(new StateModel(state.Name, state.ToFullyQualifiedName(), stored, new(ReadProperties(state, diagnostics)), ReadInvariants(state)));
+            states.Add(new StateModel(state.Name, state.ToFullyQualifiedName(), stored, new(ReadProperties(state)), ReadInvariants(state)));
         }
+
+        CheckNames(symbol, ["Version", "State", "Start", "Row"], diagnostics);
+        foreach (var state in nested) CheckNames(state, ["Version", "State", "Become", "Becoming"], diagnostics);
 
         foreach (var column in states.SelectMany(s => s.Properties).GroupBy(p => p.Name))
         {
@@ -84,40 +89,12 @@ public sealed record AggregateModel(
                 diagnostics.Add(MajalDiagnostics.ColumnConflict, symbol, symbol.Name, column.Key);
         }
 
-        foreach (var type in nested.Prepend(symbol)) CheckMarkers(type, symbol, diagnostics);
-
         if (nested.Count == 0)
             states.Add(new StateModel(symbol.Name, symbol.ToFullyQualifiedName(), SingleState, new([]), new([])));
 
         return new AggregateModel(TypeShape.From(symbol), symbol.DeclaredAccessibility == Microsoft.CodeAnalysis.Accessibility.Public ? "public" : "internal",
             Names.Snake(symbol.Name), id.Type, nested.Count > 0, new(properties), ReadInvariants(symbol), new(states));
     }
-
-    /// <summary>
-    /// Whatever others can call to start or change an aggregate says so with [Factory] or [Transition], and nothing else
-    /// does, so the markers can be trusted when reading the code.
-    /// </summary>
-    private static void CheckMarkers(INamedTypeSymbol type, INamedTypeSymbol aggregate, Diagnostics diagnostics)
-    {
-        foreach (var method in type.GetMembers().OfType<IMethodSymbol>().Where(m => m.MethodKind == MethodKind.Ordinary))
-        {
-            var decides = DecidesOn(method.ReturnType, aggregate);
-            var expected = method.IsStatic ? "Factory" : "Transition";
-            foreach (var marker in new[] { "Factory", "Transition" })
-            {
-                if (method.HasMajalAttribute(marker + "Attribute") && !(decides && marker == expected))
-                    diagnostics.Report(MajalDiagnostics.MisplacedMarker, method, type.Name, method.Name, marker, marker == "Factory" ? "a static" : "an instance", aggregate.Name);
-            }
-
-            if (decides && method.DeclaredAccessibility != Microsoft.CodeAnalysis.Accessibility.Private
-                && !method.HasMajalAttribute("FactoryAttribute") && !method.HasMajalAttribute("TransitionAttribute"))
-                diagnostics.Report(MajalDiagnostics.UnmarkedDecision, method, type.Name, method.Name, expected);
-        }
-    }
-
-    private static bool DecidesOn(ITypeSymbol type, INamedTypeSymbol aggregate) =>
-        type is INamedTypeSymbol { Name: "Decision", TypeArguments.Length: 1 } decision && decision.TypeArguments[0] is INamedTypeSymbol state && type.ContainingNamespace.ToDisplayString() == nameof(Majal)
-        && (SymbolEqualityComparer.Default.Equals(state, aggregate) || SymbolEqualityComparer.Default.Equals(state.BaseType, aggregate));
 
     /// <summary>The name in <c>[State("...")]</c>, which outlives a rename of the type.</summary>
     public static string StoredNameOf(ITypeSymbol state) =>
@@ -127,24 +104,24 @@ public sealed record AggregateModel(
     private static bool IsClosed(INamedTypeSymbol symbol) => symbol.DeclaringSyntaxReferences
         .Any(r => r.GetSyntax() is TypeDeclarationSyntax type && type.Modifiers.Any(m => m.Text == "closed"));
 
-    private static List<MemberFacts> ReadProperties(INamedTypeSymbol type, Diagnostics diagnostics)
-    {
-        var result = new List<MemberFacts>();
-        foreach (var property in type.GetMembers().OfType<IPropertySymbol>())
-        {
-            if (property.IsStatic || property.IsIndexer || property.Name == "EqualityContract") continue;
-            var isStored = property.SetMethod is not null || type.GetMembers().OfType<IFieldSymbol>()
-                .Any(f => SymbolEqualityComparer.Default.Equals(f.AssociatedSymbol, property));
-            if (!isStored) continue;
-            if (property.SetMethod is not { IsInitOnly: true, DeclaredAccessibility: Microsoft.CodeAnalysis.Accessibility.Private })
-                diagnostics.Add(MajalDiagnostics.OpenProperty, property, type.Name, property.Name);
-            else
-                result.Add(new MemberFacts(property.Name, TypeFacts.Of(property.Type)));
-        }
+    private static bool HasParameters(INamedTypeSymbol symbol) => symbol.DeclaringSyntaxReferences
+        .Any(r => r.GetSyntax() is TypeDeclarationSyntax { ParameterList: not null });
 
-        return result;
+    private static void CheckNames(INamedTypeSymbol type, string[] reserved, Diagnostics diagnostics)
+    {
+        foreach (var member in type.GetMembers().Where(m => m is not IMethodSymbol && reserved.Contains(m.Name)))
+            diagnostics.Add(MajalDiagnostics.ReservedName, member, type.Name, member.Name);
     }
 
+    private static List<MemberFacts> ReadProperties(INamedTypeSymbol type) =>
+        [.. type.GetMembers().OfType<IPropertySymbol>().Where(IsStored).Select(p => new MemberFacts(p.Name, TypeFacts.Of(p.Type)))];
+
+    /// <summary>Whether the property holds data, unlike one that is computed from others.</summary>
+    public static bool IsStored(IPropertySymbol property) =>
+        !property.IsStatic && !property.IsIndexer && property.Name != "EqualityContract"
+        && (property.SetMethod is not null || property.ContainingType.GetMembers().OfType<IFieldSymbol>()
+            .Any(f => SymbolEqualityComparer.Default.Equals(f.AssociatedSymbol, property)));
+
     private static EquatableList<string> ReadInvariants(INamedTypeSymbol type) => new(type.GetMembers().OfType<IMethodSymbol>()
-        .Where(m => m.HasMajalAttribute("InvariantAttribute")).Select(m => m.Name));
+        .Where(m => m.HasMajalAttribute("InvariantAttribute") && Signatures.IsInvariant(m)).Select(m => m.Name));
 }

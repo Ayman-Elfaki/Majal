@@ -11,6 +11,7 @@
   </PropertyGroup>
   <ItemGroup Label="Roslyn">
     <PackageVersion Include="Microsoft.CodeAnalysis.CSharp" Version="5.9.0" />
+    <PackageVersion Include="Microsoft.CodeAnalysis.CSharp.Workspaces" Version="5.9.0" />
   </ItemGroup>
   <ItemGroup Label="Runtime">
     <PackageVersion Include="Humanizer.Core" Version="3.0.10" />

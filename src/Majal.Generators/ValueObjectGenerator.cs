@@ -29,8 +29,8 @@ public sealed class ValueObjectGenerator : IIncrementalGenerator
         var methods = symbol.GetMembers().OfType<IMethodSymbol>().Where(m => m.IsStatic).ToList();
         var primitive = TypeFacts.PrimitiveOf(symbol)!;
         return new ValueObjectModel(TypeShape.From(symbol), primitive, isId, primitive == "string",
-            methods.FirstOrDefault(m => m.HasMajalAttribute("NormalizeAttribute"))?.Name,
-            new(methods.Where(m => m.HasMajalAttribute("RuleAttribute")).Select(m => m.Name)));
+            methods.FirstOrDefault(m => m.HasMajalAttribute("NormalizeAttribute") && Signatures.IsNormalizer(m, primitive))?.Name,
+            new(methods.Where(m => m.HasMajalAttribute("RuleAttribute") && Signatures.IsRule(m, primitive)).Select(m => m.Name)));
     }
 }
 

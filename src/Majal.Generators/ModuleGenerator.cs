@@ -30,16 +30,11 @@ public sealed class ModuleGenerator : IIncrementalGenerator
             var ((target, namespaces), all) = input;
             foreach (var diagnostic in target.Diagnostics) output.ReportDiagnostic(diagnostic.ToDiagnostic());
             if (target.Model is not { } module) return;
-            var own = all.Where(i => i is not null && OwnerOf(i.Namespace, namespaces) == module.Shape.Namespace).Select(i => i!.Call);
+            var own = all.Where(i => i is not null && ModuleNamespaces.OwnerOf(i.Namespace, namespaces) == module.Shape.Namespace).Select(i => i!.Call);
             output.AddSource($"{module.Shape.HintName}.Module.g.cs",
                 SourceText.From(new ModuleTemplate(module, own.OrderBy(c => c, StringComparer.Ordinal)).TransformText(), Encoding.UTF8));
         });
     }
-
-    /// <summary>The innermost module namespace that <paramref name="ns"/> is in.</summary>
-    private static string? OwnerOf(string ns, EquatableList<string?> modules) => modules
-        .Where(m => m is not null && (ns == m || ns.StartsWith(m + ".", StringComparison.Ordinal)))
-        .OrderByDescending(m => m!.Length).FirstOrDefault();
 }
 
 internal sealed class ModuleTemplate(ModuleModel model, IEnumerable<string> items) : BaseTemplate

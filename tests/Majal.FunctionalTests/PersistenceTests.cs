@@ -1,3 +1,6 @@
+// These tests corrupt rows on purpose.
+#pragma warning disable MJ116
+
 using System.Data.Common;
 using EShop;
 using EShop.Sales.Orders;
@@ -43,7 +46,7 @@ public abstract class PersistenceTests(ShopApp shop)
         await InScopeAsync(async work =>
         {
             var open = (Order.Open)(await work.Orders.FindAsync(placed.Id, Ct))!;
-            work.Orders.Save(open.Pay(PaymentId.New(), Money.Create(10m), DateTimeOffset.UtcNow));
+            _ = work.Orders.Save(open.Pay(PaymentId.New(), Money.Create(10m), DateTimeOffset.UtcNow));
 
             var row = Assert.Single(work.Db.ChangeTracker.Entries());
             Assert.Equal(EntityState.Modified, row.State);
@@ -62,7 +65,7 @@ public abstract class PersistenceTests(ShopApp shop)
         {
             var open = (Order.Open)(await work.Orders.FindAsync(placed.Id, Ct))!;
             var more = work.Orders.Save(open.AddLine(Line)).StateOrThrow();
-            work.Orders.Save(more.Pay(PaymentId.New(), Money.Create(20m), DateTimeOffset.UtcNow));
+            _ = work.Orders.Save(more.Pay(PaymentId.New(), Money.Create(20m), DateTimeOffset.UtcNow));
             Assert.Null(await work.Unit.CommitAsync(Ct));
         });
 
@@ -107,7 +110,7 @@ public abstract class PersistenceTests(ShopApp shop)
         await InScopeAsync(async work =>
         {
             var open = (Order.Open)(await work.Orders.FindAsync(placed.Id, Ct))!;
-            work.Orders.Save(open.AddLine(Line));
+            _ = work.Orders.Save(open.AddLine(Line));
             Assert.Throws<StaleSnapshotException>(() => work.Orders.Save(open.Cancel(null)));
         });
     }
@@ -122,11 +125,11 @@ public abstract class PersistenceTests(ShopApp shop)
             var open = (Order.Open)(await first.Orders.FindAsync(placed.Id, Ct))!;
             await InScopeAsync(async second =>
             {
-                second.Orders.Save(((Order.Open)(await second.Orders.FindAsync(placed.Id, Ct))!).Cancel("first"));
+                _ = second.Orders.Save(((Order.Open)(await second.Orders.FindAsync(placed.Id, Ct))!).Cancel("first"));
                 Assert.Null(await second.Unit.CommitAsync(Ct));
             });
 
-            first.Orders.Save(open.AddLine(Line));
+            _ = first.Orders.Save(open.AddLine(Line));
             Assert.Equal("concurrency", (await first.Unit.CommitAsync(Ct))?.Code);
         });
     }
@@ -157,7 +160,7 @@ public abstract class PersistenceTests(ShopApp shop)
             Assert.True(await own.AnyAsync(o => o.Lines!.Any(l => l.Quantity.Value > 0), Ct));
             Assert.Equal(placed.Id.Value, await own.Where(o => o.Id.Value == placed.Id.Value).Select(o => o.Id.Value).SingleAsync(Ct));
 
-            work.Orders.Save(((Order.Open)(await work.Orders.FindAsync(placed.Id, Ct))!).Pay(PaymentId.New(), Money.Create(10m), DateTimeOffset.UtcNow));
+            _ = work.Orders.Save(((Order.Open)(await work.Orders.FindAsync(placed.Id, Ct))!).Pay(PaymentId.New(), Money.Create(10m), DateTimeOffset.UtcNow));
             Assert.Null(await work.Unit.CommitAsync(Ct));
             Assert.Equal(10m, await own.SumAsync(o => o.Payment!.Amount.Value, Ct));
             Assert.Equal(1, await own.CountAsync(o => o.Payment!.Amount.Value > 9.5m, Ct));

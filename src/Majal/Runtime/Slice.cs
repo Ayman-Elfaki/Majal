@@ -5,6 +5,7 @@ namespace Majal;
 /// <summary>Wraps every slice, for logging, idempotency, feature switches and the like. Runs around handler and commit.</summary>
 public interface IBehavior
 {
+    /// <param name="next">Runs the rest of the slice; call it once at most.</param>
     Task<SliceResult> InvokeAsync(ISlice slice, SliceContext context, Func<Task<SliceResult>> next, CancellationToken cancellationToken);
 }
 
@@ -90,6 +91,20 @@ public abstract class SubscriberSlice<TEvent> : ISlice
 
 internal static class SlicePipeline
 {
+    /// <summary>
+    /// A second run would work on the snapshots and events of the first, so only the caller can retry, by sending the request again.
+    /// </summary>
+    private static Func<Task<SliceResult>> Once(Func<Task<SliceResult>> run, IBehavior behavior)
+    {
+        var ran = false;
+        return () =>
+        {
+            if (ran) throw new InvalidOperationException($"{behavior.GetType().Name} ran the slice twice; only the caller can retry, by sending the request again.");
+            ran = true;
+            return run();
+        };
+    }
+
     public static async Task<SliceResult> RunAsync(ISlice slice, SliceContext context, Func<Task<SliceResult>> handle, CancellationToken cancellationToken)
     {
         var run = async () =>
@@ -103,7 +118,7 @@ internal static class SlicePipeline
 
         foreach (var behavior in ((IEnumerable<IBehavior>)context.Services.GetService(typeof(IEnumerable<IBehavior>))!).Reverse())
         {
-            var next = run;
+            var next = Once(run, behavior);
             run = () => behavior.InvokeAsync(slice, context, next, cancellationToken);
         }
 
