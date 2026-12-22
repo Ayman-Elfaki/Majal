@@ -57,8 +57,14 @@ public sealed class OpenApiTests(SqliteVenue venue) : IClassFixture<SqliteVenue>
         Assert.Equal("venue_PlaceOrder", place.GetProperty("operationId").GetString());
         Assert.Equal("""["venue"]""", Text(place.GetProperty("tags")));
         Assert.Equal(["201", "400", "401", "403", "409", "422"], place.GetProperty("responses").EnumerateObject().Select(r => r.Name));
-        Assert.Equal(["200", "400", "404"], (await At("paths", "/coupons/{code}/quote", "get", "responses")).EnumerateObject().Select(r => r.Name));
+        // The coupon has to be enabled, which is the one thing a query can be in conflict with.
+        Assert.Equal(["200", "400", "404", "409"], await StatusesAsync("/coupons/{code}/quote", "get"));
+        // The first round opens the tab and the next ones find it.
+        Assert.Equal(["200", "201", "400", "401", "403", "409", "422"], await StatusesAsync("/tabs", "post"));
+        Assert.Equal(["201", "204", "400", "401", "403", "404", "409", "422"], (await StatusesAsync("/tabs/{id}/restart", "post")).Order());
         Assert.True((await At("paths")).TryGetProperty("/health", out _));
+
+        async Task<IEnumerable<string>> StatusesAsync(string path, string method) => (await At("paths", path, method, "responses")).EnumerateObject().Select(r => r.Name);
     }
 
     [Fact]

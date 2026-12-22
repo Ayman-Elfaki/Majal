@@ -177,8 +177,11 @@ public sealed class IllegalProgramTests
     [InlineData("MJ319", "string Note", "[Load<WithNote>(Limit = 0)] IReadOnlyList<Order.Open> x", "a list needs a Limit")]
     [InlineData("MJ319", "string Note, long Seen", "[Load<WithNote>(Limit = 5, Version = \"Seen\")] IReadOnlyList<Order.Open> x", "a Version is that of one aggregate")]
     [InlineData("MJ319", "string Note", "[Load<WithNote>(Limit = 5)] Order.Open x", "a Limit is for an IReadOnlyList")]
+    [InlineData("MJ319", "string Note", "[Load<WithNote>] Batch<Order.Open> x", "a list needs a Limit")]
     // What holds for every load.
-    [InlineData("MJ302", "string Note", "[Load<WithNote>(Limit = 5)] List<Order.Open> x", "or with a specification an IReadOnlyList of them")]
+    [InlineData("MJ302", "OrderId Id", "[Load] Batch<Order.Open> x", "")]
+    [InlineData("MJ311", "string Note", "[Load<WithNote>(Limit = 5)] Batch<Order.Open> x", "", "Authorize<MayPay>")]
+    [InlineData("MJ302", "string Note", "[Load<WithNote>(Limit = 5)] List<Order.Open> x", "or with a specification an IReadOnlyList or Batch of them")]
     [InlineData("MJ302", "string Note", "[Load<WithNote>(Limit = 5)] IReadOnlyList<string> x", "")]
     [InlineData("MJ302", "OrderId Id", "[Load] IReadOnlyList<Order.Open> x", "")]
     [InlineData("MJ310", "string Note", "[Load<WithNote>(Version = \"Nope\")] Order.Open x", "")]
@@ -202,6 +205,7 @@ public sealed class IllegalProgramTests
     [InlineData("string Note", "[Load<WithNote>] Order.Open? x")]
     [InlineData("string Note, long? Seen", "[Load<WithNote>(Version = \"Seen\")] Order.Open x")]
     [InlineData("string Note", "[Load<WithNote>(Limit = 1)] IReadOnlyList<Order> x")]
+    [InlineData("string Note", "[Load<WithNote>(Limit = 1)] Batch<Order.Paid> x")]
     // It may take less than there is, or be happy with nothing.
     [InlineData("OrderId Id", "[Load<AnyOf>] Order.Open x")]
     [InlineData("OrderId? Id, int Size", "[Load<AnyOf>] Order.Open x")]

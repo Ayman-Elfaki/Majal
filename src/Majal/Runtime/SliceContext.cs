@@ -1,5 +1,4 @@
 using System.ComponentModel;
-using System.Linq.Expressions;
 using System.Security.Claims;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -66,21 +65,35 @@ public sealed class SliceContext(IServiceProvider services, ClaimsPrincipal user
         where TId : notnull
         where TRow : class, IRow
         where TState : class, TAggregate =>
-        // This unit of work may have moved it on from the state in the database.
-        await Service<IRepository<TAggregate, TId, TRow>>().FindAsync(InState(specification, state), isHidden, cancellationToken) is TState found && IsFor<TAggregate, TId, TState>(found)
+        await Service<IRepository<TAggregate, TId, TRow>>().FindAsync(InState(specification, state), isHidden, cancellationToken) is { } found
             ? AnswerFor<TAggregate, TId, TState>(found, expectedVersion, name, state, allows)
             : default(Decision<TState>?);
 
-    /// <summary>The oldest aggregates in the state <typeparamref name="TState"/> that the specification means; refused when the caller may not use one of them.</summary>
-    public async Task<(IReadOnlyList<TState> Loaded, Refused? Refusal)> LoadListAsync<TAggregate, TId, TRow, TState>(ISpecification<TRow> specification, int limit, string? state, bool isHidden,
+    /// <summary>
+    /// The oldest aggregates in the state <typeparamref name="TState"/> that the specification means, and whether there are more;
+    /// refused when the caller may not use one of them.
+    /// </summary>
+    public async Task<(Batch<TState> Loaded, Refused? Refusal)> LoadBatchAsync<TAggregate, TId, TRow, TState>(ISpecification<TRow> specification, int limit, string? state, bool isHidden,
         Func<TAggregate, bool>? allows, CancellationToken cancellationToken)
         where TAggregate : class, IAggregate<TId>
         where TId : notnull
         where TRow : class, IRow
         where TState : class, TAggregate
     {
-        IReadOnlyList<TState> found = [.. (await Service<IRepository<TAggregate, TId, TRow>>().ListAsync(InState(specification, state), limit, isHidden, cancellationToken)).OfType<TState>().Where(IsFor<TAggregate, TId, TState>)];
-        return allows is null || found.All(allows) ? (found, null) : ([], Forbidden);
+        var found = await Service<IRepository<TAggregate, TId, TRow>>().ListAsync(InState(specification, state), limit, isHidden, cancellationToken);
+        return (new Batch<TState>([.. found.Cast<TState>()], found.HasMore), allows is null || found.All(allows) ? null : Forbidden);
+    }
+
+    /// <summary>All of them: a handler that asks for a list would not notice what is missing, so more than the limit are refused.</summary>
+    public async Task<(IReadOnlyList<TState> Loaded, Refused? Refusal)> LoadAllAsync<TAggregate, TId, TRow, TState>(ISpecification<TRow> specification, int limit, string name, string? state, bool isHidden,
+        Func<TAggregate, bool>? allows, CancellationToken cancellationToken)
+        where TAggregate : class, IAggregate<TId>
+        where TId : notnull
+        where TRow : class, IRow
+        where TState : class, TAggregate
+    {
+        var (loaded, refusal) = await LoadBatchAsync<TAggregate, TId, TRow, TState>(specification, limit, state, isHidden, allows, cancellationToken);
+        return (loaded, refusal ?? (loaded.HasMore ? new Refused($"{name}_too_many", $"This is about more than {limit} at once, which is too many.", RefusalKind.Conflict) : null));
     }
 
     /// <summary>Whether a feature may know of it: a hidden one is only there for who asks for its very state.</summary>
@@ -109,26 +122,24 @@ public sealed class SliceContext(IServiceProvider services, ClaimsPrincipal user
         where TRow : class, IRow =>
         state is null ? specification : new StateSpecification<TRow>(specification, state);
 
-    /// <summary>What another specification means, in one state only.</summary>
-    private sealed class StateSpecification<TRow>(ISpecification<TRow> inner, string state) : ISpecification<TRow>
-        where TRow : class, IRow
-    {
-        public Expression<Func<TRow, bool>> Where
-        {
-            get
-            {
-                var where = inner.Where;
-                var isInState = Expression.Equal(Expression.Property(where.Parameters[0], nameof(IRow.State)), Expression.Constant(state));
-                return Expression.Lambda<Func<TRow, bool>>(Expression.AndAlso(isInState, where.Body), where.Parameters);
-            }
-        }
-    }
-
     public Decision<TState> Save<TAggregate, TId, TState>(Decision<TState> decision)
         where TAggregate : class, IAggregate<TId>
         where TId : notnull
         where TState : class, TAggregate =>
         Service<IRepository<TAggregate, TId>>().Save(decision);
+
+    /// <summary>What the slice answers for the aggregate it saved: the id of a new one, and nothing for one that was there.</summary>
+    /// <remarks>However often this unit of work saves a new one, its first commit is version 1.</remarks>
+    public static SliceResult Saved<TAggregate, TId>(TAggregate saved)
+        where TAggregate : class, IAggregate<TId>
+        where TId : notnull =>
+        saved.Version == 1 ? new Completed(new CreatedId<TId>(saved.Id), Created: true) : new Completed(null);
+
+    /// <summary>The same with an answer of the feature's own.</summary>
+    public static SliceResult Saved<TAggregate, TId>(TAggregate saved, object? body)
+        where TAggregate : class, IAggregate<TId>
+        where TId : notnull =>
+        new Completed(body, Created: saved.Version == 1);
 
     /// <summary>What the slice answers for the answer of a query.</summary>
     public static SliceResult Answered<T>(Answer<T> answer)

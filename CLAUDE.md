@@ -58,7 +58,13 @@ one program together with `tests/Majal.Tests/Docs/Shop.txt`, and a block labelle
   equatable records of strings and other models, never symbols.
 - **A specification is a record over the row** (`ISpecification<TRow>`), and the only way to find by something else than the
   id. `[Load<T>]` fills it from the input by name and type (MJ318); the runtime adds the state, so it never says one itself. A
-  list has a `Limit` (MJ319) and does not count for a policy, as an empty one would not ask it.
+  list has a `Limit` (MJ319) and does not count for a policy, as an empty one would not ask it. An `IReadOnlyList<T>` is all or
+  refused (`{name}_too_many`), a `Batch<T>` says whether there are more; nothing is cut off in silence.
+- **A repository finds what its unit of work has saved**, committed or not. `EfRepository` asks the database about the rest and
+  checks changed rows itself with `RowCondition`, which has to mean what EF Core's SQL means, null included. A new kind of
+  condition needs a line in `SpecificationTests.A_condition_means_the_same_before_the_commit_as_in_the_database`.
+- **201 is for what is new when it is saved** (`Version == 1`). What the generator says about it (`CreatedType`,
+  `OnlyCreates`) is only for the OpenAPI document.
 - **Storage follows the shape.** Flat records are columns, records with records or lists inside are one JSON column, an
   `EntityList<T>` is a child table matched by id, and an `AppendOnly<T>` is a child table that is written but never loaded.
 - **The caller's scope is a query filter** that reads `ICaller` and `IScope<TKey>` from the context it runs in: the EF Core

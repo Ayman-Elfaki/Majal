@@ -70,15 +70,20 @@ namespace Majal
 
         private static IEnumerable<ApiResponseType> ResponsesOf(EndpointSlice slice)
         {
-            yield return slice.ResponseType is { } type
-                ? Response(slice.Creates ? StatusCodes.Status201Created : StatusCodes.Status200OK, type, "application/json")
-                : new ApiResponseType { StatusCode = StatusCodes.Status204NoContent, Type = typeof(void) };
+            if (!slice.OnlyCreates)
+            {
+                yield return slice.ResponseType is { } type
+                    ? Response(StatusCodes.Status200OK, type, "application/json")
+                    : new ApiResponseType { StatusCode = StatusCodes.Status204NoContent, Type = typeof(void) };
+            }
+
+            if (slice.CreatedType is { } created) yield return Response(StatusCodes.Status201Created, created, "application/json");
             if (slice.Fields.Count > 0) yield return Problem(StatusCodes.Status400BadRequest);
             if (!slice.IsPublic) yield return Problem(StatusCodes.Status401Unauthorized);
             if (!slice.IsPublic) yield return Problem(StatusCodes.Status403Forbidden);
-            if (slice.Loads || slice.ReadsOnly) yield return Problem(StatusCodes.Status404NotFound);
+            if (slice.CanMiss || slice.ReadsOnly) yield return Problem(StatusCodes.Status404NotFound);
             // Somebody else can always be first, so a client has to expect it of any change.
-            if (!slice.ReadsOnly) yield return Problem(StatusCodes.Status409Conflict);
+            if (!slice.ReadsOnly || slice.CanConflict) yield return Problem(StatusCodes.Status409Conflict);
             if (!slice.ReadsOnly) yield return Problem(StatusCodes.Status422UnprocessableEntity);
 
             static ApiResponseType Problem(int status) => Response(status, typeof(ProblemDetails), "application/problem+json");

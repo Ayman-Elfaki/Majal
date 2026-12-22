@@ -47,13 +47,20 @@ internal sealed record LoadModel(string Aggregate, string IdType, string Name, s
 {
     /// <summary>Whether the handler does not run without one, so that a policy is asked for sure.</summary>
     public bool IsCertain => !IsOptional && Specification?.Limit is null;
+
+    /// <summary>Whether it is refused when there is none. An optional one can still have an id that nothing has.</summary>
+    public bool CanMiss => IsCertain || Specification is null;
+
+    /// <summary>Whether it is refused for what is there: another state or version, or too many.</summary>
+    public bool CanConflict => VersionMember is not null || Specification is { Limit: not null, IsBatch: false } || (State is not null && CanMiss);
 }
 
 /// <summary>What finds an aggregate that is not loaded by its id.</summary>
 /// <param name="Value">The expression that makes the specification from the input.</param>
 /// <param name="IsHidden">Whether the state that is asked for is a hidden one.</param>
 /// <param name="Limit">How many a list may have; <see langword="null"/> for a single aggregate.</param>
-internal sealed record SpecificationModel(string Value, string RowType, bool IsHidden, int? Limit);
+/// <param name="IsBatch">Whether the handler can see that the limit left some out.</param>
+internal sealed record SpecificationModel(string Value, string RowType, bool IsHidden, int? Limit, bool IsBatch);
 
 internal enum ResultKind
 {
@@ -72,11 +79,22 @@ internal enum ResultKind
 internal sealed record ResultModel(ResultKind Kind, bool IsAsync, string? State = null, string? Aggregate = null, string? IdType = null, bool IsOptional = false, string? ValueType = null);
 
 /// <summary>A feature: one trigger, one handler.</summary>
+/// <param name="Starts">Whether it calls a factory of an aggregate that it loads.</param>
+/// <param name="Finds">Whether a service can hand it an aggregate of the kind it answers with.</param>
 internal sealed record FeatureModel(
     TypeShape Shape, TriggerKind Trigger, EquatableList<string> Usings, string InputType, EndpointModel? Endpoint, JobModel? Job, string Handler,
-    EquatableList<ArgumentModel> Arguments, ResultModel Result, string? Validator, string? Responder, string? ResponderType)
+    EquatableList<ArgumentModel> Arguments, ResultModel Result, string? Validator, string? Responder, string? ResponderType, bool Starts, bool Finds)
 {
-    public bool Creates => Result is { Kind: ResultKind.Decision, IsOptional: false } && Arguments.All(a => a.Kind != ArgumentKind.Load);
+    /// <summary>
+    /// Whether what it answers can be a new aggregate, for documentation. At run time the aggregate itself says whether it is
+    /// new. One that is loaded for sure is what a feature is about, unless the handler calls a factory all the same.
+    /// </summary>
+    public bool MayCreate => Result.Kind == ResultKind.Decision && (Starts || !LoadsOfResult.Any(l => l.IsCertain));
+
+    /// <summary>Whether it can be nothing else.</summary>
+    public bool OnlyCreates => MayCreate && !Result.IsOptional && !LoadsOfResult.Any() && !Finds;
+
+    private IEnumerable<LoadModel> LoadsOfResult => Arguments.Select(a => a.Load).OfType<LoadModel>().Where(l => l.Aggregate == Result.Aggregate);
 
     public static FeatureModel? Extract(INamedTypeSymbol symbol, Diagnostics diagnostics, CancellationToken ct)
     {
@@ -111,7 +129,29 @@ internal sealed record FeatureModel(
         return new FeatureModel(TypeShape.From(symbol), trigger, new(usings), input.ToFullyQualifiedName(), endpoint, job is null ? null : ReadJob(job), handler.Name, new(arguments),
             ResultOf(handler.ReturnType),
             methods.FirstOrDefault(m => m.HasMajalAttribute("ValidateAttribute") && Signatures.IsValidator(m, input))?.Name,
-            responder?.Name, responder is null ? null : NameOf(responder.ReturnType));
+            responder?.Name, responder is null ? null : NameOf(responder.ReturnType), CallsFactoryOfLoaded(symbol, handler, ct), HandsOverResult(handler));
+    }
+
+    /// <summary>Whether the feature makes a new aggregate of a kind that it loads, going by the names in its source.</summary>
+    private static bool CallsFactoryOfLoaded(INamedTypeSymbol feature, IMethodSymbol handler, CancellationToken ct)
+    {
+        var factories = handler.Parameters.Select(p => p.MajalAttribute("LoadAttribute") is { } load ? AggregateOf(LoadedOf(p, load)) : null).OfType<INamedTypeSymbol>()
+            .SelectMany(a => a.GetMembers().OfType<IMethodSymbol>().Where(m => m.HasMajalAttribute("FactoryAttribute")).Select(m => (Aggregate: a.Name, m.Name))).ToList();
+        return factories.Count > 0 && feature.DeclaringSyntaxReferences.SelectMany(r => r.GetSyntax(ct).DescendantNodes()).OfType<MemberAccessExpressionSyntax>()
+            .Any(call => factories.Contains((call.Expression is MemberAccessExpressionSyntax inner ? inner.Name.Identifier.Text : call.Expression.ToString(), call.Name.Identifier.Text)));
+    }
+
+    /// <summary>Whether a service it takes, a repository above all, has a method that returns an aggregate like the one it answers with.</summary>
+    private static bool HandsOverResult(IMethodSymbol handler)
+    {
+        return AggregatesIn(handler.ReturnType).FirstOrDefault() is { } result && handler.Parameters
+            .Where(p => p.MajalAttribute("LoadAttribute") is null)
+            .SelectMany(p => p.Type.AllInterfaces.Prepend(p.Type)).SelectMany(t => t.GetMembers().OfType<IMethodSymbol>())
+            .Any(m => AggregatesIn(m.ReturnType).Contains(result, SymbolEqualityComparer.Default));
+
+        static IEnumerable<INamedTypeSymbol> AggregatesIn(ITypeSymbol type) => type is not INamedTypeSymbol named ? []
+            : named.TypeArguments.Length > 0 ? named.TypeArguments.SelectMany(AggregatesIn)
+            : AggregateOf(named) is { } aggregate ? [aggregate] : [];
     }
 
     /// <summary>The events in <c>[On&lt;TEvent&gt;]</c> and <c>[Reacts&lt;TEvent&gt;]</c>.</summary>
@@ -197,7 +237,7 @@ internal sealed record FeatureModel(
     }
 
     private static bool IsList(IParameterSymbol parameter, AttributeData load) =>
-        load.AttributeClass!.IsGenericType && parameter.Type.OriginalDefinition.SpecialType == SpecialType.System_Collections_Generic_IReadOnlyList_T;
+        load.AttributeClass!.IsGenericType && (parameter.Type.OriginalDefinition.SpecialType == SpecialType.System_Collections_Generic_IReadOnlyList_T || Signatures.IsMajal(parameter.Type, "Batch"));
 
     /// <summary>The aggregate or state that is loaded, also when it is a list of them.</summary>
     private static ITypeSymbol LoadedOf(IParameterSymbol parameter, AttributeData load) =>
@@ -240,7 +280,7 @@ internal sealed record FeatureModel(
             {
                 true when limit is null or < 1 => "a list needs a Limit of 1 or more, or it could be the whole table",
                 true when version is not null => "a Version is that of one aggregate, not of a list",
-                false when limit is not null => "a Limit is for an IReadOnlyList",
+                false when limit is not null => "a Limit is for an IReadOnlyList or a Batch",
                 _ => null,
             };
             if (problem is not null)
@@ -250,7 +290,7 @@ internal sealed record FeatureModel(
             }
 
             return SpecificationOf(parameter, load, aggregate, members, diagnostics) is { } value
-                ? Model(isOptional, null, new SpecificationModel(value, AggregateModel.FullRowNameOf(TypeShape.From(aggregate)), state is not null && AggregateModel.IsHidden(loaded), limit))
+                ? Model(isOptional, null, new SpecificationModel(value, AggregateModel.FullRowNameOf(TypeShape.From(aggregate)), state is not null && AggregateModel.IsHidden(loaded), limit, Signatures.IsMajal(parameter.Type, "Batch")))
                 : null;
         }
 

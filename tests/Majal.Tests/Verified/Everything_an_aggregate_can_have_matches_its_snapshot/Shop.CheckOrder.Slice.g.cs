@@ -29,8 +29,8 @@ partial class CheckOrder
             var decided = await global::Shop.CheckOrder.Handle(input, loaded_order, context.Service<Mailer>());
             if (!decided.HasValue) return new global::Majal.Completed(null);
             var decision = context.Save<global::Shop.Order, global::Shop.OrderId, global::Shop.Order.Open>(decided.Value);
-            if (!decision.IsAccepted(out var _, out var refusal)) return refusal;
-            return new global::Majal.Completed(null);
+            if (!decision.IsAccepted(out var saved, out var refusal)) return refusal;
+            return global::Majal.SliceContext.Saved<global::Shop.Order, global::Shop.OrderId>(saved);
         }
     }
 }

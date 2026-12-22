@@ -18,8 +18,8 @@ public interface IRepository<TAggregate, TId>
 }
 
 /// <summary>
-/// Also finds aggregates by an <see cref="ISpecification{TRow}">specification</see> of what is in their rows. It sees what is
-/// committed, and returns each aggregate as this unit of work last saved it.
+/// Also finds aggregates by an <see cref="ISpecification{TRow}">specification</see> of what is in their rows, those that this
+/// unit of work has saved but not committed included.
 /// </summary>
 public interface IRepository<TAggregate, TId, TRow> : IRepository<TAggregate, TId>
     where TAggregate : class, IAggregate<TId>
@@ -32,11 +32,11 @@ public interface IRepository<TAggregate, TId, TRow> : IRepository<TAggregate, TI
     /// <summary>The same, and <paramref name="includeHidden"/> also finds one in a hidden state, like a deleted one.</summary>
     Task<TAggregate?> FindAsync(ISpecification<TRow> specification, bool includeHidden, CancellationToken cancellationToken = default);
 
-    /// <summary>The first <paramref name="limit"/> aggregates that match, oldest first.</summary>
-    Task<IReadOnlyList<TAggregate>> ListAsync(ISpecification<TRow> specification, int limit, CancellationToken cancellationToken = default) => ListAsync(specification, limit, false, cancellationToken);
+    /// <summary>The first <paramref name="limit"/> aggregates that match, oldest first, and whether there are more.</summary>
+    Task<Batch<TAggregate>> ListAsync(ISpecification<TRow> specification, int limit, CancellationToken cancellationToken = default) => ListAsync(specification, limit, false, cancellationToken);
 
     /// <summary>The same, and <paramref name="includeHidden"/> also finds those in hidden states, like deleted ones.</summary>
-    Task<IReadOnlyList<TAggregate>> ListAsync(ISpecification<TRow> specification, int limit, bool includeHidden, CancellationToken cancellationToken = default);
+    Task<Batch<TAggregate>> ListAsync(ISpecification<TRow> specification, int limit, bool includeHidden, CancellationToken cancellationToken = default);
 }
 
 /// <summary>Who the current unit of work runs for.</summary>

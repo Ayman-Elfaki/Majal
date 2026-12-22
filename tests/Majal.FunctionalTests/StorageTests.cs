@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -148,6 +149,7 @@ namespace Majal.FunctionalTests
                 [route, new Route([])], new DateTimeOffset(2026, 12, 22, 9, 0, 0, TimeSpan.FromHours(3)), null);
             var fill = Box.Full.Fill(simple, Size.Large, deep, route, [Part("first"), Part("second")]);
             var box = fill.StateOrThrow();
+            PartId[] parts = [.. box.Parts.Select(p => p.Id)];
 
             await InScopeAsync(async (db, boxes, unit) =>
             {
@@ -183,7 +185,7 @@ namespace Majal.FunctionalTests
                     Assert.Equal((null, null, null, null, null), (part.NoPoint, part.NoHints, part.NoNumbers, part.NoDeep, part.Weight));
                 }
 
-                Assert.Equal(2, await db.Set<PartRow>().CountAsync(Ct));
+                Assert.Equal(2, await db.Set<PartRow>().CountAsync(p => parts.Contains(p.Id), Ct));
                 Assert.Equal(connection.StartsWith("Host=") ? "jsonb" : "TEXT", db.Model.FindEntityType(typeof(BoxRow))!.FindProperty("Deep")!.GetColumnType());
                 Assert.Equal(box.Point, stored.Point);
                 Assert.Equal(box.Hints, stored.Hints);
@@ -200,7 +202,7 @@ namespace Majal.FunctionalTests
             await InScopeAsync(async (db, boxes, _) =>
             {
                 Assert.IsType<Box.Empty>(await boxes.FindAsync(box.Id, Ct));
-                Assert.Equal(0, await db.Set<PartRow>().CountAsync(Ct));
+                Assert.Equal(0, await db.Set<PartRow>().CountAsync(p => parts.Contains(p.Id), Ct));
             });
 
             async Task InScopeAsync(Func<StorageDb, IRepository<Box, BoxId>, IUnitOfWork, Task> run)
@@ -208,6 +210,99 @@ namespace Majal.FunctionalTests
                 await using var scope = services.CreateAsyncScope();
                 await run(scope.ServiceProvider.GetRequiredService<StorageDb>(), scope.ServiceProvider.GetRequiredService<IRepository<Box, BoxId>>(),
                     scope.ServiceProvider.GetRequiredService<IUnitOfWork>());
+            }
+        }
+
+        private sealed record Such(Expression<Func<BoxRow, bool>> Where) : ISpecification<BoxRow>;
+
+        /// <summary>A state without a list has null in its row, or no rows in the table of the entities.</summary>
+        [Fact]
+        public async Task A_condition_on_a_list_that_a_state_lacks_means_the_same_before_the_commit_as_in_the_database()
+        {
+            var connection = shop.OtherConnectionString;
+            await using var services = new ServiceCollection().AddMajal(majal => majal.Module<StorageModule>()
+                    .UseEntityFrameworkCore<StorageDb>(db => _ = connection.StartsWith("Host=") ? db.UseNpgsql(connection) : db.UseSqlite(connection)))
+                .BuildServiceProvider();
+            var number = Random.Shared.NextInt64();
+            var simple = new Simple("text", true, 'x', 1, 1, 1, number, 1, 1, 1, Guid.NewGuid(), DateTime.UtcNow, DateTimeOffset.UtcNow, default, default, default, new Uri("https://example.com"), Size.Large);
+            var deep = new Deep("deep", new Kinds(simple, Weight.Create(3), BoxId.New(), null, null, null, null, null, [], NonEmptyList.Of(new Stop(Label.Create("t"), null, null)), []), [], null);
+            var part = new Part(PartId.New(), new Point(5, 6), null, new Hints(null, null), null, [], [], [], null, deep, null, [], DateTimeOffset.UtcNow, null);
+            Expression<Func<BoxRow, bool>>[] conditions =
+            [
+                row => row.Texts!.Count == 0,
+                row => row.Texts!.Count != 2,
+                row => row.Texts!.Count() == 0,
+                row => row.Texts!.Count(t => t == "z") == 0,
+                row => row.Texts!.Where(t => t == "z").Count() == 0,
+                row => row.Texts!.Any(),
+                row => !row.Texts!.Any(),
+                row => row.Texts!.Any(t => t == "a"),
+                row => !row.Texts!.Any(t => t == "a"),
+                row => row.Texts!.All(t => t == "a"),
+                row => row.Texts!.All(t => t != "z"),
+                row => row.Texts!.Contains("a"),
+                row => !row.Texts!.Contains("a"),
+                row => row.Numbers!.Sum() == 0,
+                row => row.Numbers!.Max() > 2,
+                row => !(row.Numbers!.Max() > 2),
+                row => row.Numbers!.Where(n => n > 5).Max() > 2,
+                row => row.Numbers!.Average() > 1,
+                row => row.Numbers!.First() == 3,
+                row => row.Numbers!.First() != 3,
+                row => row.Numbers!.OrderBy(n => n).First() == 1,
+                row => row.Numbers![0] == 3,
+                row => row.Numbers![7] == 3,
+                row => row.Numbers![7] != 3,
+                row => row.NoTexts!.Any(),
+                row => row.NoTexts!.Count == 0,
+                row => row.Parts.Max(p => p.Point.X) == 5,
+                row => row.Parts.Max(p => p.Point.X) != 5,
+                row => row.Parts.Any(p => p.Texts.Count == 0),
+                row => row.Parts.Any(p => p.Texts.First() == "a"),
+                row => row.Parts.Any(p => p.Texts.First() != "a"),
+                row => row.Parts.Any(p => p.NoNumbers!.Count == 0),
+                row => row.Parts.Any(p => p.NoNumbers!.Max() > 1),
+                row => row.Parts.First().Point.X == 5,
+                row => row.Parts.Count == 0,
+                row => !row.Parts.Any(),
+                row => row.Parts.All(p => p.Weight != null),
+                row => row.Parts.Any(p => p.Weight == null),
+                row => row.Point!.X == 1,
+                row => row.Point!.X != 1,
+                row => row.Point == null,
+                row => row.Stops!.Count == 0,
+                row => row.Stops!.Count() == 0,
+                row => row.Stops!.Count(s => s.Next == null) == 0,
+                row => row.Stops![0].Size == Size.Large,
+                row => row.Stops![7].Size == Size.Large,
+                row => row.Stops![7].Size != Size.Large,
+                row => row.Stops!.First().Size != Size.Large,
+                row => !row.Stops!.Any(),
+                row => row.Stops!.All(s => s.Next != null),
+                row => row.Stops!.Any(s => s.Next == null),
+            ];
+
+            await using (var first = services.CreateAsyncScope()) await first.ServiceProvider.GetRequiredService<StorageDb>().Database.EnsureCreatedAsync(Ct);
+            await using var scope = services.CreateAsyncScope();
+            var boxes = scope.ServiceProvider.GetRequiredService<IRepository<Box, BoxId, BoxRow>>();
+            _ = boxes.Save(Box.Full.Fill(simple, Size.Large, deep, new Route([]), [part]));
+            _ = boxes.Save(boxes.Save(Box.Full.Fill(simple, Size.Large, deep, new Route([]), [part with { Id = PartId.New() }])).StateOrThrow().Clear());
+            var before = await AnswersAsync(boxes);
+            Assert.Null(await scope.ServiceProvider.GetRequiredService<IUnitOfWork>().CommitAsync(Ct));
+            await using var next = services.CreateAsyncScope();
+
+            Assert.Equal(await AnswersAsync(next.ServiceProvider.GetRequiredService<IRepository<Box, BoxId, BoxRow>>()), before);
+
+            async Task<string> AnswersAsync(IRepository<Box, BoxId, BoxRow> repository)
+            {
+                var answers = new List<string>();
+                foreach (var condition in conditions)
+                {
+                    var found = (await repository.ListAsync(new Such(condition), 1000, Ct)).Where(b => b.Simple.Long == number);
+                    answers.Add($"{condition}: {string.Join(", ", found.Select(b => b.GetType().Name).Order())}");
+                }
+
+                return string.Join('\n', answers);
             }
         }
     }

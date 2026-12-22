@@ -24,7 +24,9 @@ partial class FillCart
 
         public override global::System.Collections.Generic.IReadOnlyList<global::Majal.SliceField> Fields { get; } = [new("branch", typeof(global::Shop.BranchId), true), new("before", typeof(global::System.DateTimeOffset), true), new("version", typeof(long), false)];
 
-        public override bool Loads => true;
+        public override bool CanMiss => true;
+
+        public override bool CanConflict => true;
 
         protected override bool Allows(global::Majal.SliceContext context) => true;
 
@@ -43,11 +45,13 @@ partial class FillCart
             var load_dropped = await context.LoadIfAnyAsync<global::Shop.Cart, global::Shop.CartId, global::Shop.CartRow, global::Shop.Cart.Dropped>(new global::Shop.CartIn(Branch: input.Branch), null, "cart", "dropped", true, aggregate => context.Allows<global::Shop.OwnsCart, global::Shop.Cart>(aggregate), cancellationToken);
             global::Shop.Cart.Dropped? loaded_dropped = null;
             if (load_dropped.HasValue && !load_dropped.Value.IsAccepted(out loaded_dropped, out var refusal_dropped)) return refusal_dropped;
-            var (loaded_stale, refusal_stale) = await context.LoadListAsync<global::Shop.Cart, global::Shop.CartId, global::Shop.CartRow, global::Shop.Cart>(new global::Shop.StaleCarts(Before: input.Before, Clock: context.Service<global::System.TimeProvider>()), 10, null, false, aggregate => context.Allows<global::Shop.OwnsCart, global::Shop.Cart>(aggregate), cancellationToken);
+            var (loaded_stale, refusal_stale) = await context.LoadAllAsync<global::Shop.Cart, global::Shop.CartId, global::Shop.CartRow, global::Shop.Cart>(new global::Shop.StaleCarts(Before: input.Before, Clock: context.Service<global::System.TimeProvider>()), 10, "cart", null, false, aggregate => context.Allows<global::Shop.OwnsCart, global::Shop.Cart>(aggregate), cancellationToken);
             if (refusal_stale is not null) return refusal_stale;
-            var decision = context.Save<global::Shop.Cart, global::Shop.CartId, global::Shop.Cart.Dropped>(global::Shop.FillCart.Handle(input, loaded_cart, loaded_dropped, loaded_stale));
-            if (!decision.IsAccepted(out var _, out var refusal)) return refusal;
-            return new global::Majal.Completed(null);
+            var (loaded_some, refusal_some) = await context.LoadBatchAsync<global::Shop.Cart, global::Shop.CartId, global::Shop.CartRow, global::Shop.Cart.Active>(new global::Shop.StaleCarts(Before: input.Before, Clock: context.Service<global::System.TimeProvider>()), 5, "active", false, aggregate => context.Allows<global::Shop.OwnsCart, global::Shop.Cart>(aggregate), cancellationToken);
+            if (refusal_some is not null) return refusal_some;
+            var decision = context.Save<global::Shop.Cart, global::Shop.CartId, global::Shop.Cart.Dropped>(global::Shop.FillCart.Handle(input, loaded_cart, loaded_dropped, loaded_stale, loaded_some));
+            if (!decision.IsAccepted(out var saved, out var refusal)) return refusal;
+            return global::Majal.SliceContext.Saved<global::Shop.Cart, global::Shop.CartId>(saved);
         }
     }
 }

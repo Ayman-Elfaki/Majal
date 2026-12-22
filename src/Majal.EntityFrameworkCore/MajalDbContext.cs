@@ -90,7 +90,7 @@ public abstract class MajalDbContext(DbContextOptions options) : DbContext(optio
     }
 
     /// <summary>Every save of an aggregate changes its version, so its row is always among the changed ones.</summary>
-    private void Audit()
+    internal void Audit()
     {
         var changed = ChangeTracker.Entries<IAuditedRow>().Where(e => e.State is EntityState.Added or EntityState.Modified).ToList();
         if (changed.Count == 0) return;

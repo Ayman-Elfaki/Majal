@@ -24,7 +24,9 @@ partial class DropCart
 
         public override global::System.Collections.Generic.IReadOnlyList<global::Majal.SliceField> Fields { get; } = [new("id", typeof(global::Shop.CartId), true)];
 
-        public override bool Loads => true;
+        public override bool CanMiss => true;
+
+        public override bool CanConflict => true;
 
         protected override bool Allows(global::Majal.SliceContext context) => true;
 
@@ -39,8 +41,8 @@ partial class DropCart
             var load_cart = await context.LoadAsync<global::Shop.Cart, global::Shop.CartId, global::Shop.Cart.Active>(input.Id, null, "cart", "active", aggregate => context.Allows<global::Shop.OwnsCart, global::Shop.Cart>(aggregate), cancellationToken);
             if (!load_cart.IsAccepted(out var loaded_cart, out var refusal_cart)) return refusal_cart;
             var decision = context.Save<global::Shop.Cart, global::Shop.CartId, global::Shop.Cart.Dropped>(global::Shop.DropCart.Handle(input, loaded_cart));
-            if (!decision.IsAccepted(out var _, out var refusal)) return refusal;
-            return new global::Majal.Completed(null);
+            if (!decision.IsAccepted(out var saved, out var refusal)) return refusal;
+            return global::Majal.SliceContext.Saved<global::Shop.Cart, global::Shop.CartId>(saved);
         }
     }
 }

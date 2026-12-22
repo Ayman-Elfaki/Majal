@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
 
@@ -28,24 +29,67 @@ internal sealed class EfRepository<TAggregate, TId, TRow>(MajalDbContext db, Dom
     }
 
     public async Task<TAggregate?> FindAsync(ISpecification<TRow> specification, bool includeHidden, CancellationToken cancellationToken = default) =>
-        await Matching(specification, includeHidden).Take(2).ToListAsync(cancellationToken) switch
+        await MatchingAsync(specification, 2, includeHidden, cancellationToken) switch
         {
             [] => null,
             [var row] => CurrentOf(IdOf(row), row),
-            _ => throw new InvalidOperationException($"The specification has to mean one {TAggregate.Name}, but several match."),
+            _ => throw new InvalidOperationException($"{NameOf(specification)} has to mean one {TAggregate.Name}, but several match."),
         };
 
-    public async Task<IReadOnlyList<TAggregate>> ListAsync(ISpecification<TRow> specification, int limit, bool includeHidden, CancellationToken cancellationToken = default)
+    public async Task<Batch<TAggregate>> ListAsync(ISpecification<TRow> specification, int limit, bool includeHidden, CancellationToken cancellationToken = default)
     {
-        var rows = await Matching(specification, includeHidden).Take(limit).ToListAsync(cancellationToken);
-        return [.. rows.Select(row => CurrentOf(IdOf(row), row))];
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(limit);
+        // One more than asked for, to know whether there are more.
+        var rows = await MatchingAsync(specification, limit == int.MaxValue ? limit : limit + 1, includeHidden, cancellationToken);
+        return new Batch<TAggregate>([.. rows.Take(limit).Select(row => CurrentOf(IdOf(row), row))], rows.Count > limit);
     }
 
-    private IQueryable<TRow> Matching(ISpecification<TRow> specification, bool includeHidden)
+    /// <summary>
+    /// The oldest rows that match. The database answers for those that it has as they are; the ones that this unit of work has
+    /// changed or added are checked here, as it does not know of that yet.
+    /// </summary>
+    private async Task<List<TRow>> MatchingAsync(ISpecification<TRow> specification, int count, bool includeHidden, CancellationToken cancellationToken)
     {
         var rows = db.Set<TRow>().AsQueryable();
-        return (includeHidden ? rows.IncludeHidden() : rows).Where(specification).OrderBy(r => EF.Property<TId>(r, "Id"));
+        if (includeHidden) rows = rows.IncludeHidden();
+        rows = rows.Where(specification).OrderBy(r => EF.Property<TId>(r, "Id"));
+        var changed = _tracked.Where(t => db.Entry(t.Value.Row).State is EntityState.Added or EntityState.Modified).ToList();
+        if (changed.Count == 0) return await rows.Take(count).ToListAsync(cancellationToken);
+
+        List<TId> ids = [.. changed.Select(t => t.Key)];
+        var stored = await rows.Where(r => !ids.Contains(EF.Property<TId>(r, "Id"))).Take(count).ToListAsync(cancellationToken);
+        var visible = changed.Select(t => t.Value).Where(t => (includeHidden || !t.Current.IsHidden) && ScopeKeys.All(key => ValueOf(key, t.Row) is not { } value || key.Allows(db, value)));
+        var matching = await ThatMatchAsync(specification, [.. visible.Select(t => t.Row)], cancellationToken);
+        return [.. stored.Concat(matching).OrderBy(IdOf).Take(count)];
     }
+
+    private async Task<List<TRow>> ThatMatchAsync(ISpecification<TRow> specification, List<TRow> rows, CancellationToken cancellationToken)
+    {
+        // Who and when are written at the commit, but may be asked for now.
+        db.Audit();
+        var where = specification.Where;
+        foreach (var history in rows.SelectMany(row => db.Entry(row).Collections).Where(c => !c.IsLoaded && c.EntityEntry.State != EntityState.Added && Reads(where, c.Metadata.Name)))
+            await history.LoadAsync(cancellationToken);
+        try
+        {
+            return [.. rows.Where(RowCondition.Compile(where, db.Model))];
+        }
+        catch (Exception exception)
+        {
+            throw new InvalidOperationException(
+                $"{NameOf(specification)} cannot be checked on a changed '{TAggregate.Name}' before the commit, as something in it works only in the database. Find by it first and change after.", exception);
+        }
+    }
+
+    private static bool Reads(Expression where, string property)
+    {
+        var reads = new Reader(property);
+        reads.Visit(where);
+        return reads.Found;
+    }
+
+    /// <summary>Only its name: what is in it is the caller's.</summary>
+    private static string NameOf(ISpecification<TRow> specification) => (specification is StateSpecification<TRow> state ? state.Inner : specification).GetType().Name;
 
     public Decision<TState> Save<TState>(Decision<TState> decision)
         where TState : class, TAggregate
@@ -135,11 +179,22 @@ internal sealed class EfRepository<TAggregate, TId, TRow>(MajalDbContext db, Dom
         var written = TAggregate.NewRow();
         TAggregate.Write(next, written, 0);
         return ScopeKeys.All(key => key.Allows(db, ValueOf(key, written)) && (current is null || key.Allows(db, ValueOf(key, current))));
-
-        static object? ValueOf(IScopeKey key, TRow row) => typeof(TRow).GetProperty(key.Property)!.GetValue(row);
     }
 
+    private static object? ValueOf(IScopeKey key, TRow row) => typeof(TRow).GetProperty(key.Property)!.GetValue(row);
+
     private sealed record Tracked(TRow Row, TAggregate Current);
+
+    private sealed class Reader(string property) : ExpressionVisitor
+    {
+        public bool Found { get; private set; }
+
+        protected override Expression VisitMember(MemberExpression node)
+        {
+            Found |= node.Member.DeclaringType == typeof(TRow) && node.Member.Name == property;
+            return base.VisitMember(node);
+        }
+    }
 
     private sealed class KeyShape : IRowShape
     {

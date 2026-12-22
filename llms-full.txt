@@ -382,8 +382,8 @@ This project uses Majal 4 on .NET 11 and C# 15.
   method. Load aggregates with a [Load] parameter of the state it needs. Do not write controllers, DTO mappers, repositories
   or SaveChanges calls.
 - Without an id, load with [Load<CouponWithCode>]: a record CouponWithCode(CouponCode Code) : ISpecification<CouponRow> whose
-  Where is an expression. Its parameters are filled from the request by name and type. Several are an IReadOnlyList<Coupon.Valid>
-  with a Limit.
+  Where is an expression. Its parameters are filled from the request by name and type. With a Limit, an
+  IReadOnlyList<Coupon.Valid> is all of them (more are refused), and a Batch<Coupon.Valid> the first, with HasMore.
 - Read with IQueryable<OrderRow>, a generated class. Never change a row.
 - What follows from a change is another feature with [Reacts<TEvent>] (same transaction) or [On<TEvent>] (after the commit).
 - Modules use only [Exposed] types of modules they have [DependsOn<T>].
@@ -1306,8 +1306,9 @@ Those in other states are no obstacle: the valid one is found next to any number
 in the specification, which has to mean one. Where that matters, let a unique index make sure of it. A parameter of the type
 `Coupon` takes any state, so there all of them count.
 
-With an optional parameter, a feature goes on with what is there, or starts it. As it may have been there, the
-[answer](https://ayman-elfaki.github.io/Majal/application/endpoints) is never 201. Give it a `[Respond]` method when the client needs the id.
+With an optional parameter, a feature goes on with what is there, or starts it. The [answer](https://ayman-elfaki.github.io/Majal/application/endpoints) tells the
+client which: 201 with the id for a new one, 204 for one that was there. Give it a `[Respond]` method when the client needs the
+id either way.
 
 [Policies](https://ayman-elfaki.github.io/Majal/application/policies) about the aggregate are asked before its state is given away. `Version` works as with a plain
 `[Load]`.
@@ -1341,11 +1342,42 @@ public static partial class WithdrawCoupons
 }
 ```
 
-- The list has those in this state, the oldest first. An empty one is not refused.
-- It needs a `Limit`, so that it is never the whole table. What is beyond it is left out without a word: when all have to be
-  dealt with, take them in turns with a [job](https://ayman-elfaki.github.io/Majal/application/background-work).
+- The list has all of those in this state, the oldest first. An empty one is not refused.
+- It needs a `Limit`, so that it is never the whole table. When there are more, the request is refused with 409
+  `coupon_too_many`: a handler that asks for all would not notice that some are missing. A refusal undoes the whole commit in a
+  [reaction](https://ayman-elfaki.github.io/Majal/application/features), and is final in a [job](https://ayman-elfaki.github.io/Majal/application/background-work), so take a batch where the number can
+  grow.
 - When a policy refuses one of them, the whole request is refused. A list alone does not satisfy a policy, since an empty one
   would never ask it.
+
+### In turns
+
+When there can be any number, ask for a `Batch<T>`. It has the first ones, up to the `Limit`, and `HasMore` says whether that is
+not all. A [job](https://ayman-elfaki.github.io/Majal/application/background-work) deals with the rest in its next run:
+
+```csharp [WithdrawAllCoupons.cs]
+[Feature]
+public static partial class WithdrawAllCoupons
+{
+    [Job]
+    public sealed partial record Input(CustomerId Customer);
+
+    [Handle]
+    private static Refused? Handle(Input input, [Load<CouponsOf>(Limit = 100)] Batch<Coupon.Valid> coupons, IRepository<Coupon, CouponId> repository, IJobs jobs)
+    {
+        foreach (var coupon in coupons)
+        {
+            if (!repository.Save(coupon.Withdraw()).IsAccepted(out _, out var refusal)) return refusal;
+        }
+
+        if (coupons.HasMore) jobs.Enqueue(input);
+        return null;
+    }
+}
+```
+
+The withdrawn ones are not in the next batch, as they are not `Valid` any more. A job whose work leaves them as they were would
+get the same ones for ever.
 
 ## In services and queries
 
@@ -1360,7 +1392,7 @@ public sealed class Coupons(IRepository<Coupon, CouponId, CouponRow> coupons, IQ
     public Task<Coupon?> FindAsync(CouponCode code, CancellationToken cancellationToken) =>
         coupons.FindAsync(new CouponWithCode(code), cancellationToken);
 
-    public Task<IReadOnlyList<Coupon>> OfAsync(CustomerId customer, CancellationToken cancellationToken) =>
+    public Task<Batch<Coupon>> OfAsync(CustomerId customer, CancellationToken cancellationToken) =>
         coupons.ListAsync(new CouponsOf(customer), limit: 100, cancellationToken);
 
     /// <summary>To show something, query the rows.</summary>
@@ -1369,15 +1401,27 @@ public sealed class Coupons(IRepository<Coupon, CouponId, CouponRow> coupons, IQ
 }
 ```
 
-These return aggregates in any state.
+These return aggregates in any state. `ListAsync` returns a `Batch<T>` too, so look at `HasMore` when you need all.
+
+## What the same commit has changed
+
+A repository and `[Load]` also find what this commit has added or changed and not stored yet, as it is now. So when two events of
+one commit each look for "the open one" and start it if there is none, the second finds what the first has started.
+
+The database does not know of those changes, so the condition is checked on them in memory:
+
+- Text is compared as C# does it, by case, whatever the collation of the column says.
+- What only the database can do, like `EF.Functions.Like`, throws an exception that says so once there is a changed aggregate of
+  this kind. Find by such a condition first, and change after.
+- A query over `IQueryable<CouponRow>` is about the database alone, and shows what was there before.
 
 ## What it does not see
 
 - **Aggregates in a [hidden state](https://ayman-elfaki.github.io/Majal/domain/aggregates#hidden-states)**, unless the parameter is that very state, like
   `[Load<CouponWithCode>] Coupon.Deleted`. A repository takes `includeHidden: true`.
 - **What is out of the caller's [scope](https://ayman-elfaki.github.io/Majal/infrastructure/scopes).** It is as if it were not there.
-- **What is not committed yet.** The condition is about the database. An aggregate that this commit changes is found by what it
-  was before, and comes as it is now. One that this commit adds is not found.
+- **What another request has not committed.** Two requests at the same moment can both find none and both start one. A unique
+  index is what keeps the second out.
 
 ---
 
@@ -1442,7 +1486,7 @@ Somebody who may not send the request at all gets 401 or 403 before it is read.
 | Result | Status | Body |
 | --- | --- | --- |
 | A decision about a new aggregate | 201 | `{ "id": "…" }` |
-| Any other decision | 204 | |
+| A decision about one that was there, or no answer at all | 204 | |
 | A value | 200 | The value |
 | `null` for a value | 404 | Problem |
 | Wrong fields | 400 | Problem with `errors` |
@@ -1451,7 +1495,11 @@ Somebody who may not send the request at all gets 401 or 403 before it is read.
 
 Problems follow RFC 9457. The `title` is the message, and `code` is for programs.
 
-To answer a change with more than an id, add a `[Respond]` method. It gets the saved state:
+Whether it is new is decided when it is saved, not by how the feature is written. One that finds an aggregate or starts it
+answers either, and the OpenAPI document lists both.
+
+To answer a change with more than an id, add a `[Respond]` method. It gets the saved state. The status is 201 for a new aggregate
+and 200 for one that was there:
 
 ```csharp [PayOrder.cs]
 [Feature]
@@ -2527,7 +2575,7 @@ Source: https://github.com/Ayman-Elfaki/Majal/blob/main/docs/content/5.reference
 | `[Handle]` | Static method | Does the work |
 | `[Respond]` | Static method that takes the saved state | Makes the answer |
 | `[Load]` | Parameter of a handler | [Loads](https://ayman-elfaki.github.io/Majal/application/features#loading) an aggregate. `Id` and `Version` name properties of the request |
-| `[Load<TSpecification>]` | Parameter of a handler | Loads what a [specification](https://ayman-elfaki.github.io/Majal/application/specifications) means: one, or an `IReadOnlyList<T>` with a `Limit` |
+| `[Load<TSpecification>]` | Parameter of a handler | Loads what a [specification](https://ayman-elfaki.github.io/Majal/application/specifications) means: one, or with a `Limit` all as an `IReadOnlyList<T>` or the first as a `Batch<T>` |
 | `[Job]` | Input record | Runs in the [background](https://ayman-elfaki.github.io/Majal/application/background-work). `Cron` and `TimeZone` make a schedule |
 | `[Reacts<TEvent>]` | Static method of a feature, step of a workflow | Follows an [event](https://ayman-elfaki.github.io/Majal/domain/events) before the commit |
 | `[On<TEvent>]` | Static method of a feature, step of a workflow | Follows an event after the commit |
@@ -2692,8 +2740,9 @@ Source: https://github.com/Ayman-Elfaki/Majal/blob/main/docs/content/5.reference
 - When several requests change one aggregate, all but one get a conflict. A product that everybody orders at once is such a case.
   Let the client try again, or make the stock an aggregate for each branch or shelf.
 - Two features that react to each other's events go in circles. After 1000 events in one commit, that is an exception.
-- A [specification](https://ayman-elfaki.github.io/Majal/application/specifications) does not see what the same commit has added or changed. When two events of one
-  commit each look for "the open one" and start it, there are two.
+- A [specification](https://ayman-elfaki.github.io/Majal/application/specifications) is checked in memory on what the same commit has changed. A condition that only
+  the database can check throws an exception then.
+- Two requests at the same moment that each look for "the open one" and start it can start two. Only a unique index prevents that.
 - Loading does not check rules and invariants again. After making one stricter, the first change of an old aggregate may be
   refused.
 - PostgreSQL and SQLite are tested. Others should work as far as EF Core does, but nobody has tried.

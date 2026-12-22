@@ -116,4 +116,36 @@ public sealed class GeneratorTests
                 .Results.SelectMany(r => r.TrackedOutputSteps).SelectMany(s => s.Value).SelectMany(s => s.Outputs).Count(o => o.Reason != IncrementalStepRunReason.Cached);
         }
     }
+
+    /// <summary>What documentation says; at run time the aggregate itself says whether it is new.</summary>
+    [Theory]
+    [InlineData("Request r", "Order.Place([])", true, true)]
+    [InlineData("Request r, [Load] Note note", "Order.Place([])", true, true)]
+    [InlineData("Request r, [Load<All>] Order.Paid? order", "Order.Place([])", true, false)]
+    [InlineData("Request r, [Load<All>(Limit = 5)] IReadOnlyList<Order.Paid> orders", "Order.Place([])", true, false)]
+    [InlineData("Request r, IRepository<Order, OrderId> orders", "Order.Place([])", true, false)]
+    [InlineData("Request r, IRepository<Note, NoteId> notes", "Order.Place([])", true, true)]
+    [InlineData("Request r, [Load] Order.Open order", "Order.Place([])", true, false)]
+    [InlineData("Request r, [Load] Order.Open order", "Shop.Order.Place([])", true, false)]
+    [InlineData("Request r, [Load] Order.Open order", "order", false, false)]
+    [InlineData("Request r, [Load] Order.Open order", "New()", true, false)]
+    [InlineData("Request r, Orders orders", "Order.Place([])", true, false)]
+    [InlineData("Request r, Notes notes, TimeProvider clock", "Order.Place([])", true, true)]
+    public void Documentation_says_when_an_answer_can_be_a_new_aggregate(string parameters, string body, bool mayCreate, bool onlyCreates)
+    {
+        const string more = """
+            namespace Shop;
+            [Id] public readonly partial record struct NoteId;
+            [Aggregate] public sealed partial record Note { public NoteId Id { get; private init; } }
+            public sealed record All : ISpecification<OrderRow> { public System.Linq.Expressions.Expression<Func<OrderRow, bool>> Where => row => true; }
+            public sealed class Orders { public Task<IReadOnlyList<Order.Paid?>> PaidAsync() => throw new NotSupportedException(); }
+            public sealed class Notes { public Task<Note?> FindAsync() => throw new NotSupportedException(); public OrderId Last() => throw new NotSupportedException(); }
+            """;
+
+        var slice = GeneratorHarness.Run(Shop.Domain, more, $"namespace Shop; [Feature] public static partial class Make {{ [Post(\"/make\"), Public] public sealed record Request(OrderId Id, NoteId Note); [Handle] static Decision<Order.Open> Handle({parameters}) => {body}; {(body == "New()" ? "static Decision<Order.Open> New() => Order.Place([]);" : "")} }}")
+            .GeneratedTrees.Single(t => t.FilePath.EndsWith("Shop.Make.Slice.g.cs")).ToString();
+
+        Assert.Equal(mayCreate, slice.Contains("CreatedType => typeof(global::Majal.CreatedId<global::Shop.OrderId>)"));
+        Assert.Equal(onlyCreates, slice.Contains("OnlyCreates => true"));
+    }
 }

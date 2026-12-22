@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -92,16 +93,29 @@ public abstract class SpecificationTests(VenueApp venue)
         var first = await RoundAsync();
         var second = await RoundAsync();
 
-        Assert.Equal((1, 2), (first.Rounds, second.Rounds));
-        Assert.Equal(first.Id, second.Id);
+        Assert.Equal((HttpStatusCode.Created, 1), (first.Status, first.Tab.Rounds));
+        Assert.Equal((HttpStatusCode.OK, 2), (second.Status, second.Tab.Rounds));
+        Assert.Equal(first.Tab.Id, second.Tab.Id);
 
-        async Task<TabView> RoundAsync()
+        async Task<(HttpStatusCode Status, TabView Tab)> RoundAsync()
         {
             var response = await _manager.PostAsJsonAsync("/tabs", Of("Ann"), Ct);
-            // It may have been there already, so it is never announced as new.
-            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-            return (await response.Content.ReadFromJsonAsync<TabView>(Ct))!;
+            return (response.StatusCode, (await response.Content.ReadFromJsonAsync<TabView>(Ct))!);
         }
+    }
+
+    [Fact]
+    public async Task A_new_one_is_announced_although_another_was_loaded()
+    {
+        var ids = await GivenAsync(Open("Ann"));
+
+        var response = await _manager.PostAsync($"/tabs/{ids[0]}/restart", null, Ct);
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        var created = (await response.Content.ReadFromJsonAsync<CreatedId<TabId>>(Ct))!.Id;
+        Assert.NotEqual(ids[0], created);
+        Assert.IsType<Tab.Settled>(await FindAsync(ids[0]));
+        Assert.IsType<Tab.Open>(await FindAsync(created));
     }
 
     [Fact]
@@ -111,7 +125,7 @@ public abstract class SpecificationTests(VenueApp venue)
 
         var error = await Assert.ThrowsAsync<InvalidOperationException>(() => WithTabsAsync(tabs => tabs.FindAsync(new TabOf(_branch, GuestName.Create("Ann")), Ct)));
 
-        Assert.Equal("The specification has to mean one tab, but several match.", error.Message);
+        Assert.Equal("TabOf has to mean one tab, but several match.", error.Message);
         await Assert.ThrowsAsync<InvalidOperationException>(() => _manager.PostAsJsonAsync("/tabs/rounds", Of("Ann"), Ct));
         await Assert.ThrowsAsync<InvalidOperationException>(() => _manager.PostAsJsonAsync("/tabs", Of("Ann"), Ct));
     }
@@ -161,14 +175,34 @@ public abstract class SpecificationTests(VenueApp venue)
     }
 
     [Fact]
-    public async Task A_list_has_the_oldest_in_the_state_up_to_its_limit()
+    public async Task A_list_has_all_in_the_state_or_is_refused()
     {
-        var ids = await InTurnAsync("A", "B", "C", "D");
+        var ids = await InTurnAsync("A", "B", "C");
         await GivenAsync(Accept(Open("E")).Settle());
         await GivenAsync(Accept(Open("F")).Void());
 
         Assert.Equal([ids[1], ids[2]], await _manager.GetFromJsonAsync<List<TabId>>($"/tabs/{ids[0]}/others?branch={_branch}", Ct));
         Assert.Empty((await _manager.GetFromJsonAsync<List<TabId>>($"/tabs/{ids[0]}/others?branch={BranchId.New()}", Ct))!);
+
+        await GivenAsync(Open("D"));
+
+        Assert.Equal((HttpStatusCode.Conflict, "tab_too_many"), await AnswerOf(_manager.GetAsync($"/tabs/{ids[0]}/others?branch={_branch}", Ct)));
+    }
+
+    [Fact]
+    public async Task A_batch_says_whether_there_are_more()
+    {
+        var ids = await InTurnAsync("A", "B", "C");
+
+        await WithTabsAsync(async tabs =>
+        {
+            var (two, three) = (await tabs.ListAsync(new TabsAt(_branch), 2, Ct), await tabs.ListAsync(new TabsAt(_branch), 3, Ct));
+            Assert.Equal((true, false), (two.HasMore, three.HasMore));
+            Assert.Equal([ids[0], ids[1]], two.Select(t => t.Id));
+            Assert.False((await tabs.ListAsync(new TabsAt(_branch), int.MaxValue, Ct)).HasMore);
+            await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => tabs.ListAsync(new TabsAt(_branch), 0, Ct));
+            return true;
+        });
     }
 
     [Fact]
@@ -185,20 +219,19 @@ public abstract class SpecificationTests(VenueApp venue)
     }
 
     [Fact]
-    public async Task A_job_changes_all_it_loaded()
+    public async Task A_job_takes_all_in_turns()
     {
         var ids = await InTurnAsync("A", "B", "C");
 
         Assert.Equal(HttpStatusCode.NoContent, (await _manager.PostAsJsonAsync("/tabs/settle", new { branch = _branch }, Ct)).StatusCode);
 
-        for (var i = 0; await FindAsync(ids[1]) is Tab.Open; i++)
+        for (var i = 0; await FindAsync(ids[2]) is Tab.Open; i++)
         {
             Assert.True(i < 100, "The job did not run.");
             await Task.Delay(100, Ct);
         }
 
-        Assert.IsType<Tab.Settled>(await FindAsync(ids[0]));
-        Assert.IsType<Tab.Open>(await FindAsync(ids[2]));
+        Assert.All(await Task.WhenAll(ids.Select(FindAsync)), tab => Assert.IsType<Tab.Settled>(tab));
     }
 
     [Fact]
@@ -209,6 +242,16 @@ public abstract class SpecificationTests(VenueApp venue)
         foreach (var id in ids) Assert.Equal(HttpStatusCode.NoContent, (await _manager.PostAsync($"/tabs/{id}/void", null, Ct)).StatusCode);
 
         Assert.Equal([2], await venue.AsSystem(s => s.GetRequiredService<IQueryable<TallyRow>>().Where(new TallyOf(_branch)).Select(row => row.Voided).ToListAsync(Ct)));
+    }
+
+    [Fact]
+    public async Task Reactions_in_one_commit_find_what_the_first_one_started()
+    {
+        await GivenAsync(Open("A"), Open("B"), Open("C"));
+
+        Assert.Equal(HttpStatusCode.NoContent, (await _manager.PostAsJsonAsync("/tabs/void", new { branch = _branch }, Ct)).StatusCode);
+
+        Assert.Equal([3], await venue.AsSystem(s => s.GetRequiredService<IQueryable<TallyRow>>().Where(new TallyOf(_branch)).Select(row => row.Voided).ToListAsync(Ct)));
     }
 
     [Fact]
@@ -248,20 +291,196 @@ public abstract class SpecificationTests(VenueApp venue)
     }
 
     [Fact]
-    public async Task What_is_found_is_as_this_unit_of_work_last_saved_it()
+    public async Task What_this_unit_of_work_has_saved_is_found_as_it_is_now()
     {
-        await GivenAsync(Open("Ann"));
+        var ids = await InTurnAsync("Ann", "Ben", "Cid");
 
-        var (found, rows) = await WithTabsAsync(async tabs =>
+        await venue.AsSystem(async s =>
         {
-            var ann = new TabOf(_branch, GuestName.Create("Ann"));
+            var tabs = s.GetRequiredService<IRepository<Tab, TabId, TabRow>>();
+            var (ann, all) = (new TabOf(_branch, GuestName.Create("Ann")), new TabsAt(_branch));
             _ = tabs.Save(((Tab.Open)(await tabs.FindAsync(ann, Ct))!).AddRound());
+            _ = tabs.Save(((Tab.Open)(await tabs.FindAsync(ids[1], Ct))!).Void());
+            var started = Accept(tabs.Save(Open("New")));
+
+            Assert.Equal(2, (await tabs.FindAsync(ann, Ct))!.Rounds);
+            Assert.Equal(started, await tabs.FindAsync(new TabOf(_branch, GuestName.Create("New")), Ct));
+            // The voided one is hidden by now, and the new one is the youngest.
+            Assert.Equal([ids[0], ids[2], started.Id], (await tabs.ListAsync(all, 10, Ct)).Select(t => t.Id));
+            Assert.Equal([ids[0], ids[1], ids[2], started.Id], (await tabs.ListAsync(all, 10, includeHidden: true, Ct)).Select(t => t.Id));
+            var two = await tabs.ListAsync(all, 2, Ct);
+            Assert.Equal((2, true), (two.Count, two.HasMore));
+            // A query is about the database.
+            Assert.Equal(3, await s.GetRequiredService<IQueryable<TabRow>>().Where(all).CountAsync(Ct));
             _ = tabs.Save(Open("New"));
-            return ((await tabs.FindAsync(ann, Ct))!.Rounds, (await tabs.ListAsync(new TabsAt(_branch), 10, Ct)).Count);
+            await Assert.ThrowsAsync<InvalidOperationException>(() => tabs.FindAsync(new TabOf(_branch, GuestName.Create("New")), Ct));
+            return true;
+        });
+    }
+
+    [Fact]
+    public async Task What_somebody_else_saved_in_this_unit_of_work_stays_out_of_scope() => await venue.AsSystem(async s =>
+    {
+        var tabs = s.GetRequiredService<IRepository<Tab, TabId, TabRow>>();
+        _ = tabs.Save(Open("Ann"));
+        Assert.Single(await tabs.ListAsync(new TabsAt(_branch), 10, Ct));
+
+        s.ActAs(VenueApp.User($"nora;branch={BranchId.New()}"));
+
+        Assert.Empty(await tabs.ListAsync(new TabsAt(_branch), 10, Ct));
+        return true;
+    });
+
+    private sealed record Such<TRow>(Expression<Func<TRow, bool>> Where) : ISpecification<TRow>
+        where TRow : class, IRow;
+
+    /// <summary>The same condition, before the commit and after it: the first is checked here, the second by the database.</summary>
+    private async Task SameAsync<TAggregate, TId, TRow>(Func<IRepository<TAggregate, TId, TRow>, Task> change, params Expression<Func<TRow, bool>>[] conditions)
+        where TAggregate : class, IAggregate<TId>
+        where TId : notnull
+        where TRow : class, IRow
+    {
+        var before = new List<string>();
+        await venue.AsSystem(async s =>
+        {
+            var repository = s.GetRequiredService<IRepository<TAggregate, TId, TRow>>();
+            await change(repository);
+            foreach (var condition in conditions) before.Add($"{condition}: {string.Join(", ", (await repository.ListAsync(new Such<TRow>(condition), 100, Ct)).Select(a => a.Id))}");
+            Assert.Null(await s.GetRequiredService<IUnitOfWork>().CommitAsync(Ct));
+            return true;
+        });
+        var after = new List<string>();
+        await venue.AsSystem(async s =>
+        {
+            var repository = s.GetRequiredService<IRepository<TAggregate, TId, TRow>>();
+            foreach (var condition in conditions) after.Add($"{condition}: {string.Join(", ", (await repository.ListAsync(new Such<TRow>(condition), 100, Ct)).Select(a => a.Id))}");
+            return true;
+        });
+        Assert.Equal(after, before);
+        // Neither all nor none, or it would show nothing.
+        Assert.True(before.Select(b => b[(b.LastIndexOf(':') + 1)..]).Distinct().Count() > 1);
+    }
+
+    [Fact]
+    public async Task A_condition_means_the_same_before_the_commit_as_in_the_database()
+    {
+        var (branch, customer, tea) = (_branch, CustomerId.New(), ItemId.New());
+        var start = DateTimeOffset.UtcNow.AddMinutes(-1);
+        OrderItem Item(string name, decimal price, int quantity) => new(name == "Tea" ? tea : ItemId.New(), name, Money.Create(price), quantity);
+        string[] names = ["Tea", "Cake"];
+        CustomerId[] customers = [customer];
+        List<CustomerId?> listed = [customer, null];
+        int? none = null;
+
+        await SameAsync<Order, OrderId, OrderRow>(orders =>
+        {
+            _ = orders.Save(Accept(orders.Save(Order.Place(branch, customer, InvoiceId.New(), null, [Item("Tea", 3, 2)]))).Note("By the window"));
+            _ = orders.Save(Accept(orders.Save(Order.Place(branch, null, InvoiceId.New(), CouponId.New(), [Item("Cake", 8, 1), Item("Tea", 3, 1)]))).MarkPaid());
+            _ = orders.Save(Order.Place(branch, CustomerId.New(), InvoiceId.New(), null, [Item("Juice", 5, 4)]));
+            return Task.CompletedTask;
+        },
+            row => row.Branch == branch,
+            row => row.Branch == branch && row.State == "paid",
+            row => row.Branch == branch && row.Customer == customer,
+            row => row.Branch == branch && row.Customer != customer,
+            row => row.Branch == branch && row.Customer == null,
+            row => row.Branch == branch && row.Customer != null && row.Customer.Value == customer,
+            row => row.Branch == branch && row.Customer.HasValue,
+            row => row.Branch == branch && !(row.Customer == customer),
+            row => row.Branch == branch && row.Notes == "By the window",
+            row => row.Branch == branch && row.Notes != "By the window",
+            row => row.Branch == branch && row.Notes!.Contains("window"),
+            row => row.Branch == branch && !row.Notes!.Contains("window"),
+            row => row.Branch == branch && !row.Notes!.StartsWith("By"),
+            row => row.Branch == branch && (row.Notes!.StartsWith("By") || row.State == "paid"),
+            row => row.Branch == branch && row.Notes!.Length > 3,
+            row => row.Branch == branch && !(row.Notes!.Length > 3),
+            row => row.Branch == branch && (row.Notes ?? "none") == "none",
+            row => row.Branch == branch && row.Notes!.ToUpper() == "BY THE WINDOW",
+            row => row.Branch == branch && string.IsNullOrEmpty(row.Notes),
+            row => row.Branch == branch && (row.Notes == null ? row.Version > 1 : row.Version > 5),
+            row => row.Branch == branch && row.Items.Any(i => i.Id == tea),
+            row => row.Branch == branch && row.Items.All(i => i.Quantity > 1),
+            row => row.Branch == branch && row.Items.Count == 2,
+            row => row.Branch == branch && row.Items.Sum(i => i.UnitPrice.Value * i.Quantity) > 10,
+            row => row.Branch == branch && row.Items.Any(i => names.Contains(i.Name) && i.UnitPrice.Value >= 8),
+            row => row.Branch == branch && names.Contains(row.State) == false && row.Version == 1,
+            row => row.Branch == branch && customers.Contains(row.Customer!.Value),
+            row => row.Branch == branch && !customers.Contains(row.Customer!.Value),
+            row => row.Branch == branch && listed.Contains(row.Customer),
+            row => row.Branch == branch && row.Items.Count > none,
+            row => row.Branch == branch && row.CreatedAt > start && row.UpdatedAt > start,
+            row => row.Branch == branch && row.CreatedAt < start,
+            row => row.Branch == branch && row.CreatedBy == null);
+    }
+
+    [Fact]
+    public async Task Values_inside_values_mean_the_same_too()
+    {
+        var mark = $"S{Guid.NewGuid():N}"[..8].ToUpperInvariant();
+        var day = new DateTimeOffset(2030, 1, 1, 0, 0, 0, TimeSpan.Zero);
+
+        await SameAsync<Coupon, CouponId, CouponRow>(coupons =>
+        {
+            _ = coupons.Save(Coupon.Create(CouponCode.Create($"{mark}-A"), new Discount(DiscountKind.Percent, 10, Money.Create(30)), null, new Sessions([], [], []), new Period(day, null), 5));
+            _ = coupons.Save(Coupon.Create(CouponCode.Create($"{mark}-B"), new Discount(DiscountKind.Amount, 25, null), _branch, new Sessions([], [], []), new Period(null, day), null));
+            return Task.CompletedTask;
+        },
+            row => row.Code.Value.StartsWith(mark),
+            row => row.Code.Value.StartsWith(mark) && row.Discount.Kind == DiscountKind.Percent,
+            row => row.Code.Value.StartsWith(mark) && row.Discount.AtMost!.Value > 20,
+            row => row.Code.Value.StartsWith(mark) && !(row.Discount.AtMost!.Value > 40),
+            row => row.Code.Value.StartsWith(mark) && row.Discount.AtMost == null,
+            row => row.Code.Value.StartsWith(mark) && row.Uses < row.MaxUses,
+            row => row.Code.Value.StartsWith(mark) && !(row.Uses >= row.MaxUses),
+            row => row.Code.Value.StartsWith(mark) && (row.MaxUses ?? 100) - row.Uses > 50,
+            row => row.Code.Value.StartsWith(mark) && row.Period.From <= day,
+            row => row.Code.Value.StartsWith(mark) && (row.Period.To == null || row.Period.To > day),
+            row => row.Code.Value.StartsWith(mark) && row.Branch == _branch);
+    }
+
+    [Fact]
+    public async Task A_history_is_read_when_the_condition_is_about_it()
+    {
+        var (item, now) = (ItemId.New(), DateTimeOffset.UtcNow);
+        await venue.AsSystem(async s =>
+        {
+            _ = s.GetRequiredService<IRepository<Stock, StockId, StockRow>>().Save(Accept(Stock.Open(item, _branch)).Receive(10, Reason.Create("Delivery"), now));
+            return await s.GetRequiredService<IUnitOfWork>().CommitAsync(Ct);
         });
 
-        // The change is there, but what is not committed yet is not found.
-        Assert.Equal((2, 1), (found, rows));
+        await SameAsync<Stock, StockId, StockRow>(async stocks =>
+        {
+            var stock = (await stocks.FindAsync(new StockOf(item, _branch), Ct))!;
+            stock = Accept(stocks.Save(stock.Take(1, OrderId.New(), now)));
+            // Once it is loaded, the next entries still have to be stored once.
+            stock = (await stocks.FindAsync(new Such<StockRow>(row => row.Item == item && row.Movements.Any(m => m.QuantityAfter == 10)), Ct))!;
+            _ = stocks.Save(stock.Take(2, OrderId.New(), now));
+        },
+            row => row.Item == item && row.Movements.Count == 3,
+            row => row.Item == item && row.Movements.Count == 2,
+            row => row.Item == item && row.Movements.Any(m => m.Kind == MovementKind.Receive),
+            row => row.Item == item && row.Movements.Any(m => m.QuantityAfter == 7) && row.Quantity == 7);
+
+        Assert.Equal([10, 9, 7], await venue.AsSystem(s => s.GetRequiredService<IQueryable<StockRow>>().Where(r => r.Item == item).SelectMany(r => r.Movements).OrderBy(m => m.Position).Select(m => m.QuantityAfter).ToListAsync(Ct)));
+    }
+
+    [Fact]
+    public async Task What_only_the_database_can_do_fails_out_loud()
+    {
+        var like = new Such<TabRow>(row => row.Branch == _branch && EF.Functions.Like(row.Guest.Value, "A%"));
+        await GivenAsync(Open("Ann"));
+
+        await WithTabsAsync(async tabs =>
+        {
+            Assert.Single(await tabs.ListAsync(like, 10, Ct));
+            _ = tabs.Save(Open("Abe"));
+
+            var error = await Assert.ThrowsAsync<InvalidOperationException>(() => tabs.ListAsync(like, 10, Ct));
+
+            Assert.StartsWith("Such`1 cannot be checked on a changed 'tab' before the commit", error.Message);
+            return true;
+        });
     }
 }
 

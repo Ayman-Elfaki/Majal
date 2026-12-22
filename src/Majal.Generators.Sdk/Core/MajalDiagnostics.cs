@@ -115,7 +115,7 @@ internal static class MajalDiagnostics
         "Request '{0}' needs [Authorize<TPolicy>], or [Public] when anyone may send it");
 
     public static readonly DiagnosticDescriptor LoadType = Error("MJ302", "[Load] needs an aggregate",
-        "Parameter '{0}' must be an aggregate or one of its states, or with a specification an IReadOnlyList of them");
+        "Parameter '{0}' must be an aggregate or one of its states, or with a specification an IReadOnlyList or Batch of them");
 
     public static readonly DiagnosticDescriptor LoadId = Error("MJ303", "Cannot tell which id to load",
         "'{0}' needs exactly one property of type '{1}' to load '{2}', or [Load(Id = nameof(...))]");

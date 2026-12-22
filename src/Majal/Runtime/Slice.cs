@@ -40,10 +40,17 @@ public abstract class EndpointSlice : ISlice
     /// <summary>What it answers when all is well; <see langword="null"/> when that is nothing.</summary>
     public virtual Type? ResponseType => null;
 
-    public virtual bool Creates => false;
+    /// <summary>What it answers when it made a new aggregate; <see langword="null"/> when it makes none.</summary>
+    public virtual Type? CreatedType => null;
 
-    /// <summary>Whether it needs an aggregate that may not exist or be in another state.</summary>
-    public virtual bool Loads => false;
+    /// <summary>Whether a new aggregate is all it can answer with.</summary>
+    public virtual bool OnlyCreates => false;
+
+    /// <summary>Whether it needs an aggregate that may not exist.</summary>
+    public virtual bool CanMiss => false;
+
+    /// <summary>Whether what it needs may be in another state, or be too many.</summary>
+    public virtual bool CanConflict => false;
 
     public virtual bool IsPublic => false;
 

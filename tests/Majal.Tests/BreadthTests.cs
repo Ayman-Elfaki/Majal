@@ -80,7 +80,7 @@ public sealed class BreadthTests
         public static partial class FillCart
         {
             [Post("/carts/fill"), Authorize<OwnsCart>] public sealed record Request(BranchId Branch, DateTimeOffset Before, long? Version);
-            [Handle] private static Decision<Cart.Dropped> Handle(Request request, [Load<CartIn>(Version = "Version")] Cart.Active cart, [Load<CartIn>] Cart.Dropped? dropped, [Load<StaleCarts>(Limit = 10)] IReadOnlyList<Cart> stale) => cart.Drop();
+            [Handle] private static Decision<Cart.Dropped> Handle(Request request, [Load<CartIn>(Version = "Version")] Cart.Active cart, [Load<CartIn>] Cart.Dropped? dropped, [Load<StaleCarts>(Limit = 10)] IReadOnlyList<Cart> stale, [Load<StaleCarts>(Limit = 5)] Batch<Cart.Active> some) => cart.Drop();
         }
 
         [Feature]

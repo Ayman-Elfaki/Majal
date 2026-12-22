@@ -136,6 +136,37 @@ public static partial class VoidTab
     private static Decision<Tab.Voided> Handle(Request request, [Load] Tab.Open tab) => tab.Void();
 }
 
+/// <summary>As many events in one commit as there are tabs.</summary>
+[Feature]
+public static partial class VoidAll
+{
+    [Post("/tabs/void"), Authorize<IsStaff>]
+    public sealed record Request(BranchId Branch);
+
+    [Handle]
+    private static Refused? Handle(Request request, [Load<TabsAt>(Limit = 10)] IReadOnlyList<Tab.Open> tabs, IRepository<Tab, TabId> repository)
+    {
+        foreach (var tab in tabs)
+        {
+            if (!repository.Save(tab.Void()).IsAccepted(out _, out var refusal)) return refusal;
+        }
+
+        return null;
+    }
+}
+
+/// <summary>Leaves the old tab and starts another one, so what it answers is new although it loads one.</summary>
+[Feature]
+public static partial class StartOver
+{
+    [Post("/tabs/{id}/restart"), Authorize<IsStaff>]
+    public sealed record Request(TabId Id);
+
+    [Handle]
+    private static Decision<Tab.Open> Handle(Request request, [Load] Tab.Open tab, IRepository<Tab, TabId> repository) =>
+        repository.Save(tab.Settle()).Then(_ => Tab.For(tab.Branch, tab.Guest));
+}
+
 [Feature]
 public static partial class CountVoided
 {
@@ -174,7 +205,7 @@ public static partial class ShowOwnTab
     private static TabView Handle([Load<OwnTab>] Tab.Open tab) => new(tab.Id, tab.Rounds);
 }
 
-/// <summary>Whoever may see this tab still has to be allowed to see all the others.</summary>
+/// <summary>Whoever may see this tab still has to be allowed to see all the others. It needs all of them, or none.</summary>
 [Feature]
 public static partial class ListNextTo
 {
@@ -195,7 +226,7 @@ public static partial class CloseBar
     private static void Handle(Request request, IJobs jobs) => jobs.Enqueue(new SettleTabs.Input(request.Branch));
 }
 
-/// <summary>Several change together, or none does.</summary>
+/// <summary>Two at a time change together, or neither does, until all are done.</summary>
 [Feature]
 public static partial class SettleTabs
 {
@@ -203,8 +234,9 @@ public static partial class SettleTabs
     public sealed partial record Input(BranchId Branch);
 
     [Handle]
-    private static Refused? Handle(Input input, [Load<TabsAt>(Limit = 2)] IReadOnlyList<Tab.Open> tabs, IRepository<Tab, TabId> repository)
+    private static Refused? Handle(Input input, [Load<TabsAt>(Limit = 2)] Batch<Tab.Open> tabs, IRepository<Tab, TabId> repository, IJobs jobs)
     {
+        if (tabs.HasMore) jobs.Enqueue(input);
         foreach (var tab in tabs)
         {
             if (!repository.Save(tab.Settle()).IsAccepted(out _, out var refusal)) return refusal;

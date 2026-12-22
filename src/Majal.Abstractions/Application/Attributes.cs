@@ -112,8 +112,8 @@ public sealed class LoadAttribute : Attribute
 /// </summary>
 /// <remarks>
 /// On a parameter that is one aggregate or state, exactly one may match in that state. When none does it is refused, or
-/// <see langword="null"/> if the parameter is optional. On an <see cref="IReadOnlyList{T}"/> of them, it is all that match, up to
-/// <see cref="Limit"/>.
+/// <see langword="null"/> if the parameter is optional. On an <see cref="IReadOnlyList{T}"/> of them, it is all that match, and
+/// more than <see cref="Limit"/> are refused. On a <see cref="Batch{T}"/> it is the first of them, and whether there are more.
 /// </remarks>
 [AttributeUsage(AttributeTargets.Parameter)]
 public sealed class LoadAttribute<TSpecification> : Attribute
@@ -122,7 +122,7 @@ public sealed class LoadAttribute<TSpecification> : Attribute
     /// <summary>The input property with the version the caller saw, refused when the aggregate has changed since. Not for a list.</summary>
     public string? Version { get; set; }
 
-    /// <summary>How many a list may have at most; the oldest come first.</summary>
+    /// <summary>How many a list or a batch may have at most; the oldest come first.</summary>
     public int Limit { get; set; }
 }
 

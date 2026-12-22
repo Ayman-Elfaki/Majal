@@ -93,24 +93,35 @@ internal sealed class FeatureTemplate(FeatureModel model) : SourceTemplate
             WriteLine("");
         }
 
-        var response = model.Result.Kind == ResultKind.Decision
-            ? model.ResponderType ?? (model is { Creates: true, Responder: null } ? $"global::Majal.CreatedId<{model.Result.IdType}>" : null)
-            : model.Result.ValueType;
+        var response = model.Result.Kind == ResultKind.Decision ? model.ResponderType : model.Result.ValueType;
         if (response is not null)
         {
             WriteLine($"public override global::System.Type? ResponseType => typeof({response});");
             WriteLine("");
         }
 
-        if (model.Result.Kind == ResultKind.Decision && model.Creates)
+        if (model.MayCreate && (model.Responder is null ? $"global::Majal.CreatedId<{model.Result.IdType}>" : model.ResponderType) is { } created)
         {
-            WriteLine("public override bool Creates => true;");
+            WriteLine($"public override global::System.Type? CreatedType => typeof({created});");
             WriteLine("");
         }
 
-        if (model.Arguments.Any(a => a.Kind == ArgumentKind.Load))
+        if (model.OnlyCreates)
         {
-            WriteLine("public override bool Loads => true;");
+            WriteLine("public override bool OnlyCreates => true;");
+            WriteLine("");
+        }
+
+        var loads = model.Arguments.Select(a => a.Load).OfType<LoadModel>().ToList();
+        if (loads.Any(l => l.CanMiss))
+        {
+            WriteLine("public override bool CanMiss => true;");
+            WriteLine("");
+        }
+
+        if (loads.Any(l => l.CanConflict))
+        {
+            WriteLine("public override bool CanConflict => true;");
             WriteLine("");
         }
     }
@@ -180,8 +191,9 @@ internal sealed class FeatureTemplate(FeatureModel model) : SourceTemplate
                     var isHidden = specification.IsHidden ? "true" : "false";
                     if (specification.Limit is { } limit)
                     {
+                        var (method, name) = specification.IsBatch ? ("LoadBatchAsync", "") : ("LoadAllAsync", $"{Names.Literal(load.Name)}, ");
                         WriteLines($$"""
-                            var (loaded_{{argument.Name}}, refusal_{{argument.Name}}) = await context.LoadListAsync{{types}}({{specification.Value}}, {{limit}}, {{state}}, {{isHidden}}, {{allows}}, cancellationToken);
+                            var (loaded_{{argument.Name}}, refusal_{{argument.Name}}) = await context.{{method}}{{types}}({{specification.Value}}, {{limit}}, {{name}}{{state}}, {{isHidden}}, {{allows}}, cancellationToken);
                             if (refusal_{{argument.Name}} is not null) return refusal_{{argument.Name}};
                             """);
                         continue;
@@ -257,9 +269,9 @@ internal sealed class FeatureTemplate(FeatureModel model) : SourceTemplate
                     }
 
                     WriteLine($"var decision = context.Save<{model.Result.Aggregate}, {model.Result.IdType}, {model.Result.State}>({call});");
-                    WriteLine($"if (!decision.IsAccepted(out var {(model.Responder is null && !model.Creates ? "_" : "saved")}, out var refusal)) {Return("refusal")}");
-                    var body = model.Responder is { } responder ? $"{_feature}.{responder}(saved)" : model.Creates ? $"new global::Majal.CreatedId<{model.Result.IdType}>(saved.Id)" : "null";
-                    WriteLine(Return($"new global::Majal.Completed({body}{(model.Creates ? ", Created: true" : "")})"));
+                    WriteLine($"if (!decision.IsAccepted(out var saved, out var refusal)) {Return("refusal")}");
+                    var body = model.Responder is { } responder ? $", {_feature}.{responder}(saved)" : "";
+                    WriteLine(Return($"global::Majal.SliceContext.Saved<{model.Result.Aggregate}, {model.Result.IdType}>(saved{body})"));
                     break;
             }
         }
