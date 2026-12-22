@@ -101,7 +101,7 @@ public sealed class UsageAnalyzer : DiagnosticAnalyzer
     private static List<ITypeSymbol>? CasesOf(ITypeSymbol? type)
     {
         if (type is not INamedTypeSymbol named) return null;
-        if (Signatures.IsMajal(named, "Decision") || Signatures.IsMajal(named, "SliceResult"))
+        if (Signatures.IsMajal(named, "Decision") || Signatures.IsMajal(named, "Answer") || Signatures.IsMajal(named, "SliceResult"))
         {
             return [.. named.InstanceConstructors.Where(c => c.Parameters.Length == 1).Select(c => c.Parameters[0].Type)];
         }
@@ -132,7 +132,7 @@ public sealed class UsageAnalyzer : DiagnosticAnalyzer
         if (!Writes.Contains(method.Name) || method.ContainingType.ContainingNamespace?.ToDisplayString() != "Microsoft.EntityFrameworkCore") return;
         var row = method.TypeArguments.Concat(method.ContainingType.TypeArguments)
             .Concat(call.Arguments.Select(a => a.Value is IConversionOperation conversion ? conversion.Operand.Type : a.Value.Type))
-            .FirstOrDefault(t => t is not null && t.Implements("IRow"));
+            .FirstOrDefault(t => t is not null && (t.Implements("IRow") || t.Implements("IEntityRow")));
         if (row is not null) Report(context, MajalDiagnostics.RowWritten, method.Name, row.Name);
     }
 }

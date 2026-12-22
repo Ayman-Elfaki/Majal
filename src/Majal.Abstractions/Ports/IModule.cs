@@ -40,6 +40,26 @@ public interface IModuleVisitor
     {
     }
 
+    void Reaction<TSlice, TEvent>()
+        where TSlice : class, new()
+        where TEvent : IDomainEvent
+    {
+    }
+
+    /// <summary>An interface that extends the repository of an aggregate.</summary>
+    void Repository<TRepository, TImplementation>()
+        where TRepository : class
+        where TImplementation : class, TRepository
+    {
+    }
+
+    /// <summary>A service, under its own type or under the port it implements.</summary>
+    void Service<TService, TImplementation>(bool isSingleton)
+        where TService : class
+        where TImplementation : class, TService
+    {
+    }
+
     void Subscriber<TSlice, TEvent>()
         where TSlice : class, new()
         where TEvent : IDomainEvent

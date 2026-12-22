@@ -9,7 +9,7 @@ and `samples/EShop.Web` still describe 2.x until the redesign is finished.
 ```bash
 dotnet build Majal.slnx -warnaserror
 dotnet test tests/Majal.Tests              # generators, snapshots, programs that must not compile
-dotnet test tests/Majal.FunctionalTests    # the sample over HTTP, on SQLite and PostgreSQL (needs Docker)
+dotnet test tests/Majal.FunctionalTests    # the sample and the Fit module, on SQLite and PostgreSQL (needs Docker)
 ```
 
 Accept an intended change of generated code with `MAJAL_UPDATE_SNAPSHOTS=1 dotnet test tests/Majal.Tests`.
@@ -23,6 +23,8 @@ Accept an intended change of generated code with `MAJAL_UPDATE_SNAPSHOTS=1 dotne
   compiler loads analyzers without the editor libraries.
 - `src/Majal.EntityFrameworkCore`, `src/Majal.AspNetCore`: integrations, each an `IModuleVisitor` over the modules.
 - `samples/EShop`: the sample, which the functional tests run.
+- `tests/Majal.FunctionalTests/Fit`: orders, stock and coupons of a real booking system in the DSL. A new domain feature
+  has to be of use there first, and to survive a round trip on both databases.
 
 ## Design rules
 
@@ -39,5 +41,14 @@ Accept an intended change of generated code with `MAJAL_UPDATE_SNAPSHOTS=1 dotne
 - **Generated code is thin.** Behavior belongs in the runtime, where it can be read and debugged.
 - **Generators cannot see each other's output**, so each reads the user's source through the shared model. Models are
   equatable records of strings and other models, never symbols.
+- **Storage follows the shape.** Flat records are columns, records with records or lists inside are one JSON column, an
+  `EntityList<T>` is a child table matched by id, and an `AppendOnly<T>` is a child table that is written but never loaded.
+- **The caller's scope is a query filter** that reads `ICaller` and `IScope<TKey>` from the context it runs in: the EF Core
+  model is shared, so a value captured in a filter would be the first caller's for everybody. Saving checks it again.
+- **A reaction acts for the user but as the application** (`[Reacts<TEvent>]`): in the same commit, outside the caller's
+  scope. A refusal undoes the whole slice. `[On<TEvent>]` runs after the commit, as the application.
+- **A policy about an aggregate** (`IPolicy<Order>`) is asked after the load and before the state or version is looked at. When
+  nothing is loaded for sure, nobody is allowed.
+- Do not test a nullable union with a pattern like `{ }`: it looks at the value inside. Use `HasValue`.
 - Loading does not run value object rules again: rules tighten over time, and old rows must still load.
 - Package versions are in `Directory.Packages.props` only. Generators target Roslyn 5.9 and `netstandard2.0`.

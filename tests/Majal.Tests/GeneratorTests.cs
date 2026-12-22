@@ -46,7 +46,7 @@ public sealed class GeneratorTests
     {
         var result = GeneratorHarness.Run(Shop.Domain.Replace("[State(\"open\")]", "[State(\"pending\")]"), Shop.PayOrder);
 
-        Assert.Contains("\"order\", \"pending\", cancellationToken", result.GeneratedTrees.Single(t => t.FilePath.EndsWith("PayOrder.Slice.g.cs")).ToString());
+        Assert.Contains("\"order\", \"pending\", null, cancellationToken", result.GeneratedTrees.Single(t => t.FilePath.EndsWith("PayOrder.Slice.g.cs")).ToString());
     }
 
     [Fact]

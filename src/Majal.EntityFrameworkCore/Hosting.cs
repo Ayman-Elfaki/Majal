@@ -24,7 +24,10 @@ namespace Microsoft.Extensions.DependencyInjection
         {
             void IModuleVisitor.Aggregate<TAggregate, TId, TRow>()
             {
-                services.AddScoped<IRepository<TAggregate, TId>, EfRepository<TAggregate, TId, TRow>>();
+                // One object behind every interface: two would not know of each other's snapshots.
+                services.AddScoped<EfRepository<TAggregate, TId, TRow>>();
+                services.AddScoped<IRepository<TAggregate, TId, TRow>>(provider => provider.GetRequiredService<EfRepository<TAggregate, TId, TRow>>());
+                services.AddScoped<IRepository<TAggregate, TId>>(provider => provider.GetRequiredService<EfRepository<TAggregate, TId, TRow>>());
                 services.AddScoped<IQueryable<TRow>>(provider => provider.GetRequiredService<MajalDbContext>().Set<TRow>().AsNoTracking());
             }
         }

@@ -54,6 +54,37 @@ public sealed class PipelineTests
         Assert.Equal(0, slice.Runs);
     }
 
+    private sealed class Echo : ReactionSlice<Happened>
+    {
+        public override string Name => "Echo";
+
+        protected override Task<SliceResult> HandleAsync(Happened input, SliceContext context, CancellationToken cancellationToken)
+        {
+            context.Service<DomainEvents>().Add(input);
+            return Task.FromResult<SliceResult>(new Completed(null));
+        }
+    }
+
+    private sealed class EchoModule : IModule
+    {
+        public static string Name => "echo";
+
+        public static void Describe(IModuleVisitor visitor) => visitor.Reaction<Echo, Happened>();
+    }
+
+    [Fact]
+    public async Task Reactions_that_cause_each_other_are_stopped()
+    {
+        await using var services = new ServiceCollection().AddMajal(m => m.Module<EchoModule>()).BuildServiceProvider();
+        await using var scope = services.CreateAsyncScope();
+        scope.ServiceProvider.GetRequiredService<DomainEvents>().Add(new Happened());
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            new Slice().RunAsync(new Happened(), new SliceContext(scope.ServiceProvider, new ClaimsPrincipal()), TestContext.Current.CancellationToken));
+
+        Assert.Contains("cause each other", error.Message);
+    }
+
     private static async Task<SliceResult> RunAsync<TBehavior>(Slice slice)
         where TBehavior : class, IBehavior
     {

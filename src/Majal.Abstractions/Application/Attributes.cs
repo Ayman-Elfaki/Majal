@@ -34,10 +34,13 @@ public sealed class PutAttribute(string route) : EndpointAttribute(route);
 
 public sealed class DeleteAttribute(string route) : EndpointAttribute(route);
 
-/// <summary>Only callers <typeparamref name="TPolicy"/> allows may send this request.</summary>
+/// <summary>
+/// Only callers <typeparamref name="TPolicy"/> allows may send this request. An <see cref="IPolicy{TAggregate}"/> is asked
+/// about the aggregate that the feature loads.
+/// </summary>
 [AttributeUsage(AttributeTargets.Class, Inherited = false, AllowMultiple = true)]
 public sealed class AuthorizeAttribute<TPolicy> : Attribute
-    where TPolicy : IPolicy;
+    where TPolicy : IAccessRule;
 
 /// <summary>Anyone may send this request.</summary>
 [AttributeUsage(AttributeTargets.Class, Inherited = false)]
@@ -58,13 +61,26 @@ public sealed class HandleAttribute : Attribute;
 [AttributeUsage(AttributeTargets.Method)]
 public sealed class RespondAttribute : Attribute;
 
+/// <summary>
+/// Runs the static method when a <typeparamref name="TEvent"/> was raised, before the commit and in the same transaction. A
+/// refusal refuses everything the slice did.
+/// </summary>
+/// <remarks>
+/// What follows from an event is the application's own doing, so a reaction sees and changes aggregates outside the caller's
+/// scope too. Check in it whatever has to belong together, like a coupon and the branch of the order.
+/// </remarks>
+[AttributeUsage(AttributeTargets.Method)]
+public sealed class ReactsAttribute<TEvent> : Attribute
+    where TEvent : IDomainEvent;
+
 /// <summary>Runs the static method after a <typeparamref name="TEvent"/> was committed.</summary>
 [AttributeUsage(AttributeTargets.Method)]
 public sealed class OnAttribute<TEvent> : Attribute
     where TEvent : IDomainEvent;
 
 /// <summary>
-/// Loads the aggregate before the handler runs. Declaring the parameter as one state refuses the aggregate in any other.
+/// Loads the aggregate before the handler runs. Declaring the parameter as one state refuses the aggregate in any other. When
+/// the id is optional the parameter has to be too, and it is <see langword="null"/> without an id.
 /// </summary>
 [AttributeUsage(AttributeTargets.Parameter)]
 public sealed class LoadAttribute : Attribute
@@ -75,3 +91,36 @@ public sealed class LoadAttribute : Attribute
     /// <summary>The input property with the version the caller saw, refused when the aggregate has changed since.</summary>
     public string? Version { get; set; }
 }
+
+/// <summary>A type that other modules may use. Everything else in a module is its own business.</summary>
+[AttributeUsage(AttributeTargets.Class | AttributeTargets.Struct | AttributeTargets.Interface | AttributeTargets.Enum | AttributeTargets.Delegate, Inherited = false)]
+public sealed class ExposedAttribute : Attribute;
+
+/// <summary>Domain logic that belongs to no single aggregate. It takes ports and other domain services, never infrastructure.</summary>
+[AttributeUsage(AttributeTargets.Class, Inherited = false)]
+public sealed class DomainServiceAttribute : Attribute;
+
+/// <summary>A service of the application, one per unit of work.</summary>
+[AttributeUsage(AttributeTargets.Class, Inherited = false)]
+public sealed class ServiceAttribute : Attribute
+{
+    /// <summary>One for the whole application instead.</summary>
+    public bool Singleton { get; set; }
+}
+
+/// <summary>Implements <typeparamref name="TPort"/>, an interface the module needs from the outside world.</summary>
+[AttributeUsage(AttributeTargets.Class, Inherited = false, AllowMultiple = true)]
+public sealed class AdapterAttribute<TPort> : Attribute
+    where TPort : class
+{
+    /// <summary>One for the whole application instead of one per unit of work.</summary>
+    public bool Singleton { get; set; }
+}
+
+/// <summary>
+/// A <c>partial interface</c> for the finders of an aggregate. It becomes its repository, and each finder is a method with a
+/// body that calls the generated <c>FindAsync(row => ...)</c> or <c>ListAsync(row => ..., limit)</c>.
+/// </summary>
+[AttributeUsage(AttributeTargets.Interface)]
+public sealed class RepositoryAttribute<TAggregate> : Attribute
+    where TAggregate : class;

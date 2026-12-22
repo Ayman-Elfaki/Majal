@@ -72,6 +72,34 @@ public static class MajalDiagnostics
     public static readonly DiagnosticDescriptor UncheckedState = Error("MJ119", "Method returns a state without a decision",
         "'{0}.{1}' returns a state whose invariants were not checked; return a Decision from Start, Become or Stay, or make it private");
 
+    public static readonly DiagnosticDescriptor EntityShape = Error("MJ120", "Entity has the wrong shape",
+        "Entity '{0}' must be a 'sealed partial record', not nested, whose data are all constructor parameters, with an 'Id' of an [Id] type and no entities of its own");
+
+    public static readonly DiagnosticDescriptor EntitiesMisplaced = Error("MJ121", "Entities are held the wrong way",
+        "'{0}.{1}' cannot hold entities like this: {2}");
+
+    public static readonly DiagnosticDescriptor EntityShared = Error("MJ122", "Entity is held twice",
+        "Entity '{0}' is in '{1}' and in '{2}', but its rows can only belong to one of them; use a type for each");
+
+    public static readonly DiagnosticDescriptor Unhandled = new("MJ123", "Event is not handled",
+        "Nothing follows '{0}'; handle it with [On<{0}>] or [Reacts<{0}>], mark it [Exposed] when another module does, or do not raise it",
+        "Majal", DiagnosticSeverity.Warning, isEnabledByDefault: true);
+
+    public static readonly DiagnosticDescriptor ImpureService = Error("MJ124", "Domain service takes infrastructure",
+        "[DomainService] '{0}' cannot take '{1}'; it takes other domain services, interfaces of your own and TimeProvider, or is a [Service]");
+
+    public static readonly DiagnosticDescriptor ServiceShape = Error("MJ125", "Service cannot be registered",
+        "'{0}' cannot be a service: {1}");
+
+    public static readonly DiagnosticDescriptor RepositoryShape = Error("MJ126", "Repository has the wrong shape",
+        "[Repository] '{0}' cannot be generated: {1}");
+
+    public static readonly DiagnosticDescriptor PortTwice = Error("MJ127", "Port has two adapters",
+        "'{0}' and '{1}' are both the adapter of '{2}', and only one would be used");
+
+    public static readonly DiagnosticDescriptor ScopeKeyShape = Error("MJ128", "Scope key is in the wrong place",
+        "'{0}.{1}' cannot be a [ScopeKey]: it must be a stored id or value object of the aggregate itself, not of one of its states");
+
     /// <summary>Follows <see cref="NotPartial"/> into the editor: fixes are only offered for what an analyzer reports.</summary>
     public static readonly DiagnosticDescriptor CanBePartial = new("MJ150", "Type can be made partial", "'{0}' can be made partial",
         "Majal", DiagnosticSeverity.Hidden, isEnabledByDefault: true);
@@ -83,7 +111,7 @@ public static class MajalDiagnostics
         "This makes a '{0}' that identifies nothing; use '{0}.New()', or '{0}?' when there may be none");
 
     public static readonly DiagnosticDescriptor NoHandler = Error("MJ300", "Feature has no single handler",
-        "Feature '{0}' needs exactly one static method marked [Handle] with an endpoint request, or [On<TEvent>]");
+        "Feature '{0}' needs exactly one static method marked [Handle] with an endpoint request, or one marked [On<TEvent>] or [Reacts<TEvent>]");
 
     public static readonly DiagnosticDescriptor Unguarded = Error("MJ301", "Endpoint does not say who may use it",
         "Request '{0}' needs [Authorize<TPolicy>], or [Public] when anyone may send it");
@@ -110,10 +138,19 @@ public static class MajalDiagnostics
         "Request '{0}' has [Public] and [Authorize<TPolicy>]; keep one (until then only the policies count)");
 
     public static readonly DiagnosticDescriptor SeveralTriggers = Error("MJ309", "Feature has several triggers",
-        "Feature '{0}' needs exactly one trigger, a request with one verb or one [On<TEvent>]; the others are ignored");
+        "Feature '{0}' needs exactly one trigger, a request with one verb, one [On<TEvent>] or one [Reacts<TEvent>]; the others are ignored");
 
     public static readonly DiagnosticDescriptor LoadVersion = Error("MJ310", "Cannot tell which version to check",
         "'{0}' has no property '{1}' that holds a version, a 'long' or 'long?'");
+
+    public static readonly DiagnosticDescriptor PolicyWithoutResource = Error("MJ311", "Policy has nothing to decide about",
+        "'{0}' decides about '{1}', so '{2}' has to [Load] one into its handler, by an id that is not optional; until then nobody is allowed");
+
+    public static readonly DiagnosticDescriptor SameFeatureName = Error("MJ312", "Two endpoints have one name",
+        "Module '{0}' has two features named '{1}', which would be one operation to its clients; rename one");
+
+    public static readonly DiagnosticDescriptor PolicyResource = Error("MJ313", "Policy decides about something that is not an aggregate",
+        "Policy '{0}' decides about '{1}', which is not an [Aggregate]; a state is only looked at once the caller is allowed");
 
     public static readonly DiagnosticDescriptor OutsideModule = Error("MJ400", "Not in any module",
         "'{0}' is in the namespace of no [Module], so the application would not have it");
@@ -123,6 +160,15 @@ public static class MajalDiagnostics
 
     public static readonly DiagnosticDescriptor SharedModuleName = Error("MJ402", "Two modules have one name",
         "'{0}' and '{1}' are both named '{2}', so they would share a database schema");
+
+    public static readonly DiagnosticDescriptor UndeclaredDependency = Error("MJ403", "Module uses another without saying so",
+        "Module '{0}' uses '{1}' of module '{2}'; add [DependsOn<{2}>] to it");
+
+    public static readonly DiagnosticDescriptor NotExposed = Error("MJ404", "Type is private to its module",
+        "'{0}' is private to module '{2}', so '{1}' cannot use it; mark it [Exposed] when it is meant for others");
+
+    public static readonly DiagnosticDescriptor DependencyCycle = Error("MJ405", "Modules depend on each other",
+        "Module '{0}' depends on itself through {1}");
 
     private static DiagnosticDescriptor Error(string id, string title, string message) =>
         new(id, title, message, "Majal", DiagnosticSeverity.Error, isEnabledByDefault: true);

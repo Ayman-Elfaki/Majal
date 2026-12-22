@@ -82,6 +82,14 @@ public sealed class FieldReader
         return default;
     }
 
+    public Field<EntityList<T>> EntityList<T>(string name, bool required, Func<FieldReader, JsonElement, string, Field<T>> item)
+        where T : class, IEntity
+    {
+        if (ReadItems(name, required, item) is not { } items) return default;
+        if (items.Select(i => i.Key).Distinct().Count() == items.Count) return new(true, Majal.EntityList.From(items));
+        return Fail<EntityList<T>>(_path + name, "repeated", "The same id is there twice.");
+    }
+
     public Field<T> Convert<T>(JsonElement json, string path)
     {
         // Route and query values are texts; System.Text.Json reads numbers from a text, but not true or false.

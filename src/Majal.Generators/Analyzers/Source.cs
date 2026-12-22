@@ -18,6 +18,16 @@ internal static class Source
         if (OwnLocation(symbol) is { } location) context.ReportDiagnostic(Diagnostic.Create(descriptor, location, arguments));
     }
 
+    public static string NamespaceOf(INamedTypeSymbol type) => type.ContainingNamespace is { IsGlobalNamespace: false } ns ? ns.ToDisplayString() : "";
+
+    /// <summary>The last part of a full name, for messages.</summary>
+    public static string ShortName(string fullName) => fullName.Substring(fullName.LastIndexOfAny(['.', ':']) + 1);
+
+    /// <summary>Whether an assembly is part of the application, as far as Majal can tell: this one, or one that uses Majal.</summary>
+    public static bool UsesMajal(IAssemblySymbol? assembly, Compilation compilation) => assembly is not null
+        && (SymbolEqualityComparer.Default.Equals(assembly, compilation.Assembly)
+            || (!assembly.Name.StartsWith("Majal", StringComparison.Ordinal) && assembly.Modules.Any(m => m.ReferencedAssemblies.Any(r => r.Name == "Majal.Abstractions"))));
+
     public static bool Implements(this ITypeSymbol type, string name) => type.AllInterfaces.Any(i => Common.Abstractions.Signatures.IsMajal(i, name));
 
     public static IEnumerable<INamedTypeSymbol> AllTypes(INamespaceOrTypeSymbol parent)

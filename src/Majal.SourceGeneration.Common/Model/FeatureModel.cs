@@ -4,7 +4,21 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace Majal.Common.Abstractions;
 
-public sealed record EndpointModel(string Method, string Route, bool IsPublic, EquatableList<string> Policies, EquatableList<MemberFacts> Fields);
+public sealed record EndpointModel(string Method, string Route, bool IsPublic, EquatableList<string> Policies, EquatableList<MemberFacts> Fields, EquatableList<ResourcePolicyModel> ResourcePolicies);
+
+/// <summary>A policy that is asked about a loaded aggregate.</summary>
+public sealed record ResourcePolicyModel(string Name, string Resource);
+
+public enum TriggerKind
+{
+    Endpoint,
+
+    /// <summary>An event, after the commit.</summary>
+    On,
+
+    /// <summary>An event, before the commit.</summary>
+    Reacts,
+}
 
 public enum ArgumentKind
 {
@@ -20,30 +34,36 @@ public enum ArgumentKind
 /// </param>
 public sealed record ArgumentModel(ArgumentKind Kind, string Name, string Type, LoadModel? Load);
 
-public sealed record LoadModel(string Aggregate, string IdType, string Name, string? State, string IdMember, string? VersionMember);
+public sealed record LoadModel(string Aggregate, string IdType, string Name, string? State, string IdMember, string? VersionMember, bool IsOptional);
 
 public enum ResultKind
 {
     Nothing,
     Value,
+
+    /// <summary>A refusal, or nothing when all is well.</summary>
+    Refusal,
+
+    /// <summary>An <c>Answer&lt;T&gt;</c>, which holds a value or a refusal.</summary>
+    Answer,
     Decision,
 }
 
 /// <summary>What a handler returns; for a decision, the state and its aggregate.</summary>
-public sealed record ResultModel(ResultKind Kind, bool IsAsync, string? State = null, string? Aggregate = null, string? IdType = null);
+public sealed record ResultModel(ResultKind Kind, bool IsAsync, string? State = null, string? Aggregate = null, string? IdType = null, bool IsOptional = false, string? ValueType = null);
 
 /// <summary>A feature: one trigger, one handler.</summary>
 public sealed record FeatureModel(
-    TypeShape Shape, EquatableList<string> Usings, string InputType, EndpointModel? Endpoint, string Handler,
-    EquatableList<ArgumentModel> Arguments, ResultModel Result, string? Validator, string? Responder)
+    TypeShape Shape, TriggerKind Trigger, EquatableList<string> Usings, string InputType, EndpointModel? Endpoint, string Handler,
+    EquatableList<ArgumentModel> Arguments, ResultModel Result, string? Validator, string? Responder, string? ResponderType)
 {
-    public bool Creates => Result.Kind == ResultKind.Decision && Arguments.All(a => a.Kind != ArgumentKind.Load);
+    public bool Creates => Result is { Kind: ResultKind.Decision, IsOptional: false } && Arguments.All(a => a.Kind != ArgumentKind.Load);
 
     public static FeatureModel? Extract(INamedTypeSymbol symbol, Diagnostics diagnostics, CancellationToken ct)
     {
         var methods = symbol.GetMembers().OfType<IMethodSymbol>().Where(m => m.IsStatic).ToList();
         var request = symbol.GetTypeMembers().FirstOrDefault(t => EndpointOf(t) is not null);
-        var handlers = methods.Where(m => m.HasMajalAttribute(request is null ? "OnAttribute" : "HandleAttribute")).ToList();
+        var handlers = methods.Where(m => request is null ? EventTriggersOf(m).Any() : m.HasMajalAttribute("HandleAttribute")).ToList();
         if (handlers.Count != 1)
         {
             diagnostics.Add(MajalDiagnostics.NoHandler, symbol, symbol.Name);
@@ -51,16 +71,34 @@ public sealed record FeatureModel(
         }
 
         var handler = handlers[0];
-        var input = request ?? (INamedTypeSymbol)handler.MajalAttribute("OnAttribute")!.AttributeClass!.TypeArguments[0];
+        var input = request ?? (INamedTypeSymbol)EventTriggersOf(handler).First().TypeArguments[0];
+        var trigger = request is not null ? TriggerKind.Endpoint : EventTriggersOf(handler).First().Name == "OnAttribute" ? TriggerKind.On : TriggerKind.Reacts;
         var arguments = handler.Parameters.Select(p => ArgumentOf(p, input, diagnostics, ct)).ToList();
         var endpoint = request is null ? null : ReadEndpoint(request, diagnostics);
         var usings = handler.DeclaringSyntaxReferences[0].SyntaxTree.GetRoot(ct).DescendantNodes(n => n is CompilationUnitSyntax or BaseNamespaceDeclarationSyntax)
             .OfType<UsingDirectiveSyntax>().Where(u => u.GlobalKeyword.IsKind(SyntaxKind.None)).Select(u => u.WithoutTrivia().NormalizeWhitespace().ToString());
 
-        return new FeatureModel(TypeShape.From(symbol), new(usings), input.ToFullyQualifiedName(), endpoint, handler.Name, new(arguments),
+        var responder = methods.FirstOrDefault(m => m.HasMajalAttribute("RespondAttribute") && Signatures.IsResponder(m, handler));
+        return new FeatureModel(TypeShape.From(symbol), trigger, new(usings), input.ToFullyQualifiedName(), endpoint, handler.Name, new(arguments),
             ResultOf(handler.ReturnType),
             methods.FirstOrDefault(m => m.HasMajalAttribute("ValidateAttribute") && Signatures.IsValidator(m, input))?.Name,
-            methods.FirstOrDefault(m => m.HasMajalAttribute("RespondAttribute") && Signatures.IsResponder(m, handler))?.Name);
+            responder?.Name, responder is null ? null : NameOf(responder.ReturnType));
+    }
+
+    /// <summary>The events in <c>[On&lt;TEvent&gt;]</c> and <c>[Reacts&lt;TEvent&gt;]</c>.</summary>
+    public static IEnumerable<INamedTypeSymbol> EventTriggersOf(IMethodSymbol method) => method.GetAttributes().Select(a => a.AttributeClass)
+        .Where(a => a is { TypeArguments: { Length: 1 } arguments } && arguments[0] is INamedTypeSymbol && (Signatures.IsMajal(a, "OnAttribute") || Signatures.IsMajal(a, "ReactsAttribute")))
+        .Select(a => a!);
+
+    /// <summary>The name for a <c>typeof</c>, unless it is a type that is still to be generated.</summary>
+    private static string? NameOf(ITypeSymbol type)
+    {
+        if (type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } nullable) type = nullable.TypeArguments[0];
+        return IsUnknown(type) || type is IErrorTypeSymbol ? null : type.WithNullableAnnotation(NullableAnnotation.NotAnnotated).ToFullyQualifiedName();
+
+        static bool IsUnknown(ITypeSymbol type) => type.TypeKind is TypeKind.Error or TypeKind.TypeParameter
+            || type is IArrayTypeSymbol array && IsUnknown(array.ElementType)
+            || type is INamedTypeSymbol named && named.TypeArguments.Any(IsUnknown);
     }
 
     public static AttributeData? EndpointOf(INamedTypeSymbol type) => EndpointsOf(type).FirstOrDefault();
@@ -71,24 +109,32 @@ public sealed record FeatureModel(
     private static EndpointModel ReadEndpoint(INamedTypeSymbol request, Diagnostics diagnostics)
     {
         var attribute = EndpointOf(request)!;
-        var policies = request.GetAttributes().Where(a => a.AttributeClass is { Name: "AuthorizeAttribute", TypeArguments.Length: 1 })
-            .Select(a => a.AttributeClass!.TypeArguments[0].ToFullyQualifiedName()).ToList();
+        var rules = request.GetAttributes().Where(a => a.AttributeClass is { Name: "AuthorizeAttribute", TypeArguments.Length: 1 })
+            .Select(a => a.AttributeClass!.TypeArguments[0]).ToList();
+        // A rule of neither kind stays among the policies, where it does not compile.
+        var resources = rules.SelectMany(rule => ResourcesOf(rule).Select(r => new ResourcePolicyModel(rule.ToFullyQualifiedName(), r.ToFullyQualifiedName()))).ToList();
+        var policies = rules.Where(r => !ResourcesOf(r).Any() || r.AllInterfaces.Any(i => Signatures.IsMajal(i, "IPolicy") && !i.IsGenericType))
+            .Select(r => r.ToFullyQualifiedName()).ToList();
         // Policies win over [Public], so a contradiction never opens an endpoint.
-        var isPublic = policies.Count == 0 && request.HasMajalAttribute("PublicAttribute");
+        var isPublic = rules.Count == 0 && request.HasMajalAttribute("PublicAttribute");
         var fields = TypeFacts.MembersOf(request).ToList();
         foreach (var unreadable in Unreadable(request, []))
             diagnostics.Add(MajalDiagnostics.RequestShape, unreadable.DeclaringSyntaxReferences.Length > 0 ? unreadable : request, unreadable.Name);
 
         var name = attribute.AttributeClass!.Name;
         return new EndpointModel(name.Substring(0, name.Length - "Attribute".Length).ToUpperInvariant(),
-            attribute.ConstructorArguments.FirstOrDefault().Value as string ?? "/", isPublic, new(policies), new(fields));
+            attribute.ConstructorArguments.FirstOrDefault().Value as string ?? "/", isPublic, new(policies), new(fields), new(resources));
     }
+
+    /// <summary>What a policy has to be asked about.</summary>
+    public static IEnumerable<ITypeSymbol> ResourcesOf(ITypeSymbol policy) =>
+        policy.AllInterfaces.Where(i => i.IsGenericType && Signatures.IsMajal(i, "IPolicy")).Select(i => i.TypeArguments[0]);
 
     /// <summary>The records of a request with data that the generated reader would leave out, the nested ones included.</summary>
     private static IEnumerable<INamedTypeSymbol> Unreadable(ITypeSymbol type, List<ITypeSymbol> seen)
     {
         if (type is INamedTypeSymbol { TypeArguments.Length: 1 } wrapper
-            && (wrapper.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T || Signatures.IsMajal(wrapper, "ValueList") || Signatures.IsMajal(wrapper, "NonEmptyList")))
+            && (wrapper.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T || Signatures.IsMajal(wrapper, "ValueList") || Signatures.IsMajal(wrapper, "NonEmptyList") || Signatures.IsMajal(wrapper, "EntityList")))
             return Unreadable(wrapper.TypeArguments[0], seen);
         if (type is not INamedTypeSymbol record || TypeFacts.PrimitiveOf(record) is not null || seen.Contains(record, SymbolEqualityComparer.Default)) return [];
         if (!record.IsRecord) return seen.Count == 0 ? [record] : [];
@@ -123,7 +169,8 @@ public sealed record FeatureModel(
         string? Named(string name) => load.NamedArguments.FirstOrDefault(a => a.Key == name).Value.Value as string;
         var named = Named("Id");
         var members = input.GetMembers().OfType<IPropertySymbol>().ToList();
-        var matches = members.Where(p => SymbolEqualityComparer.Default.Equals(p.Type, id) && (named is null || p.Name == named)).ToList();
+        var isOptional = parameter.Type.NullableAnnotation == NullableAnnotation.Annotated;
+        var matches = members.Where(p => SymbolEqualityComparer.Default.Equals(isOptional ? Underlying(p.Type) : p.Type, id) && (named is null || p.Name == named)).ToList();
         if (matches.Count != 1)
         {
             diagnostics.Add(MajalDiagnostics.LoadId, parameter, input.Name, id.Name, parameter.Name);
@@ -139,8 +186,11 @@ public sealed record FeatureModel(
 
         var isState = !SymbolEqualityComparer.Default.Equals(parameter.Type, aggregate);
         return new LoadModel(aggregate.ToFullyQualifiedName(), id.ToFullyQualifiedName(), Names.Snake(aggregate.Name),
-            isState ? AggregateModel.StoredNameOf(parameter.Type) : null, matches[0].Name, version);
+            isState ? AggregateModel.StoredNameOf(parameter.Type) : null, matches[0].Name, version, isOptional && !SymbolEqualityComparer.Default.Equals(matches[0].Type, id));
     }
+
+    private static ITypeSymbol Underlying(ITypeSymbol type) =>
+        type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } nullable ? nullable.TypeArguments[0] : type;
 
     private static ResultModel ResultOf(ITypeSymbol type)
     {
@@ -152,11 +202,15 @@ public sealed record FeatureModel(
         }
 
         if (type.SpecialType == SpecialType.System_Void) return new ResultModel(ResultKind.Nothing, false);
-        return type is INamedTypeSymbol { Name: "Decision", TypeArguments.Length: 1 } decision
+        if (Signatures.IsMajal(type, "Refused")) return new ResultModel(ResultKind.Refusal, isAsync);
+        if (type is INamedTypeSymbol { TypeArguments: { Length: 1 } answer } && Signatures.IsMajal(type, "Answer")) return new ResultModel(ResultKind.Answer, isAsync, ValueType: NameOf(answer[0]));
+        // Nothing was decided when an optional decision is null.
+        var isOptional = !SymbolEqualityComparer.Default.Equals(type, Underlying(type));
+        return Underlying(type) is INamedTypeSymbol { Name: "Decision", TypeArguments.Length: 1 } decision
                && decision.ContainingNamespace.ToDisplayString() == nameof(Majal)
                && AggregateOf(decision.TypeArguments[0]) is { } aggregate && IdOf(aggregate) is { } id
-            ? new ResultModel(ResultKind.Decision, isAsync, decision.TypeArguments[0].ToFullyQualifiedName(), aggregate.ToFullyQualifiedName(), id.ToFullyQualifiedName())
-            : new ResultModel(ResultKind.Value, isAsync);
+            ? new ResultModel(ResultKind.Decision, isAsync, decision.TypeArguments[0].ToFullyQualifiedName(), aggregate.ToFullyQualifiedName(), id.ToFullyQualifiedName(), isOptional)
+            : new ResultModel(ResultKind.Value, isAsync, ValueType: NameOf(type));
     }
 
     /// <summary>The aggregate that <paramref name="type"/> is, or is a state of.</summary>
@@ -164,7 +218,7 @@ public sealed record FeatureModel(
     {
         for (var current = type as INamedTypeSymbol; current is not null; current = current.BaseType)
         {
-            if (current.HasMajalAttribute("AggregateAttribute")) return current;
+            if (current.HasMajalAttribute("AggregateAttribute")) return (INamedTypeSymbol)current.WithNullableAnnotation(NullableAnnotation.NotAnnotated);
         }
 
         return null;

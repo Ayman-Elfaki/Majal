@@ -8,7 +8,8 @@ var connection = builder.Configuration.GetConnectionString("Shop") ?? "Data Sour
 builder.Services.AddDemoAuthentication();
 builder.Services.AddMajal(majal => majal
     .Module<SalesModule>()
-    .UseEntityFrameworkCore<ShopDb>(db => _ = connection.StartsWith("Host=") ? db.UseNpgsql(connection) : db.UseSqlite(connection)));
+    .UseEntityFrameworkCore<ShopDb>(db => _ = connection.StartsWith("Host=") ? db.UseNpgsql(connection) : db.UseSqlite(connection))
+    .UseOpenApi());
 
 var app = builder.Build();
 await using (var scope = app.Services.CreateAsyncScope())
@@ -19,6 +20,7 @@ await using (var scope = app.Services.CreateAsyncScope())
 
 app.UseAuthentication();
 app.MapMajal("/api");
+app.MapOpenApi();
 await app.RunAsync();
 
 public partial class Program;

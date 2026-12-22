@@ -51,8 +51,10 @@ public closed partial record Order
     }
 }
 
+[Exposed]
 public sealed record OrderPlaced(OrderId Order) : IDomainEvent;
 
 public sealed record OrderPaid(OrderId Order, Money Amount) : IDomainEvent;
 
+[Exposed]
 public sealed record OrderCancelled(OrderId Order) : IDomainEvent;

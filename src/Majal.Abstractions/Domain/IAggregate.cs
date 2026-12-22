@@ -9,6 +9,10 @@ public interface IAggregate<TId>
     TId Id { get; }
 
     long Version { get; }
+
+    /// <summary>Whether it is in a state that queries leave out.</summary>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    bool IsHidden => false;
 }
 
 /// <summary>
@@ -25,6 +29,19 @@ public interface IRow
     string State { get; }
 
     long Version { get; }
+}
+
+/// <summary>A row that says who wrote it.</summary>
+public interface IAuditedRow : IRow
+{
+    DateTimeOffset CreatedAt { get; }
+
+    /// <summary>The id of the user who created it; <see langword="null"/> for the system itself.</summary>
+    string? CreatedBy { get; }
+
+    DateTimeOffset UpdatedAt { get; }
+
+    string? UpdatedBy { get; }
 }
 
 /// <summary>How an aggregate moves to and from its row. Generated for every <c>[Aggregate]</c>.</summary>
@@ -50,29 +67,67 @@ public interface IAggregate<TSelf, TId, TRow> : IAggregate<TId>
     static abstract TSelf Continue(TSelf aggregate, long version, Lineage lineage);
 }
 
-/// <summary>Receives the shape of a row, so persistence needs no reflection over domain types.</summary>
+/// <summary>
+/// Receives the shape of a row, so persistence needs no reflection over domain types. The members do nothing by default, so
+/// new ones can be added.
+/// </summary>
 [EditorBrowsable(EditorBrowsableState.Never)]
 public interface IRowShape
 {
     /// <summary>A state, with the columns that must have a value in it and need not in another.</summary>
-    void State(string name, params string[] requiredColumns);
+    void State(string name, params string[] requiredColumns)
+    {
+    }
+
+    /// <summary>A state that queries leave out.</summary>
+    void Hidden(string name)
+    {
+    }
+
+    /// <summary>The column that says whom the row belongs to.</summary>
+    void ScopeKey<TKey>(string property)
+        where TKey : notnull
+    {
+    }
+
+    /// <summary>The entities in a table of their own. <paramref name="isLoaded"/> is false for a history that only grows.</summary>
+    void Entities<TEntity, TId, TRow>(string property, bool isLoaded)
+        where TEntity : class, IEntity<TEntity, TId, TRow>
+        where TId : notnull
+        where TRow : class, IEntityRow<TId>
+    {
+    }
+
+    /// <summary>A record with records or lists inside, or a list of those, stored as one JSON column.</summary>
+    void Json<T>()
+        where T : class
+    {
+    }
 
     void ValueObject<TSelf, TValue>()
         where TSelf : IValueObject<TSelf, TValue>
-        where TValue : notnull;
+        where TValue : notnull
+    {
+    }
 
     /// <summary>A record made of several values, stored in columns of its own or inside a JSON list.</summary>
     void Composite<T>()
-        where T : class;
+        where T : class
+    {
+    }
 
     /// <summary>A list of composite values, stored as one JSON column.</summary>
     void CompositeList<T>(string property)
-        where T : class;
+        where T : class
+    {
+    }
 
     /// <summary>A list of value objects, stored as a list of their values.</summary>
     void ValueObjectList<TSelf, TValue>(string property)
         where TSelf : IValueObject<TSelf, TValue>
-        where TValue : notnull;
+        where TValue : notnull
+    {
+    }
 }
 
 /// <summary>The stored row does not make up a valid state, for example a paid order without its payment.</summary>

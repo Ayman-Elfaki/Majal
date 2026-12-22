@@ -7,12 +7,13 @@
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <NoWarn>$(NoWarn);CS1591;CS1573</NoWarn>
     <PackageId>Majal.AspNetCore</PackageId>
-    <Description>Maps Majal feature slices to ASP.NET Core endpoints, with ProblemDetails.</Description>
+    <Description>Maps Majal feature slices to ASP.NET Core endpoints, with ProblemDetails and OpenAPI.</Description>
     <PackageTags>DDD;ASP.NET Core;Vertical Slice;Minimal API</PackageTags>
     <IsPackable>true</IsPackable>
   </PropertyGroup>
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
     <!-- The generators in it have to reach whoever installs this package. -->
     <ProjectReference Include="..\Majal\Majal.csproj" PrivateAssets="none" />
   </ItemGroup>

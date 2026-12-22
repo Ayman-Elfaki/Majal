@@ -27,6 +27,7 @@ public static class Signatures
     public static INamedTypeSymbol? DecidedState(ITypeSymbol? type)
     {
         if (type is INamedTypeSymbol { Name: "Task" or "ValueTask", TypeArguments.Length: 1 } task) type = task.TypeArguments[0];
+        if (type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } nullable) type = nullable.TypeArguments[0];
         return type is INamedTypeSymbol { TypeArguments.Length: 1 } decision && IsMajal(decision, "Decision") ? decision.TypeArguments[0] as INamedTypeSymbol : null;
     }
 

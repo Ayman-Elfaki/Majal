@@ -87,8 +87,6 @@ public sealed class IllegalProgramTests
     [InlineData("MJ110", "[Aggregate] public sealed partial record Bad { public OrderId Id { get; private init; } public Loose X { get; private init; } } public sealed record Loose(int A) { public int B { get; set; } } public sealed class Open;")]
     [InlineData("MJ110", "[Aggregate] public sealed partial record Bad { public OrderId Id { get; private init; } public NonEmptyList<Loose> X { get; private init; } } public sealed record Loose(int A) { public int B { get; set; } } public sealed class Open;")]
     [InlineData("MJ110", "[Aggregate] public sealed partial record Bad { public OrderId Id { get; private init; } public IReadOnlyList<Line> X { get; private init; } } public sealed record Loose(int A) { public int B { get; set; } } public sealed class Open;")]
-    [InlineData("MJ110", "[Aggregate] public sealed partial record Bad { public OrderId Id { get; private init; } public Outer X { get; private init; } } public sealed record Outer(Line Line);")]
-    [InlineData("MJ110", "[Aggregate] public sealed partial record Bad { public OrderId Id { get; private init; } public Outer X { get; private init; } } public sealed record Outer(ValueList<string> Texts);")]
     [InlineData("MJ110", "[Aggregate] public sealed partial record Bad { public OrderId Id { get; private init; } public ValueList<string?> X { get; private init; } }")]
     [InlineData("MJ110", "[Aggregate] public sealed partial record Bad { public OrderId Id { get; private init; } public ValueList<int?> X { get; private init; } }")]
     [InlineData("MJ111", "[Aggregate] public sealed partial record Bad { public OrderId Id { get; private init; } private int _count; public int Count() => _count; }")]

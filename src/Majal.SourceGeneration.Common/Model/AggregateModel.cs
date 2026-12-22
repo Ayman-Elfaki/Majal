@@ -4,7 +4,7 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 namespace Majal.Common.Abstractions;
 
 /// <summary>A state of an aggregate. <paramref name="Properties"/> are those it declares itself.</summary>
-public sealed record StateModel(string TypeName, string FullName, string StoredName, EquatableList<MemberFacts> Properties, EquatableList<string> Invariants);
+public sealed record StateModel(string TypeName, string FullName, string StoredName, bool IsHidden, EquatableList<MemberFacts> Properties, EquatableList<string> Invariants);
 
 /// <summary>A column of the row: a property of the aggregate, or of some of its states.</summary>
 /// <param name="IsShared">Whether every state has it, so it is read from the aggregate itself.</param>
@@ -12,7 +12,7 @@ public sealed record ColumnModel(string Name, TypeFacts Type, bool IsShared, boo
 
 /// <summary>An aggregate as every generator sees it.</summary>
 public sealed record AggregateModel(
-    TypeShape Shape, string Accessibility, string Name, TypeFacts Id, bool HasStates,
+    TypeShape Shape, string Accessibility, string Name, TypeFacts Id, bool HasStates, bool IsAudited, EquatableList<string> ScopeKeys,
     EquatableList<MemberFacts> Properties, EquatableList<string> Invariants, EquatableList<StateModel> States)
 {
     public const string SingleState = "active";
@@ -77,11 +77,17 @@ public sealed record AggregateModel(
 
             var stored = StoredNameOf(state);
             if (states.Any(s => s.StoredName == stored)) diagnostics.Add(MajalDiagnostics.DuplicateState, state, symbol.Name, stored);
-            states.Add(new StateModel(state.Name, state.ToFullyQualifiedName(), stored, new(ReadProperties(state)), ReadInvariants(state)));
+            states.Add(new StateModel(state.Name, state.ToFullyQualifiedName(), stored, IsHidden(state), new(ReadProperties(state)), ReadInvariants(state)));
         }
 
         CheckNames(symbol, ["Version", "State", "Start", "Row"], diagnostics);
         foreach (var state in nested) CheckNames(state, ["Version", "State", "Become", "Becoming"], diagnostics);
+
+        var audited = symbol.HasMajalAttribute("AuditableAttribute");
+        foreach (var type in audited ? nested.Append(symbol) : [])
+            CheckNames(type, ["CreatedAt", "CreatedBy", "UpdatedAt", "UpdatedBy"], diagnostics);
+        foreach (var type in nested.Append(symbol))
+            CheckEntities(type, symbol, diagnostics);
 
         foreach (var column in states.SelectMany(s => s.Properties).GroupBy(p => p.Name))
         {
@@ -90,10 +96,29 @@ public sealed record AggregateModel(
         }
 
         if (nested.Count == 0)
-            states.Add(new StateModel(symbol.Name, symbol.ToFullyQualifiedName(), SingleState, new([]), new([])));
+            states.Add(new StateModel(symbol.Name, symbol.ToFullyQualifiedName(), SingleState, false, new([]), new([])));
 
         return new AggregateModel(TypeShape.From(symbol), symbol.DeclaredAccessibility == Microsoft.CodeAnalysis.Accessibility.Public ? "public" : "internal",
-            Names.Snake(symbol.Name), id.Type, nested.Count > 0, new(properties), ReadInvariants(symbol), new(states));
+            Names.Snake(symbol.Name), id.Type, nested.Count > 0, audited,
+            new(symbol.GetMembers().OfType<IPropertySymbol>().Where(p => p.HasMajalAttribute("ScopeKeyAttribute")).Select(p => p.Name)), new(properties), ReadInvariants(symbol), new(states));
+    }
+
+    public static bool IsHidden(ITypeSymbol state) =>
+        state.MajalAttribute("StateAttribute")?.NamedArguments.Any(a => a is { Key: "Hidden", Value.Value: true }) ?? false;
+
+    private static void CheckEntities(INamedTypeSymbol type, INamedTypeSymbol aggregate, Diagnostics diagnostics)
+    {
+        foreach (var property in type.GetMembers().OfType<IPropertySymbol>().Where(IsStored))
+        {
+            var kind = Signatures.IsMajal(property.Type, "EntityList") ? "EntityList" : Signatures.IsMajal(property.Type, "AppendOnly") ? "AppendOnly" : null;
+            if (kind is null) continue;
+            var problem =
+                property.Type.NullableAnnotation == NullableAnnotation.Annotated ? $"it cannot be null, use an empty {kind}"
+                : !((INamedTypeSymbol)property.Type).TypeArguments[0].HasMajalAttribute("EntityAttribute") ? "it holds only [Entity] records"
+                : kind == "AppendOnly" && !SymbolEqualityComparer.Default.Equals(type, aggregate) ? "a history belongs to the aggregate itself, since new entries would be lost with the state"
+                : null;
+            if (problem is not null) diagnostics.Add(MajalDiagnostics.EntitiesMisplaced, property, type.Name, property.Name, problem);
+        }
     }
 
     /// <summary>The name in <c>[State("...")]</c>, which outlives a rename of the type.</summary>
@@ -107,13 +132,13 @@ public sealed record AggregateModel(
     private static bool HasParameters(INamedTypeSymbol symbol) => symbol.DeclaringSyntaxReferences
         .Any(r => r.GetSyntax() is TypeDeclarationSyntax { ParameterList: not null });
 
-    private static void CheckNames(INamedTypeSymbol type, string[] reserved, Diagnostics diagnostics)
+    public static void CheckNames(INamedTypeSymbol type, string[] reserved, Diagnostics diagnostics)
     {
         foreach (var member in type.GetMembers().Where(m => m is not IMethodSymbol && reserved.Contains(m.Name)))
             diagnostics.Add(MajalDiagnostics.ReservedName, member, type.Name, member.Name);
     }
 
-    private static List<MemberFacts> ReadProperties(INamedTypeSymbol type) =>
+    public static List<MemberFacts> ReadProperties(INamedTypeSymbol type) =>
         [.. type.GetMembers().OfType<IPropertySymbol>().Where(IsStored).Select(p => new MemberFacts(p.Name, TypeFacts.Of(p.Type)))];
 
     /// <summary>Whether the property holds data, unlike one that is computed from others.</summary>
@@ -122,6 +147,6 @@ public sealed record AggregateModel(
         && (property.SetMethod is not null || property.ContainingType.GetMembers().OfType<IFieldSymbol>()
             .Any(f => SymbolEqualityComparer.Default.Equals(f.AssociatedSymbol, property)));
 
-    private static EquatableList<string> ReadInvariants(INamedTypeSymbol type) => new(type.GetMembers().OfType<IMethodSymbol>()
+    public static EquatableList<string> ReadInvariants(INamedTypeSymbol type) => new(type.GetMembers().OfType<IMethodSymbol>()
         .Where(m => m.HasMajalAttribute("InvariantAttribute") && Signatures.IsInvariant(m)).Select(m => m.Name));
 }

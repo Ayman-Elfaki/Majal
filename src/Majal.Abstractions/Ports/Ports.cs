@@ -1,3 +1,6 @@
+using System.Linq.Expressions;
+using System.Security.Claims;
+
 namespace Majal;
 
 /// <summary>Loads and saves whole aggregates. For lists and reports, query the rows instead.</summary>
@@ -15,7 +18,61 @@ public interface IRepository<TAggregate, TId>
         where TState : class, TAggregate;
 }
 
+/// <summary>
+/// Also finds aggregates by what is in their rows. It sees what is committed, and returns each aggregate as this unit of work
+/// last saved it.
+/// </summary>
+public interface IRepository<TAggregate, TId, TRow> : IRepository<TAggregate, TId>
+    where TAggregate : class, IAggregate<TId>
+    where TId : notnull
+    where TRow : class, IRow
+{
+    /// <summary>The only aggregate that matches; throws when several do.</summary>
+    Task<TAggregate?> FindAsync(Expression<Func<TRow, bool>> where, CancellationToken cancellationToken = default);
+
+    /// <summary>The first <paramref name="limit"/> aggregates that match, oldest first.</summary>
+    Task<IReadOnlyList<TAggregate>> ListAsync(Expression<Func<TRow, bool>> where, int limit, CancellationToken cancellationToken = default);
+}
+
+/// <summary>Who the current unit of work runs for.</summary>
+public interface ICaller
+{
+    ClaimsPrincipal User { get; }
+
+    /// <summary>Whether the application acts, on its own or, in a reaction, as a consequence of what the user did. It sees everything.</summary>
+    bool IsSystem { get; }
+
+    /// <summary>The user's id, from the name identifier or <c>sub</c> claim.</summary>
+    string? Id { get; }
+}
+
+/// <summary>
+/// Says what the caller may see, for aggregates with a <see cref="ScopeKeyAttribute"/> of type <typeparamref name="TKey"/>.
+/// Register one in the services; without it such aggregates cannot be used. The system itself sees everything.
+/// </summary>
+public interface IScope<TKey>
+    where TKey : notnull
+{
+    Scope<TKey> Current { get; }
+}
+
+/// <summary>What a caller may see: everything, or only what belongs to some keys.</summary>
+public sealed class Scope<TKey>
+    where TKey : notnull
+{
+    private Scope(bool isAll, IReadOnlyList<TKey> keys) => (IsAll, Keys) = (isAll, keys);
+
+    public static Scope<TKey> All { get; } = new(true, []);
+
+    public bool IsAll { get; }
+
+    public IReadOnlyList<TKey> Keys { get; }
+
+    public static Scope<TKey> Only(params IReadOnlyList<TKey> keys) => new(false, [.. keys]);
+}
+
 /// <summary>Everything one slice changes, committed together.</summary>
+/// <remarks>Events are followed by reactions and subscribers only inside a feature; a commit by hand just stores.</remarks>
 public interface IUnitOfWork
 {
     /// <summary>Writes the changes; refuses when somebody else changed one of the aggregates in between.</summary>

@@ -30,6 +30,9 @@ partial record Order : global::Majal.IAggregate<global::Shop.Order, global::Shop
         where TState : global::Shop.Order =>
         next.CheckState() is { } refusal ? refusal : new global::Majal.Accepted<TState>(next, []);
 
+    /// <summary>Accepts a changed copy that stays in its state, for transitions that every state has.</summary>
+    private static global::Majal.Decision<global::Shop.Order> Stay(global::Shop.Order next) => Decide(next);
+
     /// <summary>Starts a new order, for its factories.</summary>
     private static class Start
     {

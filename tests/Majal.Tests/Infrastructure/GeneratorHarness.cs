@@ -24,9 +24,9 @@ public static class GeneratorHarness
     ]);
 
     public static IIncrementalGenerator[] Generators() =>
-        [new AggregateGenerator(), new ValueObjectGenerator(), new FeatureGenerator(), new ModuleGenerator()];
+        [new AggregateGenerator(), new ValueObjectGenerator(), new FeatureGenerator(), new ModuleGenerator(), new EntityGenerator(), new RepositoryGenerator()];
 
-    public static ImmutableArray<DiagnosticAnalyzer> Analyzers { get; } = [new DeclarationAnalyzer(), new UsageAnalyzer()];
+    public static ImmutableArray<DiagnosticAnalyzer> Analyzers { get; } = [new DeclarationAnalyzer(), new UsageAnalyzer(), new ModuleBoundaryAnalyzer()];
 
     public static CSharpCompilation Compile(params string[] sources) =>
         CSharpCompilation.Create("Probe",
@@ -38,9 +38,11 @@ public static class GeneratorHarness
         Generators().Select(GeneratorExtensions.AsSourceGenerator), parseOptions: ParseOptions,
         driverOptions: new GeneratorDriverOptions(IncrementalGeneratorOutputKind.None, trackIncrementalGeneratorSteps: true));
 
-    public static HarnessResult Run(params string[] sources)
+    public static HarnessResult Run(params string[] sources) => Run([], sources);
+
+    public static HarnessResult Run(MetadataReference[] references, params string[] sources)
     {
-        var driver = CreateDriver().RunGeneratorsAndUpdateCompilation(Compile(sources), out var output, out var diagnostics);
+        var driver = CreateDriver().RunGeneratorsAndUpdateCompilation(Compile(sources).AddReferences(references), out var output, out var diagnostics);
         // An analyzer that throws reports AD0001, which counts as a problem like any other.
         var analyzed = output.WithAnalyzers(Analyzers).GetAnalyzerDiagnosticsAsync().GetAwaiter().GetResult();
         return new HarnessResult(driver, output, diagnostics, analyzed);

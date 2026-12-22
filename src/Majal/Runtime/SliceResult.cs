@@ -16,4 +16,4 @@ public sealed record Unauthenticated
 public union SliceResult(Completed, Refused, Rejected, Unauthenticated);
 
 /// <summary>The body of the answer to a request that created an aggregate.</summary>
-public sealed record CreatedId(object Id);
+public sealed record CreatedId<TId>(TId Id);

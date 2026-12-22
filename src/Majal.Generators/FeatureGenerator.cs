@@ -25,7 +25,7 @@ internal sealed class FeatureTemplate(FeatureModel model) : BaseTemplate
         WriteLine("");
         using (Block($"partial class {model.Shape.Name}"))
         {
-            var kind = model.Endpoint is null ? $"SubscriberSlice<{model.InputType}>" : $"EndpointSlice<{model.InputType}>";
+            var kind = $"{(model.Trigger switch { TriggerKind.On => "Subscriber", TriggerKind.Reacts => "Reaction", _ => "Endpoint" })}Slice<{model.InputType}>";
             WriteLine("[global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]");
             using (Block($"public sealed class Slice : global::Majal.{kind}"))
             {
@@ -45,14 +45,15 @@ internal sealed class FeatureTemplate(FeatureModel model) : BaseTemplate
         WriteLine("");
         WriteLine($"public override string Route => {Names.Literal(endpoint.Route)};");
         WriteLine("");
+        WriteFacts(endpoint);
         if (endpoint.IsPublic)
         {
-            WriteLine("protected override bool IsPublic => true;");
+            WriteLine("public override bool IsPublic => true;");
             WriteLine("");
         }
         else
         {
-            WriteLine($"protected override bool Allows(global::Majal.SliceContext context) => {(endpoint.Policies.Count == 0 ? "false" : string.Join(" && ", endpoint.Policies.Select(p => $"context.Allows<{p}>()")))};");
+            WriteLine($"protected override bool Allows(global::Majal.SliceContext context) => {Allows(endpoint)};");
             WriteLine("");
         }
 
@@ -68,6 +69,49 @@ internal sealed class FeatureTemplate(FeatureModel model) : BaseTemplate
         {
             WriteReader($"private static {composite.Name}? {ReaderOf(composite)}(global::Majal.FieldReader input)", composite.Name, composite.Members);
         }
+    }
+
+    /// <summary>What documentation needs to know about the endpoint.</summary>
+    private void WriteFacts(EndpointModel endpoint)
+    {
+        if (endpoint.Fields.Count > 0)
+        {
+            var fields = endpoint.Fields.Select(f => $"new({Names.Literal(Names.Camel(f.Name))}, typeof({f.Type.Name}), {(f.IsRequired ? "true" : "false")})");
+            WriteLine($"public override global::System.Collections.Generic.IReadOnlyList<global::Majal.SliceField> Fields {{ get; }} = [{string.Join(", ", fields)}];");
+            WriteLine("");
+        }
+
+        var response = model.Result.Kind == ResultKind.Decision
+            ? model.ResponderType ?? (model is { Creates: true, Responder: null } ? $"global::Majal.CreatedId<{model.Result.IdType}>" : null)
+            : model.Result.ValueType;
+        if (response is not null)
+        {
+            WriteLine($"public override global::System.Type? ResponseType => typeof({response});");
+            WriteLine("");
+        }
+
+        if (model.Result.Kind == ResultKind.Decision && model.Creates)
+        {
+            WriteLine("public override bool Creates => true;");
+            WriteLine("");
+        }
+
+        if (model.Arguments.Any(a => a.Kind == ArgumentKind.Load))
+        {
+            WriteLine("public override bool Loads => true;");
+            WriteLine("");
+        }
+    }
+
+    /// <summary>
+    /// Policies about an aggregate are asked when it is loaded. One that nothing is loaded for allows nobody, and an optional
+    /// load is not enough: leaving out the id would get around the policy.
+    /// </summary>
+    private string Allows(EndpointModel endpoint)
+    {
+        var loaded = model.Arguments.Where(a => a.Load is { IsOptional: false }).Select(a => a.Load!.Aggregate).ToList();
+        if (endpoint.Policies.Count + endpoint.ResourcePolicies.Count == 0 || endpoint.ResourcePolicies.Any(p => !loaded.Contains(p.Resource))) return "false";
+        return endpoint.Policies.Count == 0 ? "true" : string.Join(" && ", endpoint.Policies.Select(p => $"context.Allows<{p}>()"));
     }
 
     private void WriteReader(string signature, string type, EquatableList<MemberFacts> fields)
@@ -91,7 +135,7 @@ internal sealed class FeatureTemplate(FeatureModel model) : BaseTemplate
         {
             ValueKind.ValueObject => $"input.ValueObject<{type.Name}, {type.Primitive}>({arguments})",
             ValueKind.Composite => $"input.Object<{type.Name}>({arguments}, {ReaderOf(type)})",
-            ValueKind.ValueList or ValueKind.NonEmptyList => $"input.{(type.Kind == ValueKind.ValueList ? "List" : "NonEmptyList")}<{type.Element!.Name}>({arguments}, static (reader, json, path) => {Item(type.Element)})",
+            ValueKind.ValueList or ValueKind.NonEmptyList or ValueKind.EntityList => $"input.{(type.Kind == ValueKind.ValueList ? "List" : type.Kind.ToString())}<{type.Element!.Name}>({arguments}, static (reader, json, path) => {Item(type.Element)})",
             _ => $"input.Scalar<{type.Name}>({arguments})",
         };
     }
@@ -115,10 +159,26 @@ internal sealed class FeatureTemplate(FeatureModel model) : BaseTemplate
                 var load = argument.Load!;
                 var version = load.VersionMember is null ? "null" : $"input.{Names.Member(load.VersionMember)}";
                 var state = load.State is null ? "null" : Names.Literal(load.State);
-                WriteLines($$"""
-                    var load_{{argument.Name}} = await context.LoadAsync<{{load.Aggregate}}, {{load.IdType}}, {{argument.Type}}>(input.{{Names.Member(load.IdMember)}}, {{version}}, {{Names.Literal(load.Name)}}, {{state}}, cancellationToken);
-                    if (!load_{{argument.Name}}.IsAccepted(out var loaded_{{argument.Name}}, out var refusal_{{argument.Name}})) return refusal_{{argument.Name}};
-                    """);
+                var type = argument.Type.TrimEnd('?');
+                var rules = model.Endpoint?.ResourcePolicies.Where(p => p.Resource == load.Aggregate).Select(p => $"context.Allows<{p.Name}, {load.Aggregate}>(aggregate)").ToList() ?? [];
+                var allows = rules.Count == 0 ? "null" : $"aggregate => {string.Join(" && ", rules)}";
+                if (!load.IsOptional)
+                {
+                    WriteLines($$"""
+                        var load_{{argument.Name}} = await context.LoadAsync<{{load.Aggregate}}, {{load.IdType}}, {{type}}>(input.{{Names.Member(load.IdMember)}}, {{version}}, {{Names.Literal(load.Name)}}, {{state}}, {{allows}}, cancellationToken);
+                        if (!load_{{argument.Name}}.IsAccepted(out var loaded_{{argument.Name}}, out var refusal_{{argument.Name}})) return refusal_{{argument.Name}};
+                        """);
+                    continue;
+                }
+
+                WriteLine($"{type}? loaded_{argument.Name} = null;");
+                using (Block($"if (input.{Names.Member(load.IdMember)} is {{ }} id_{argument.Name})"))
+                {
+                    WriteLines($$"""
+                        var load_{{argument.Name}} = await context.LoadAsync<{{load.Aggregate}}, {{load.IdType}}, {{type}}>(id_{{argument.Name}}, {{version}}, {{Names.Literal(load.Name)}}, {{state}}, {{allows}}, cancellationToken);
+                        if (!load_{{argument.Name}}.IsAccepted(out loaded_{{argument.Name}}, out var refusal_{{argument.Name}})) return refusal_{{argument.Name}};
+                        """);
+                }
             }
 
             var arguments = string.Join(", ", model.Arguments.Select(a => a.Kind switch
@@ -140,10 +200,25 @@ internal sealed class FeatureTemplate(FeatureModel model) : BaseTemplate
                     WriteLine($"object? result = {call};");
                     WriteLine(Return("result is null ? new global::Majal.Refused(\"not_found\", \"There is no such thing.\", global::Majal.RefusalKind.NotFound) : new global::Majal.Completed(result)"));
                     break;
+                case ResultKind.Refusal:
+                    WriteLine($"global::Majal.Refused? result = {call};");
+                    WriteLine(Return("result is { } refused ? refused : new global::Majal.Completed(null)"));
+                    break;
+                case ResultKind.Answer:
+                    WriteLine(Return($"global::Majal.SliceContext.Answered({call})"));
+                    break;
                 default:
+                    if (model.Result.IsOptional)
+                    {
+                        // Not a pattern: on a union it would look at what is inside.
+                        WriteLine($"var decided = {call};");
+                        WriteLine($"if (!decided.HasValue) {Return("new global::Majal.Completed(null)")}");
+                        call = "decided.Value";
+                    }
+
                     WriteLine($"var decision = context.Save<{model.Result.Aggregate}, {model.Result.IdType}, {model.Result.State}>({call});");
                     WriteLine($"if (!decision.IsAccepted(out var {(model.Responder is null && !model.Creates ? "_" : "saved")}, out var refusal)) {Return("refusal")}");
-                    var body = model.Responder is { } responder ? $"{_feature}.{responder}(saved)" : model.Creates ? "new global::Majal.CreatedId(saved.Id)" : "null";
+                    var body = model.Responder is { } responder ? $"{_feature}.{responder}(saved)" : model.Creates ? $"new global::Majal.CreatedId<{model.Result.IdType}>(saved.Id)" : "null";
                     WriteLine(Return($"new global::Majal.Completed({body}{(model.Creates ? ", Created: true" : "")})"));
                     break;
             }

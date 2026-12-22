@@ -22,6 +22,10 @@ partial class PayOrder
 
         public override string Route => "/orders/{id}/pay";
 
+        public override global::System.Collections.Generic.IReadOnlyList<global::Majal.SliceField> Fields { get; } = [new("id", typeof(global::Shop.OrderId), true), new("payment", typeof(global::Shop.PaymentId), true)];
+
+        public override bool Loads => true;
+
         protected override bool Allows(global::Majal.SliceContext context) => context.Allows<global::Shop.Anyone>();
 
         protected override global::Shop.PayOrder.Request? Read(global::Majal.FieldReader input)
@@ -33,7 +37,7 @@ partial class PayOrder
 
         protected override async global::System.Threading.Tasks.Task<global::Majal.SliceResult> HandleAsync(global::Shop.PayOrder.Request input, global::Majal.SliceContext context, global::System.Threading.CancellationToken cancellationToken)
         {
-            var load_order = await context.LoadAsync<global::Shop.Order, global::Shop.OrderId, global::Shop.Order.Open>(input.Id, null, "order", "open", cancellationToken);
+            var load_order = await context.LoadAsync<global::Shop.Order, global::Shop.OrderId, global::Shop.Order.Open>(input.Id, null, "order", "open", null, cancellationToken);
             if (!load_order.IsAccepted(out var loaded_order, out var refusal_order)) return refusal_order;
             var decision = context.Save<global::Shop.Order, global::Shop.OrderId, global::Shop.Order.Paid>(global::Shop.PayOrder.Handle(input, loaded_order));
             if (!decision.IsAccepted(out var _, out var refusal)) return refusal;

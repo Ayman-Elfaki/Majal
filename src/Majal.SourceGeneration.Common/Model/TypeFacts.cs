@@ -16,6 +16,12 @@ public enum ValueKind
 
     ValueList,
     NonEmptyList,
+
+    /// <summary>Entities in a table of their own.</summary>
+    EntityList,
+
+    /// <summary>Entities that are only ever added.</summary>
+    AppendOnly,
 }
 
 /// <summary>
@@ -32,6 +38,17 @@ public sealed record TypeFacts(
     public string NullableName => IsNullable ? Name + "?" : Name;
 
     public bool IsList => Kind is ValueKind.ValueList or ValueKind.NonEmptyList;
+
+    public bool HoldsEntities => Kind is ValueKind.EntityList or ValueKind.AppendOnly;
+
+    /// <summary>Whether it is a record with records or lists inside, or a list of those: too deep for columns, so stored as JSON.</summary>
+    public bool IsDeep => Kind == ValueKind.Composite ? Members.Any(m => m.Type.Kind is not (ValueKind.Scalar or ValueKind.ValueObject)) : IsList && Element!.IsDeep;
+
+    /// <summary>The id of an entity.</summary>
+    public TypeFacts? Id => Members.FirstOrDefault(m => m.Name == "Id")?.Type;
+
+    /// <summary>The row generated for an entity.</summary>
+    public string RowName => Name + "Row";
 
     /// <summary>This type and every type inside it.</summary>
     public IEnumerable<TypeFacts> Flatten()
@@ -62,6 +79,8 @@ public sealed record TypeFacts(
         {
             if (named.Name == "ValueList") return Facts(ValueKind.ValueList, element: Of(named.TypeArguments[0], path));
             if (named.Name == "NonEmptyList") return Facts(ValueKind.NonEmptyList, element: Of(named.TypeArguments[0], path));
+            if (named.Name == "EntityList") return Facts(ValueKind.EntityList, element: Of(named.TypeArguments[0], path));
+            if (named.Name == "AppendOnly") return Facts(ValueKind.AppendOnly, element: Of(named.TypeArguments[0], path));
         }
 
         if (!named.IsRecord || path.Contains(named, SymbolEqualityComparer.Default)) return Facts(ValueKind.Scalar);

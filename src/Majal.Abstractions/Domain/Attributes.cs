@@ -13,7 +13,32 @@ public sealed class StateAttribute(string name) : Attribute
 {
     /// <summary>The stored name. Renaming the type does not change it.</summary>
     public string Name { get; } = name;
+
+    /// <summary>
+    /// Leaves aggregates in this state out of queries, like deleted ones. Only a <c>[Load]</c> of exactly this state, a
+    /// repository and queries that say <c>IncludeHidden()</c> find them.
+    /// </summary>
+    public bool Hidden { get; set; }
 }
+
+/// <summary>
+/// A part of an aggregate with an identity of its own, on a <c>sealed partial record</c> whose data are its constructor
+/// parameters. An aggregate holds them in an <see cref="EntityList{T}"/> or an <see cref="AppendOnly{T}"/>.
+/// </summary>
+[AttributeUsage(AttributeTargets.Class, Inherited = false)]
+public sealed class EntityAttribute : Attribute;
+
+/// <summary>Stores who created and last changed the aggregate, and when. The columns are on its row, for queries.</summary>
+[AttributeUsage(AttributeTargets.Class, Inherited = false)]
+public sealed class AuditableAttribute : Attribute;
+
+/// <summary>
+/// The property that says whom an aggregate belongs to, like a branch or a tenant. Queries and repositories only see what is
+/// in the caller's <see cref="IScope{TKey}"/>. Without a value it belongs to all: everyone sees it, and only a caller who may
+/// see everything can save it.
+/// </summary>
+[AttributeUsage(AttributeTargets.Property)]
+public sealed class ScopeKeyAttribute : Attribute;
 
 /// <summary>A static method that starts an aggregate. Every one that others can call has to be marked.</summary>
 [AttributeUsage(AttributeTargets.Method)]
@@ -24,7 +49,7 @@ public sealed class FactoryAttribute : Attribute;
 public sealed class TransitionAttribute : Attribute;
 
 /// <summary>
-/// A parameterless method of an aggregate or one of its states that returns a <see cref="Refused"/> when the data does not
+/// A parameterless method of an aggregate, one of its states or an entity that returns a <see cref="Refused"/> when the data does not
 /// hold together, or <see langword="null"/>. It runs on every new state.
 /// </summary>
 [AttributeUsage(AttributeTargets.Method)]

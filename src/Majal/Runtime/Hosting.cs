@@ -1,4 +1,3 @@
-using System.Security.Claims;
 using Majal;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -63,6 +62,40 @@ namespace Majal
 
     internal delegate Task RunSubscriber(IServiceProvider services, IDomainEvent domainEvent, CancellationToken cancellationToken);
 
+    internal delegate Task<SliceResult> React(SliceContext context, IDomainEvent domainEvent, CancellationToken cancellationToken);
+
+    /// <summary>Which features react to which event before the commit.</summary>
+    internal sealed class EventReactions : IModuleVisitor
+    {
+        private readonly Dictionary<Type, List<React>> _byEvent = [];
+
+        public IReadOnlyList<React> Of(IDomainEvent domainEvent) => _byEvent.GetValueOrDefault(domainEvent.GetType()) ?? [];
+
+        void IModuleVisitor.Reaction<TSlice, TEvent>()
+        {
+            var slice = (ReactionSlice<TEvent>)(object)new TSlice();
+            if (!_byEvent.TryGetValue(typeof(TEvent), out var reactions)) _byEvent[typeof(TEvent)] = reactions = [];
+            reactions.Add((context, domainEvent, ct) => slice.HandleAsync((TEvent)domainEvent, context, ct));
+        }
+    }
+
+    /// <summary>
+    /// Registers the services that modules contain. What the application registered itself stays, so tests and hosts can
+    /// replace an adapter.
+    /// </summary>
+    internal sealed class ServiceRegistration(IServiceCollection services) : IModuleVisitor
+    {
+        void IModuleVisitor.Repository<TRepository, TImplementation>() => services.TryAddScoped<TRepository, TImplementation>();
+
+        void IModuleVisitor.Service<TService, TImplementation>(bool isSingleton)
+        {
+            var lifetime = isSingleton ? ServiceLifetime.Singleton : ServiceLifetime.Scoped;
+            services.TryAdd(new ServiceDescriptor(typeof(TImplementation), typeof(TImplementation), lifetime));
+            // An adapter of two ports is still one object.
+            if (typeof(TService) != typeof(TImplementation)) services.TryAdd(new ServiceDescriptor(typeof(TService), provider => provider.GetRequiredService<TImplementation>(), lifetime));
+        }
+    }
+
     /// <summary>Which features follow which event.</summary>
     internal sealed class EventSubscribers : IModuleVisitor
     {
@@ -76,7 +109,8 @@ namespace Majal
             if (!_byEvent.TryGetValue(typeof(TEvent), out var subscribers)) _byEvent[typeof(TEvent)] = subscribers = [];
             subscribers.Add(async (services, domainEvent, ct) =>
             {
-                var result = await slice.RunAsync((TEvent)domainEvent, new SliceContext(services, new ClaimsPrincipal(new ClaimsIdentity())), ct);
+                services.ActAsSystem();
+                var result = await slice.RunAsync((TEvent)domainEvent, new SliceContext(services, Caller.Nobody), ct);
                 if (result is Refused refused) throw new InvalidOperationException($"{slice.Name} was refused ({refused.Code}): {refused.Message}");
             });
         }
@@ -128,9 +162,16 @@ namespace Microsoft.Extensions.DependencyInjection
 
             var subscribers = new EventSubscribers();
             modules.Accept(subscribers);
+            var reactions = new EventReactions();
+            modules.Accept(reactions);
+            modules.Accept(new ServiceRegistration(services));
             services.AddLogging();
             services.AddSingleton(modules);
             services.AddSingleton(subscribers);
+            services.AddSingleton(reactions);
+            services.TryAddScoped<Caller>();
+            services.TryAddScoped<ICaller>(provider => provider.GetRequiredService<Caller>());
+            services.TryAddScoped<DomainEvents>();
             services.TryAddSingleton(TimeProvider.System);
             services.TryAddScoped<IEventOutbox, InProcessEventOutbox>();
             return services;

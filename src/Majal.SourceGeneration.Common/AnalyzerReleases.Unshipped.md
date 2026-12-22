@@ -22,6 +22,15 @@ MJ116 | Majal | Error | Row is written behind the aggregate's back
 MJ117 | Majal | Error | Marked method has the wrong signature
 MJ118 | Majal | Error | Attribute has no effect here
 MJ119 | Majal | Error | Method returns a state without a decision
+MJ120 | Majal | Error | Entity has the wrong shape
+MJ121 | Majal | Error | Entities are held the wrong way
+MJ122 | Majal | Error | Entity is held twice
+MJ123 | Majal | Warning | Event is not handled
+MJ124 | Majal | Error | Domain service takes infrastructure
+MJ125 | Majal | Error | Service cannot be registered
+MJ126 | Majal | Error | Repository has the wrong shape
+MJ127 | Majal | Error | Port has two adapters
+MJ128 | Majal | Error | Scope key is in the wrong place
 MJ150 | Majal | Hidden | Type can be made partial
 MJ200 | Majal | Error | Value type has the wrong shape
 MJ201 | Majal | Error | Id without a value
@@ -36,6 +45,12 @@ MJ307 | Majal | Error | Route parameter is not read
 MJ308 | Majal | Error | Endpoint is both public and guarded
 MJ309 | Majal | Error | Feature has several triggers
 MJ310 | Majal | Error | Cannot tell which version to check
+MJ311 | Majal | Error | Policy has nothing to decide about
+MJ312 | Majal | Error | Two endpoints have one name
+MJ313 | Majal | Error | Policy decides about something that is not an aggregate
 MJ400 | Majal | Error | Not in any module
 MJ401 | Majal | Error | Two modules own one namespace
 MJ402 | Majal | Error | Two modules have one name
+MJ403 | Majal | Error | Module uses another without saying so
+MJ404 | Majal | Error | Type is private to its module
+MJ405 | Majal | Error | Modules depend on each other

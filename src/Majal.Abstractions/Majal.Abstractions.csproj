@@ -11,4 +11,7 @@
     <PackageTags>DDD;Aggregate;State Machine;Vertical Slice;Source Generator</PackageTags>
     <IsPackable>true</IsPackable>
   </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Majal.EntityFrameworkCore" />
+  </ItemGroup>
 </Project>

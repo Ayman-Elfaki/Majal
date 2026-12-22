@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Majal;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
@@ -19,10 +20,18 @@ namespace Microsoft.AspNetCore.Builder
 
         private sealed class EndpointMapping(RouteGroupBuilder group) : IModuleVisitor
         {
+            private string? _module;
+
+            void IModuleVisitor.Module<TModule>() => _module = TModule.Name;
+
             void IModuleVisitor.Endpoint<TSlice>()
             {
                 var slice = (EndpointSlice)(object)new TSlice();
-                group.MapMethods(slice.Route, [slice.Method], http => SliceEndpoint.RunAsync(slice, http)).WithName(slice.Name);
+                group.MapMethods(slice.Route, [slice.Method], http => SliceEndpoint.RunAsync(slice, http))
+                    // Two modules can have a feature of the same name.
+                    .WithName($"{_module}_{slice.Name}")
+                    .WithTags(_module!)
+                    .WithMetadata(new SliceMetadata(slice));
             }
         }
     }
@@ -39,7 +48,8 @@ namespace Majal
         private static async Task<FieldReader> ReadAsync(HttpContext http)
         {
             JsonElement? body = null;
-            if (http.Request.HasJsonContentType())
+            // Some clients name the content type even when they send nothing.
+            if (http.Request.HasJsonContentType() && http.Features.Get<IHttpRequestBodyDetectionFeature>() is not { CanHaveBody: false })
             {
                 try
                 {

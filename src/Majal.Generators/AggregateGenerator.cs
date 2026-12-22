@@ -13,12 +13,12 @@ public sealed class AggregateGenerator : IIncrementalGenerator
         context.Emit(targets, m => $"{m.Shape.HintName}.Aggregate", m => new AggregateTemplate(m).TransformText());
         context.RegisterSourceOutput(targets, (output, target) =>
         {
-            if (target.Model is { } model) output.AddSource($"{model.Shape.HintName}.Row.g.cs", new RowTemplate(model).TransformText());
+            if (target.Model is { } model) output.AddSource($"{model.Shape.HintName}.Row.g.cs", new AggregateRowTemplate(model).TransformText());
         });
     }
 }
 
-internal sealed class AggregateTemplate(AggregateModel model) : BaseTemplate
+internal sealed class AggregateTemplate(AggregateModel model) : StoredTemplate
 {
     private readonly string _self = model.Shape.FullyQualifiedName;
     private readonly string _row = model.FullRowName;
@@ -67,8 +67,15 @@ internal sealed class AggregateTemplate(AggregateModel model) : BaseTemplate
         }
 
         var self = model.HasStates ? "virtual " : "";
-        var checks = model.Invariants.Select(i => $"next.{i}()").Concat(model.HasStates ? ["next.CheckState()"] : []);
+        if (model.States.Where(s => s.IsHidden).Select(s => s.TypeName).ToList() is { Count: > 0 } hidden)
+        {
+            WriteLine($"bool global::Majal.IAggregate<{model.Id.Name}>.IsHidden => this is {string.Join(" or ", hidden)};");
+            WriteLine("");
+        }
+
+        var checks = model.Invariants.Select(i => $"next.{i}()").Concat(ChecksOf(model.Properties, "next.")).Concat(model.HasStates ? ["next.CheckState()"] : []);
         var check = string.Join(" ?? ", checks);
+        if (check.Contains(" ?? ")) check = $"({check})";
         // A sealed type cannot be a constraint, and needs none.
         var state = model.HasStates ? "TState" : _self;
         WriteLines($$"""
@@ -84,7 +91,19 @@ internal sealed class AggregateTemplate(AggregateModel model) : BaseTemplate
                 {{(check.Length == 0 ? "" : $"{check} is {{ }} refusal ? refusal : ")}}new global::Majal.Accepted<{{state}}>(next, []);
 
             """);
+        if (model.HasStates)
+        {
+            WriteLines($$"""
+                /// <summary>Accepts a changed copy that stays in its state, for transitions that every state has.</summary>
+                private static global::Majal.Decision<{{_self}}> Stay({{_self}} next) => Decide(next);
+
+                """);
+        }
     }
+
+    /// <summary>The invariants of the entities in these properties.</summary>
+    private static IEnumerable<string> ChecksOf(IEnumerable<MemberFacts> properties, string owner) =>
+        properties.Where(p => p.Type.HoldsEntities).Select(p => $"global::Majal.EntityRows.Check({owner}{Names.Member(p.Name)})");
 
     private void WriteStart()
     {
@@ -107,7 +126,8 @@ internal sealed class AggregateTemplate(AggregateModel model) : BaseTemplate
         using (Block($"partial record {state.TypeName}"))
         {
             WriteStateMembers(state);
-            var checks = state.Invariants.Count == 0 ? "null" : string.Join(" ?? ", state.Invariants.Select(i => $"{i}()"));
+            var own = state.Invariants.Select(i => $"{i}()").Concat(ChecksOf(state.Properties, "")).ToList();
+            var checks = own.Count == 0 ? "null" : string.Join(" ?? ", own);
             WriteLines($$"""
 
                 public bool Equals({{state.TypeName}}? other) => base.Equals(({{_self}}?)other);
@@ -168,20 +188,13 @@ internal sealed class AggregateTemplate(AggregateModel model) : BaseTemplate
         {
             foreach (var state in model.States)
             {
-                var required = state.Properties.Where(p => !p.Type.IsNullable && _columns.Any(c => c.Name == p.Name && c.IsNullable));
+                var required = state.Properties.Where(p => !p.Type.IsNullable && _columns.Any(c => c.Name == p.Name && c.IsNullable && !c.Type.HoldsEntities));
                 WriteLine($"shape.State({string.Join(", ", new[] { state.StoredName }.Concat(required.Select(p => p.Name)).Select(Names.Literal))});");
             }
 
-            foreach (var type in _columns.SelectMany(c => c.Type.Flatten()).Append(model.Id).Select(t => t with { IsNullable = false }).Distinct())
-            {
-                if (type.Kind == ValueKind.ValueObject) WriteLine($"shape.ValueObject<{type.Name}, {type.Primitive}>();");
-                if (type.Kind == ValueKind.Composite) WriteLine($"shape.Composite<{type.Name}>();");
-            }
-
-            foreach (var column in _columns.Where(c => c.Type is { IsList: true, Element.Kind: ValueKind.Composite }))
-                WriteLine($"shape.CompositeList<{column.Type.Element!.Name}>({Names.Literal(column.Name)});");
-            foreach (var column in _columns.Where(c => c.Type is { IsList: true, Element.Kind: ValueKind.ValueObject }))
-                WriteLine($"shape.ValueObjectList<{column.Type.Element!.Name}, {column.Type.Element.Primitive}>({Names.Literal(column.Name)});");
+            foreach (var state in model.States.Where(s => s.IsHidden)) WriteLine($"shape.Hidden({Names.Literal(state.StoredName)});");
+            foreach (var key in model.ScopeKeys) WriteLine($"shape.ScopeKey<{model.Properties.First(p => p.Name == key).Type.Name}>({Names.Literal(key)});");
+            DescribeColumns(_columns, model.Id);
         }
 
         WriteLine("");
@@ -191,7 +204,7 @@ internal sealed class AggregateTemplate(AggregateModel model) : BaseTemplate
             static global::Majal.Lineage? {_map}.LineageOf({_self} aggregate) => aggregate._lineage;
 
             static {_self} {_map}.Continue({_self} aggregate, long version, global::Majal.Lineage lineage) =>
-                aggregate with {"{"} Version = version, _lineage = lineage {"}"};
+                aggregate with {"{"} Version = version, _lineage = lineage{History()} {"}"};
 
             """);
         WriteWrite();
@@ -212,6 +225,15 @@ internal sealed class AggregateTemplate(AggregateModel model) : BaseTemplate
             WriteLine("Row.SetVersion(row, version);");
             foreach (var column in _columns)
             {
+                if (column.Type.HoldsEntities)
+                {
+                    var name = Names.Member(column.Name);
+                    var value = column.IsShared ? $"aggregate.{name}"
+                        : $"aggregate switch {{ {string.Join(", ", model.States.Where(s => s.Properties.Any(p => p.Name == column.Name)).Select(s => $"{s.FullName} s => s.{name}"))}{(column.IsNullable ? ", _ => null" : "")} }}";
+                    WriteLine($"global::Majal.EntityRows.{(column.Type.Kind == ValueKind.EntityList ? "Write" : "Append")}<{EntityArguments(column.Type)}>(row.{name}, {value}{(column.Type.Kind == ValueKind.AppendOnly ? ", version" : "")});");
+                    continue;
+                }
+
                 if (column.IsShared)
                 {
                     WriteLine($"Row.Set{column.Name}(row, {ToRow(column, $"aggregate.{Names.Member(column.Name)}", column.Type.IsNullable)});");
@@ -226,10 +248,8 @@ internal sealed class AggregateTemplate(AggregateModel model) : BaseTemplate
         }
     }
 
-    private static string ToRow(ColumnModel column, string value, bool isNullable) =>
-        !column.Type.IsList ? value
-        : isNullable ? $"{value} is {{ }} v{column.Name} ? [.. v{column.Name}] : null"
-        : $"[.. {value}]";
+    /// <summary>Entries of a history are stored once, so the saved snapshot goes on without them.</summary>
+    private string History() => string.Concat(model.Properties.Where(p => p.Type.Kind == ValueKind.AppendOnly).Select(p => $", {Names.Member(p.Name)} = {p.Type.Name}.None"));
 
     private void WriteRead()
     {
@@ -251,112 +271,23 @@ internal sealed class AggregateTemplate(AggregateModel model) : BaseTemplate
         }
     }
 
-    private string FromRow(MemberFacts property)
-    {
-        if (property.Name == "Id") return "row.Id";
-        var column = _columns.Single(c => c.Name == property.Name);
-        var value = $"row.{Names.Member(property.Name)}";
-        var missing = $"throw Corrupt({Names.Literal($"it has no {Names.Camel(property.Name)}.")})";
-        var type = property.Type;
-        if (type.IsList)
-        {
-            var wrap = type.Kind == ValueKind.ValueList
-                ? "global::Majal.ValueList.From(items)"
-                : $"global::Majal.NonEmptyList<{type.Element!.NullableName}>.TryFrom(items) ?? {missing}";
-            return $"{value} is {{ }} items{property.Name} ? {wrap.Replace("items", "items" + property.Name)} : {(type.IsNullable ? "null" : missing)}";
-        }
-
-        return column.IsNullable && !type.IsNullable ? $"{value} ?? {missing}" : value;
-    }
+    private string FromRow(MemberFacts property) =>
+        property.Name == "Id" ? "row.Id" : FromRow(property, _columns.Single(c => c.Name == property.Name));
 
     private void WriteAccessors()
     {
         foreach (var state in model.States)
         {
-            WriteLine("[global::System.Runtime.CompilerServices.UnsafeAccessor(global::System.Runtime.CompilerServices.UnsafeAccessorKind.Constructor)]");
+            WriteLine(Accessor + "Constructor)]");
             WriteLine($"private static extern {state.FullName} New{state.TypeName}({Parameters(model.PropertiesOf(state))});");
             WriteLine("");
         }
 
-        WriteLine("/// <summary>The only way to write a row: its members are private.</summary>");
-        using (Block("private static class Row"))
-        {
-            WriteLine("[global::System.Runtime.CompilerServices.UnsafeAccessor(global::System.Runtime.CompilerServices.UnsafeAccessorKind.Constructor)]");
-            WriteLine($"public static extern {_row} New();");
-            WriteSetter("Id", model.Id.Name);
-            WriteSetter("State", "string");
-            WriteSetter("Version", "long");
-            foreach (var column in _columns) WriteSetter(column.Name, RowTemplate.TypeOf(column));
-        }
-    }
-
-    private void WriteSetter(string name, string type)
-    {
-        WriteLine("");
-        WriteLine($"[global::System.Runtime.CompilerServices.UnsafeAccessor(global::System.Runtime.CompilerServices.UnsafeAccessorKind.Method, Name = \"set_{name}\")]");
-        WriteLine($"public static extern void Set{name}({_row} row, {type} value);");
+        WriteAccessors("Row", _row, model.Id.Name, [("State", "string"), ("Version", "long")], _columns);
     }
 
     private static string Parameters(IEnumerable<MemberFacts> properties) =>
         string.Join(", ", properties.Select(p => $"{p.Type.NullableName} {Names.Variable(p.Name)}"));
 
     private static string Arguments(IEnumerable<MemberFacts> properties) => string.Join(", ", properties.Select(p => Names.Variable(p.Name)));
-}
-
-internal sealed class RowTemplate(AggregateModel model) : BaseTemplate
-{
-    public static string TypeOf(ColumnModel column) =>
-        (column.Type.IsList ? $"global::System.Collections.Generic.List<{column.Type.Element!.NullableName}>" : column.Type.Name) + (column.IsNullable ? "?" : "");
-
-    public override string TransformText()
-    {
-        WriteFileHeader();
-        if (model.Shape.Namespace is { } ns)
-        {
-            WriteLine($"namespace {ns};");
-            WriteLine("");
-        }
-
-        WriteLine($"/// <summary>How a <see cref=\"{model.Shape.Name}\"/> is stored, in any state. Query it for lists and reports; only the aggregate writes it.</summary>");
-        using (Block($"{model.Accessibility} sealed class {model.RowName} : global::Majal.IRow"))
-        {
-            WriteLine($"private {model.RowName}()");
-            WriteLine("{");
-            WriteLine("}");
-            Property("Id", model.Id.Name, "");
-            Property("State", "string", " = null!;");
-            Property("Version", "long", "");
-            foreach (var column in model.Columns())
-                Property(column.Name, TypeOf(column), column.IsNullable || (column.Type.IsValueType && !column.Type.IsList) ? "" : " = null!;");
-        }
-
-        if (model.HasStates) WriteQueries();
-        return ToString();
-    }
-
-    private void WriteQueries()
-    {
-        WriteLine("");
-        using (Block($"{model.Accessibility} static class {model.RowName}Queries"))
-        {
-            WriteLine($"/// <summary>The rows whose {model.Name} is in the state <typeparamref name=\"TState\"/>.</summary>");
-            WriteLine($"public static global::System.Linq.IQueryable<{model.RowName}> InState<TState>(this global::System.Linq.IQueryable<{model.RowName}> rows)");
-            PushIndent();
-            WriteLine($"where TState : {model.Shape.FullyQualifiedName}");
-            PopIndent();
-            WriteLine("{");
-            PushIndent();
-            foreach (var state in model.States)
-                WriteLine($"if (typeof(TState) == typeof({state.FullName})) return global::System.Linq.Queryable.Where(rows, row => row.State == {Names.Literal(state.StoredName)});");
-            WriteLine("return rows;");
-            PopIndent();
-            WriteLine("}");
-        }
-    }
-
-    private void Property(string name, string type, string initial)
-    {
-        WriteLine("");
-        WriteLine($"public {type} {Names.Member(name)} {{ get; private set; }}{initial}");
-    }
 }

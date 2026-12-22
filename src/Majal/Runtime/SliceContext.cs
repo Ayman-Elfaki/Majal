@@ -19,12 +19,19 @@ public sealed class SliceContext(IServiceProvider services, ClaimsPrincipal user
         where TPolicy : IPolicy =>
         ActivatorUtilities.GetServiceOrCreateInstance<TPolicy>(Services).Allows(User);
 
+    /// <summary>Whether the policy allows the caller on this aggregate.</summary>
+    public bool Allows<TPolicy, TAggregate>(TAggregate aggregate)
+        where TPolicy : IPolicy<TAggregate>
+        where TAggregate : class =>
+        ActivatorUtilities.GetServiceOrCreateInstance<TPolicy>(Services).Allows(User, aggregate);
+
     /// <summary>
-    /// The aggregate in the state <typeparamref name="TState"/>; refused when it does not exist, has changed since
-    /// <paramref name="expectedVersion"/>, or is in another state.
+    /// The aggregate in the state <typeparamref name="TState"/>; refused when it does not exist or is hidden, when the caller
+    /// may not use it, when it has changed since <paramref name="expectedVersion"/>, or when it is in another state.
     /// </summary>
+    /// <param name="allows">Asked first, so that a stranger does not learn the state from the refusal.</param>
     public async Task<Decision<TState>> LoadAsync<TAggregate, TId, TState>(TId id, long? expectedVersion, string name, string? state,
-        CancellationToken cancellationToken)
+        Func<TAggregate, bool>? allows, CancellationToken cancellationToken)
         where TAggregate : class, IAggregate<TId>
         where TId : notnull
         where TState : class, TAggregate
@@ -32,7 +39,8 @@ public sealed class SliceContext(IServiceProvider services, ClaimsPrincipal user
         var aggregate = await Service<IRepository<TAggregate, TId>>().FindAsync(id, cancellationToken);
         return aggregate switch
         {
-            null => new Refused($"{name}_not_found", $"There is no such {name.Replace('_', ' ')}.", RefusalKind.NotFound),
+            null or { IsHidden: true } when aggregate is not TState || typeof(TState) == typeof(TAggregate) => new Refused($"{name}_not_found", $"There is no such {name.Replace('_', ' ')}.", RefusalKind.NotFound),
+            _ when allows?.Invoke(aggregate) == false => Forbidden,
             _ when expectedVersion is { } version && aggregate.Version != version => Changed,
             TState found => new Accepted<TState>(found, []),
             _ => new Refused($"{name}_not_{state}", $"The {name.Replace('_', ' ')} is not {state?.Replace('_', ' ')}.", RefusalKind.Conflict),
@@ -44,6 +52,18 @@ public sealed class SliceContext(IServiceProvider services, ClaimsPrincipal user
         where TId : notnull
         where TState : class, TAggregate =>
         Service<IRepository<TAggregate, TId>>().Save(decision);
+
+    /// <summary>What the slice answers for the answer of a query.</summary>
+    public static SliceResult Answered<T>(Answer<T> answer)
+        where T : class => answer.Value switch
+    {
+        null => new Refused("not_found", "There is no such thing.", RefusalKind.NotFound),
+        Refused refused => refused,
+        Invalid invalid => new Rejected([invalid]),
+        var value => new Completed(value),
+    };
+
+    public static Refused Forbidden { get; } = new("forbidden", "You are not allowed to do this.", RefusalKind.Forbidden);
 
     /// <summary>Somebody else changed the aggregate first.</summary>
     public static Refused Changed { get; } =
