@@ -1,0 +1,67 @@
+using Majal.Tests.Infrastructure;
+using Microsoft.CodeAnalysis;
+
+namespace Majal.Tests;
+
+public sealed class GeneratorTests
+{
+    [Fact]
+    public void Generated_code_compiles_without_warnings_and_matches_its_snapshot()
+    {
+        var result = GeneratorHarness.Run(Shop.Domain, Shop.PayOrder);
+
+        result.AssertClean();
+        Snapshot.Match(result);
+    }
+
+    [Theory]
+    [InlineData("[Aggregate] public sealed partial record Note { public NoteId Id { get; private init; } }")]
+    [InlineData("[Aggregate] public sealed partial record Note { public NoteId Id { get; private init; } public string @class { get; private init; } public int? Count { get; private init; } public DayOfWeek Day { get; private init; } }")]
+    [InlineData("[Aggregate] public sealed partial record Note { public NoteId Id { get; private init; } public ValueList<string> Tags { get; private init; } public ValueList<NoteId>? Links { get; private init; } }")]
+    [InlineData("""
+        [Aggregate] public closed partial record Note
+        {
+            public NoteId Id { get; private init; }
+            [State("draft")] public sealed partial record Draft : Note { public string? Text { get; private init; } }
+            [State("sent")] public sealed partial record Sent : Note { public string Text { get; private init; } public int Count { get; private init; } }
+            [State("gone")] public sealed partial record Gone : Note;
+        }
+        """)]
+    public void Aggregates_of_every_shape_compile(string aggregate) =>
+        GeneratorHarness.Run("namespace Shop; [Id] public readonly partial record struct NoteId; " + aggregate).AssertClean();
+
+    [Theory]
+    [InlineData("[Get(\"/x\"), Public] public sealed record Request; [Handle] static int Handle(Request request) => 1;")]
+    [InlineData("[Get(\"/x\"), Public] public sealed record Request(int Page = 1, string? Search = null); [Handle] static Task<string?> Handle(Request request, CancellationToken ct) => Task.FromResult<string?>(null);")]
+    [InlineData("[Delete(\"/x\"), Public] public sealed record Request(Sku Sku); [Handle] static void Handle(Request request) { }")]
+    [InlineData("[Put(\"/x\"), Public] public sealed record Request(ValueList<Line> Lines, Line? One); [Handle] static Task Handle(Request request, IQueryable<OrderRow> orders) => Task.CompletedTask;")]
+    [InlineData("[Post(\"/x\"), Public] public sealed record Request(NonEmptyList<Line> Lines); [Handle] static async Task<Decision<Order.Open>> Handle(Request request) { await Task.Yield(); return Order.Place(request.Lines); }")]
+    [InlineData("[Post(\"/x\"), Public] public sealed record Request(OrderId Id); [Handle] static Decision<Order> Handle(Request request, [Load] Order order) => new Accepted<Order>(order, []);")]
+    [InlineData("public sealed record Happened(OrderId Id) : IDomainEvent; [On<Happened>] static void Handle(Happened happened) { }")]
+    public void Features_of_every_shape_compile(string members) =>
+        GeneratorHarness.Run(Shop.Domain, $"namespace Shop; [Feature] public static partial class Probe {{ {members} }}").AssertClean();
+
+    [Fact]
+    public void Error_codes_follow_the_stored_state_name_not_the_type_name()
+    {
+        var result = GeneratorHarness.Run(Shop.Domain.Replace("[State(\"open\")]", "[State(\"pending\")]"), Shop.PayOrder);
+
+        Assert.Contains("\"order\", \"pending\", cancellationToken", result.GeneratedTrees.Single(t => t.FilePath.EndsWith("PayOrder.Slice.g.cs")).ToString());
+    }
+
+    [Fact]
+    public void Editing_one_aggregate_reads_only_that_one_again()
+    {
+        const string first = "namespace Shop; [Id] public readonly partial record struct AId; [Aggregate] public sealed partial record A { public AId Id { get; private init; } }";
+        const string second = "namespace Shop; [Id] public readonly partial record struct BId; [Aggregate] public sealed partial record B { public BId Id { get; private init; } }";
+        var compilation = GeneratorHarness.Compile(first, second);
+        var driver = GeneratorHarness.CreateDriver().RunGenerators(compilation, TestContext.Current.CancellationToken);
+
+        var edited = GeneratorHarness.Compile(first, second.Replace("public BId Id", "public int Size { get; private init; } public BId Id"));
+        driver = driver.RunGenerators(compilation.ReplaceSyntaxTree(compilation.SyntaxTrees[1], edited.SyntaxTrees[1]), TestContext.Current.CancellationToken);
+
+        var outputs = driver.GetRunResult().Results[0].TrackedOutputSteps.SelectMany(s => s.Value).SelectMany(s => s.Outputs).Select(o => o.Reason).ToList();
+        Assert.Contains(IncrementalStepRunReason.Modified, outputs);
+        Assert.Contains(IncrementalStepRunReason.Cached, outputs);
+    }
+}

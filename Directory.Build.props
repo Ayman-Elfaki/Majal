@@ -1,6 +1,6 @@
 <Project>
     <PropertyGroup>
-        <PackageVersion>2.0.0-alpha.78</PackageVersion>
+        <PackageVersion>4.0.0-alpha.1</PackageVersion>
         <IsPackable Condition="'$(IsPackable)' == ''">false</IsPackable>
         <Authors>Ayman Elfaki</Authors>
         <RepositoryType>git</RepositoryType>

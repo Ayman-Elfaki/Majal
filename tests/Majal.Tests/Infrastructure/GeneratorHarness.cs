@@ -1,9 +1,5 @@
 using System.Collections.Immutable;
-using Majal.Generators.Collections;
-using Majal.Generators.Domain;
-using Majal.Generators.Scopes;
-using Majal.Generators.StateMachines;
-using Majal.Generators.ValueObjects;
+using Majal.Generators;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 
@@ -15,74 +11,44 @@ namespace Majal.Tests.Infrastructure;
 /// </summary>
 public static class GeneratorHarness
 {
+    private const string Usings = "using System; using System.Collections.Generic; using System.Linq; using System.Threading; using System.Threading.Tasks; using Majal;\n";
+
     private static readonly CSharpParseOptions ParseOptions = new(LanguageVersion.Preview);
 
     private static readonly Lazy<ImmutableArray<MetadataReference>> References = new(() =>
-    {
-        var platform = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!)
-            .Split(Path.PathSeparator)
-            .Where(p => Path.GetFileName(p).StartsWith("System.", StringComparison.Ordinal) ||
-                        Path.GetFileName(p) is "netstandard.dll" or "mscorlib.dll");
-
-        return [
-            ..platform.Select(p => (MetadataReference)MetadataReference.CreateFromFile(p)),
-            MetadataReference.CreateFromFile(typeof(EntityAttribute).Assembly.Location)
-        ];
-    });
-
-    /// <summary>Per-target generators in the Majal package.</summary>
-    public static IIncrementalGenerator[] CoreGenerators() =>
     [
-        new DomainEntityGenerator(), new ValueObjectGenerator(), new ScopeKeyGenerator(),
-        new StateMachineGenerator(), new EncapsulatedGenerator()
-    ];
+        .. ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator)
+            .Where(p => Path.GetFileName(p) is var name && (name.StartsWith("System.", StringComparison.Ordinal) || name is "netstandard.dll" or "Majal.dll" or "Majal.Abstractions.dll"))
+            .Select(p => (MetadataReference)MetadataReference.CreateFromFile(p)),
+    ]);
+
+    public static IIncrementalGenerator[] Generators() =>
+        [new AggregateGenerator(), new ValueObjectGenerator(), new FeatureGenerator(), new ModuleGenerator()];
 
     public static CSharpCompilation Compile(params string[] sources) =>
-        CSharpCompilation.Create(
-            "Probe",
-            sources.Select((s, i) => CSharpSyntaxTree.ParseText(s, ParseOptions, path: $"Source{i}.cs")),
+        CSharpCompilation.Create("Probe",
+            sources.Select((s, i) => CSharpSyntaxTree.ParseText(Usings + s, ParseOptions, path: $"Source{i}.cs")),
             References.Value,
-            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary,
-                nullableContextOptions: NullableContextOptions.Enable));
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
 
-    public static GeneratorDriver CreateDriver(params IIncrementalGenerator[] generators) =>
-        CSharpGeneratorDriver.Create(
-            generators.Select(GeneratorExtensions.AsSourceGenerator),
-            parseOptions: ParseOptions,
-            driverOptions: new GeneratorDriverOptions(IncrementalGeneratorOutputKind.None,
-                trackIncrementalGeneratorSteps: true));
+    public static GeneratorDriver CreateDriver() => CSharpGeneratorDriver.Create(
+        Generators().Select(GeneratorExtensions.AsSourceGenerator), parseOptions: ParseOptions,
+        driverOptions: new GeneratorDriverOptions(IncrementalGeneratorOutputKind.None, trackIncrementalGeneratorSteps: true));
 
-    public static HarnessResult Run(string source, params IIncrementalGenerator[] generators) =>
-        Run([source], generators);
-
-    public static HarnessResult Run(string[] sources, params IIncrementalGenerator[] generators)
+    public static HarnessResult Run(params string[] sources)
     {
-        if (generators.Length == 0) generators = CoreGenerators();
-
-        var driver = CreateDriver(generators)
-            .RunGeneratorsAndUpdateCompilation(Compile(sources), out var output, out var generatorDiagnostics);
-
-        return new HarnessResult(driver, output, generatorDiagnostics);
+        var driver = CreateDriver().RunGeneratorsAndUpdateCompilation(Compile(sources), out var output, out var diagnostics);
+        return new HarnessResult(driver, output, diagnostics);
     }
 }
 
-public sealed record HarnessResult(
-    GeneratorDriver Driver,
-    Compilation Output,
-    ImmutableArray<Diagnostic> GeneratorDiagnostics)
+public sealed record HarnessResult(GeneratorDriver Driver, Compilation Output, ImmutableArray<Diagnostic> GeneratorDiagnostics)
 {
-    public GeneratorDriverRunResult RunResult => Driver.GetRunResult();
+    public IEnumerable<SyntaxTree> GeneratedTrees => Driver.GetRunResult().GeneratedTrees;
 
-    public IEnumerable<SyntaxTree> GeneratedTrees => RunResult.GeneratedTrees;
+    /// <summary>Errors and warnings after the generated code was added, those of the generators included.</summary>
+    public IReadOnlyList<Diagnostic> Problems =>
+        [.. GeneratorDiagnostics, .. Output.GetDiagnostics().Where(d => d.Severity >= DiagnosticSeverity.Warning)];
 
-    /// <summary>Errors in the compilation after the generated code was added.</summary>
-    public IReadOnlyList<Diagnostic> CompilationErrors => Output.GetDiagnostics()
-        .Where(d => d.Severity == DiagnosticSeverity.Error)
-        .ToList();
-
-    public string Generated(string fileNameEnd) =>
-        GeneratedTrees.Single(t => t.FilePath.EndsWith(fileNameEnd, StringComparison.Ordinal)).ToString();
-
-    public string Describe() => string.Join(Environment.NewLine,
-        GeneratorDiagnostics.Concat(CompilationErrors).Select(d => d.ToString()));
+    public void AssertClean() => Assert.True(Problems.Count == 0, string.Join(Environment.NewLine, Problems));
 }

@@ -19,7 +19,7 @@ public readonly record struct LocationInfo(string FilePath, TextSpan Span, LineP
     public static LocationInfo? From(ISymbol symbol) => From(symbol.Locations.FirstOrDefault());
 }
 
-/// <summary>An equatable diagnostic for pipeline models; reported by <see cref="FeaturePipeline"/>.</summary>
+/// <summary>An equatable diagnostic for pipeline models; reported by <see cref="Targets"/>.</summary>
 public readonly record struct DiagnosticInfo(
     DiagnosticDescriptor Descriptor,
     LocationInfo? Location,
@@ -31,19 +31,4 @@ public readonly record struct DiagnosticInfo(
     public Diagnostic ToDiagnostic() =>
         Diagnostic.Create(Descriptor, Location?.ToLocation() ?? Microsoft.CodeAnalysis.Location.None,
             Arguments.Cast<object>().ToArray());
-}
-
-/// <summary>What a feature extracted from one target: a model to emit, diagnostics to report, or both.</summary>
-public readonly record struct Extracted<TModel>(TModel? Model, EquatableList<DiagnosticInfo> Diagnostics)
-    where TModel : struct
-{
-    public static implicit operator Extracted<TModel>(TModel model) => new(model, new EquatableList<DiagnosticInfo>([]));
-
-    public static Extracted<TModel> Skip { get; } = new(null, new EquatableList<DiagnosticInfo>([]));
-
-    public static Extracted<TModel> Report(DiagnosticInfo diagnostic) =>
-        new(null, new EquatableList<DiagnosticInfo>([diagnostic]));
-
-    public Extracted<TResult> Select<TResult>(Func<TModel, TResult> map) where TResult : struct =>
-        new(Model is { } model ? map(model) : null, Diagnostics);
 }

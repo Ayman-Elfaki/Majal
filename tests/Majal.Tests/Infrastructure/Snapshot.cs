@@ -5,7 +5,7 @@ namespace Majal.Tests.Infrastructure;
 
 /// <summary>
 /// File-based snapshots of generated code. Each generated file is compared with
-/// <c>Snapshots/Verified/{test}/{hint name}</c>, which is committed so a template change shows up as a diff.
+/// <c>Verified/{test}/{hint name}</c>, which is committed so a template change shows up as a diff.
 /// Set <c>MAJAL_UPDATE_SNAPSHOTS=1</c> to rewrite the files after an intended change; a missing file is written and the
 /// test fails once, so new snapshots are always looked at.
 /// </summary>
