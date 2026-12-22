@@ -218,6 +218,8 @@ public sealed class BreadthTests
     [InlineData("MJ404", "using static Stock.Hidden; " + Uses + "public static class Probe { public static int F() => Count; }")]
     [InlineData("MJ404", Uses + "public sealed record Probe(IRepository<Stock.Bin, Stock.BinId> Bins);")]
     [InlineData("MJ404", Uses + "public static class Probe { public static object F() => typeof(LoadAttribute<Stock.OnShelf>); }")]
+    [InlineData("MJ404", Uses + "[Feature] public static partial class F { [Get(\"/f\"), Public] public sealed record Request(Stock.ShelfId Shelf); [Handle] static int Handle(Request r, [Load<Stock.OnShelf>] Stock.Bin bin) => 1; }")]
+    [InlineData("MJ404", Uses + "public static class Probe { static int F([Load<Stock.OnShelf>] int x) => x; }")]
     [InlineData("MJ403", "namespace Sales; [Module(\"sales\")] public sealed partial class SalesModule; public sealed record Probe(Stock.BinId Bin);")]
     [InlineData("MJ405", "namespace A; [Module(\"a\"), DependsOn<B.BModule>] public sealed partial class AModule; } namespace B { [Module(\"b\"), DependsOn<A.AModule>] public sealed partial class BModule;", "blocks")]
     [InlineData("MJ405", "namespace A; [Module(\"a\"), DependsOn<AModule>] public sealed partial class AModule;")]

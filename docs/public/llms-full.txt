@@ -1303,7 +1303,8 @@ The type of the parameter says what you need, as with a plain [`[Load]`](https:/
 | Several in this state | An exception | An exception |
 
 Those in other states are no obstacle: the valid one is found next to any number of used ones. But two valid ones are a mistake
-in the specification, which has to mean one. Where that matters, let a unique index make sure of it.
+in the specification, which has to mean one. Where that matters, let a unique index make sure of it. A parameter of the type
+`Coupon` takes any state, so there all of them count.
 
 With an optional parameter, a feature goes on with what is there, or starts it. As it may have been there, the
 [answer](https://ayman-elfaki.github.io/Majal/application/endpoints) is never 201. Give it a `[Respond]` method when the client needs the id.

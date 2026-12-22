@@ -233,6 +233,21 @@ public abstract class SpecificationTests(VenueApp venue)
     }
 
     [Fact]
+    public async Task Its_values_are_parameters_so_one_query_serves_them_all()
+    {
+        var (first, second) = (await CommandAsync("Ann"), await CommandAsync("Ben"));
+
+        Assert.Equal(first, second);
+        Assert.DoesNotContain("Ann", first);
+
+        Task<string> CommandAsync(string guest) => venue.AsSystem(s =>
+        {
+            using var command = s.GetRequiredService<IQueryable<TabRow>>().Where(new TabOf(BranchId.New(), GuestName.Create(guest))).CreateDbCommand();
+            return Task.FromResult(command.CommandText);
+        });
+    }
+
+    [Fact]
     public async Task What_is_found_is_as_this_unit_of_work_last_saved_it()
     {
         await GivenAsync(Open("Ann"));
