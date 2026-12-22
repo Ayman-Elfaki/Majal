@@ -8,8 +8,11 @@
     <IsRoslynComponent>true</IsRoslynComponent>
     <EnforceExtendedAnalyzerRules>true</EnforceExtendedAnalyzerRules>
     <IsPackable>false</IsPackable>
+    <!-- The compiler loads analyzers from files, so Cronos has to lie next to them. -->
+    <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
   </PropertyGroup>
   <ItemGroup>
+    <PackageReference Include="Cronos" PrivateAssets="All" />
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" PrivateAssets="All" />
     <ProjectReference Include="..\Majal.SourceGeneration.Common\Majal.SourceGeneration.Common.csproj" PrivateAssets="All" />
   </ItemGroup>

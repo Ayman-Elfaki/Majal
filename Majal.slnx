@@ -18,6 +18,7 @@
     <Project Path="src/Majal.EntityFrameworkCore/Majal.EntityFrameworkCore.csproj" />
     <Project Path="src/Majal.Generators/Majal.Generators.csproj" />
     <Project Path="src/Majal.SourceGeneration.Common/Majal.SourceGeneration.Common.csproj" />
+    <Project Path="src/Majal.Wolverine/Majal.Wolverine.csproj" />
     <Project Path="src/Majal/Majal.csproj" />
   </Folder>
   <Folder Name="/tests/">

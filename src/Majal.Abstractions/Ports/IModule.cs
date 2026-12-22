@@ -40,6 +40,12 @@ public interface IModuleVisitor
     {
     }
 
+    void Job<TSlice, TJob>()
+        where TSlice : class, new()
+        where TJob : class, IJob
+    {
+    }
+
     void Reaction<TSlice, TEvent>()
         where TSlice : class, new()
         where TEvent : IDomainEvent

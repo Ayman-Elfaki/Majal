@@ -30,9 +30,7 @@ public abstract class OrderApiTests(ShopApp shop)
         Assert.Equal(payment, stored.GetProperty("payment").GetProperty("id").GetGuid());
         Assert.Equal("ABC-1", stored.GetProperty("lines")[0].GetProperty("sku").GetString());
 
-        await using var scope = shop.Services.CreateAsyncScope();
-        var receipts = await scope.ServiceProvider.GetRequiredService<IQueryable<ReceiptRow>>().ToListAsync(Ct);
-        Assert.Equal(25m, Assert.Single(receipts, r => r.Order.Value == id).Amount.Value);
+        Assert.Equal(25m, Assert.Single(await ReceiptsAsync(id)).Amount.Value);
     }
 
     [Fact]
@@ -145,9 +143,19 @@ public abstract class OrderApiTests(ShopApp shop)
 
         Assert.Single(answers, a => a.Status == HttpStatusCode.OK);
         Assert.Equal(7, answers.Count(a => a.Status == HttpStatusCode.Conflict));
-        await using var scope = shop.Services.CreateAsyncScope();
-        var receipts = await scope.ServiceProvider.GetRequiredService<IQueryable<ReceiptRow>>().ToListAsync(Ct);
-        Assert.Single(receipts, r => r.Order.Value == id);
+        Assert.Single(await ReceiptsAsync(id));
+    }
+
+    /// <summary>The receipts of an order, once the first one is there: it follows in the background.</summary>
+    private async Task<List<ReceiptRow>> ReceiptsAsync(Guid order)
+    {
+        for (var attempt = 0; ; attempt++)
+        {
+            await using var scope = shop.Services.CreateAsyncScope();
+            var receipts = (await scope.ServiceProvider.GetRequiredService<IQueryable<ReceiptRow>>().ToListAsync(Ct)).Where(r => r.Order.Value == order).ToList();
+            if (receipts.Count > 0 || attempt == 200) return receipts;
+            await Task.Delay(50, Ct);
+        }
     }
 
     private async Task<Guid> PlaceAsync()

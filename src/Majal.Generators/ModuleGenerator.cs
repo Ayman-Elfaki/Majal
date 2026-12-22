@@ -21,6 +21,7 @@ public sealed class ModuleGenerator : IIncrementalGenerator
             ? new ModuleItem(m.Shape.Namespace ?? "", m.Trigger switch
             {
                 TriggerKind.On => $"visitor.Subscriber<{m.Shape.FullyQualifiedName}.Slice, {m.InputType}>();",
+                TriggerKind.Job => $"visitor.Job<{m.Shape.FullyQualifiedName}.Slice, {m.InputType}>();",
                 TriggerKind.Reacts => $"visitor.Reaction<{m.Shape.FullyQualifiedName}.Slice, {m.InputType}>();",
                 _ => $"visitor.Endpoint<{m.Shape.FullyQualifiedName}.Slice>();",
             })

@@ -111,7 +111,7 @@ public static class MajalDiagnostics
         "This makes a '{0}' that identifies nothing; use '{0}.New()', or '{0}?' when there may be none");
 
     public static readonly DiagnosticDescriptor NoHandler = Error("MJ300", "Feature has no single handler",
-        "Feature '{0}' needs exactly one static method marked [Handle] with an endpoint request, or one marked [On<TEvent>] or [Reacts<TEvent>]");
+        "Feature '{0}' needs exactly one static method marked [Handle] with an endpoint request or a [Job], or one marked [On<TEvent>] or [Reacts<TEvent>]");
 
     public static readonly DiagnosticDescriptor Unguarded = Error("MJ301", "Endpoint does not say who may use it",
         "Request '{0}' needs [Authorize<TPolicy>], or [Public] when anyone may send it");
@@ -138,7 +138,7 @@ public static class MajalDiagnostics
         "Request '{0}' has [Public] and [Authorize<TPolicy>]; keep one (until then only the policies count)");
 
     public static readonly DiagnosticDescriptor SeveralTriggers = Error("MJ309", "Feature has several triggers",
-        "Feature '{0}' needs exactly one trigger, a request with one verb, one [On<TEvent>] or one [Reacts<TEvent>]; the others are ignored");
+        "Feature '{0}' needs exactly one trigger, a request with one verb, one [Job], one [On<TEvent>] or one [Reacts<TEvent>]; the others are ignored");
 
     public static readonly DiagnosticDescriptor LoadVersion = Error("MJ310", "Cannot tell which version to check",
         "'{0}' has no property '{1}' that holds a version, a 'long' or 'long?'");
@@ -146,11 +146,23 @@ public static class MajalDiagnostics
     public static readonly DiagnosticDescriptor PolicyWithoutResource = Error("MJ311", "Policy has nothing to decide about",
         "'{0}' decides about '{1}', so '{2}' has to [Load] one into its handler, by an id that is not optional; until then nobody is allowed");
 
-    public static readonly DiagnosticDescriptor SameFeatureName = Error("MJ312", "Two endpoints have one name",
-        "Module '{0}' has two features named '{1}', which would be one operation to its clients; rename one");
+    public static readonly DiagnosticDescriptor SameFeatureName = Error("MJ312", "Two features have one name",
+        "Module '{0}' has two features named '{1}', which would be one operation to its clients, or share the work that waits for them; rename one");
 
     public static readonly DiagnosticDescriptor PolicyResource = Error("MJ313", "Policy decides about something that is not an aggregate",
         "Policy '{0}' decides about '{1}', which is not an [Aggregate]; a state is only looked at once the caller is allowed");
+
+    public static readonly DiagnosticDescriptor JobShape = Error("MJ314", "Job input is not a record",
+        "Job input '{0}' must be a 'partial record' that is a class and has no type parameters");
+
+    public static readonly DiagnosticDescriptor NotQueueable = Error("MJ315", "Input cannot wait in a queue",
+        "'{0}' runs in the background, so its input waits as JSON, but '{1}.{2}' is of type '{3}'; use simple values, value objects, ids, entities, positional records of only those, and a ValueList<T>, NonEmptyList<T> or EntityList<T> of any of them without null items, all as constructor parameters");
+
+    public static readonly DiagnosticDescriptor BadSchedule = Error("MJ316", "Job cannot run on its schedule",
+        "Job '{0}' cannot run by itself: {1}");
+
+    public static readonly DiagnosticDescriptor GetSchedules = Error("MJ317", "GET asks for work in the background",
+        "'{0}' answers GET, which commits nothing, so its jobs would never go out; use another method");
 
     public static readonly DiagnosticDescriptor OutsideModule = Error("MJ400", "Not in any module",
         "'{0}' is in the namespace of no [Module], so the application would not have it");

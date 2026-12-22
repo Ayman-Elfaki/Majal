@@ -9,7 +9,7 @@ and `samples/EShop.Web` still describe 2.x until the redesign is finished.
 ```bash
 dotnet build Majal.slnx -warnaserror
 dotnet test tests/Majal.Tests              # generators, snapshots, programs that must not compile
-dotnet test tests/Majal.FunctionalTests    # the sample and the Fit module, on SQLite and PostgreSQL (needs Docker)
+dotnet test tests/Majal.FunctionalTests    # the sample, Fit and Depot modules, on SQLite and PostgreSQL (needs Docker)
 ```
 
 Accept an intended change of generated code with `MAJAL_UPDATE_SNAPSHOTS=1 dotnet test tests/Majal.Tests`.
@@ -17,14 +17,18 @@ Accept an intended change of generated code with `MAJAL_UPDATE_SNAPSHOTS=1 dotne
 ## Layout
 
 - `src/Majal.Abstractions`: attributes, `Decision<T>`, value types, ports. The BCL only.
-- `src/Majal`: the slice pipeline, `FieldReader`, modules and hosting. Its package carries the generators.
+- `src/Majal`: the slice pipeline, `FieldReader`, modules, hosting and the in-memory runner for background work. Its
+  package carries the generators, and Cronos.dll next to them for the check of cron expressions.
 - `src/Majal.SourceGeneration.Common/Model`: what generators read from the source. `src/Majal.Generators`: what they write.
 - `src/Majal.Generators/Analyzers`: checks on declarations and on usage. `src/Majal.CodeFixes`: quick fixes, apart because the
   compiler loads analyzers without the editor libraries.
 - `src/Majal.EntityFrameworkCore`, `src/Majal.AspNetCore`: integrations, each an `IModuleVisitor` over the modules.
+- `src/Majal.Wolverine`: background work stored with the commit. It uses hand-written message handlers and an
+  `IEnvelopeTransaction` of its own, so neither Wolverine's code generation nor its EF Core package is needed.
 - `samples/EShop`: the sample, which the functional tests run.
 - `tests/Majal.FunctionalTests/Fit`: orders, stock and coupons of a real booking system in the DSL. A new domain feature
   has to be of use there first, and to survive a round trip on both databases.
+- `tests/Majal.FunctionalTests/Depot`: what background work promises, as one suite for every runner.
 
 ## Design rules
 
@@ -46,7 +50,12 @@ Accept an intended change of generated code with `MAJAL_UPDATE_SNAPSHOTS=1 dotne
 - **The caller's scope is a query filter** that reads `ICaller` and `IScope<TKey>` from the context it runs in: the EF Core
   model is shared, so a value captured in a filter would be the first caller's for everybody. Saving checks it again.
 - **A reaction acts for the user but as the application** (`[Reacts<TEvent>]`): in the same commit, outside the caller's
-  scope. A refusal undoes the whole slice. `[On<TEvent>]` runs after the commit, as the application.
+  scope. A refusal undoes the whole slice.
+- **Background work** (`[On<TEvent>]` and `[Job]`) runs as the application, each feature for itself, at least once. It goes
+  out with the commit and only then: publishing follows `SliceRun.IsCommitted`, not the answer of the slice. A refusal is
+  its answer and is logged; an exception runs it again (`RetryAfter`), a lost race at once; what is committed never runs
+  again. A new runner implements `IOutbox` and has to pass the Depot suite.
+- **Waiting work is stored as `{module}.{Feature}`** with its input as JSON, so both are a contract with the last release.
 - **A policy about an aggregate** (`IPolicy<Order>`) is asked after the load and before the state or version is looked at. When
   nothing is loaded for sure, nobody is allowed.
 - Do not test a nullable union with a pattern like `{ }`: it looks at the value inside. Use `HasValue`.

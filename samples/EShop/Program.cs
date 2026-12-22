@@ -1,15 +1,22 @@
 using EShop;
 using EShop.Sales;
 using Microsoft.EntityFrameworkCore;
+using Wolverine.Postgresql;
 
 var builder = WebApplication.CreateBuilder(args);
 var connection = builder.Configuration.GetConnectionString("Shop") ?? "Data Source=shop.db";
 
+var isPostgres = connection.StartsWith("Host=");
+
 builder.Services.AddDemoAuthentication();
-builder.Services.AddMajal(majal => majal
-    .Module<SalesModule>()
-    .UseEntityFrameworkCore<ShopDb>(db => _ = connection.StartsWith("Host=") ? db.UseNpgsql(connection) : db.UseSqlite(connection))
-    .UseOpenApi());
+builder.Services.AddMajal(majal =>
+{
+    majal.Module<SalesModule>()
+        .UseEntityFrameworkCore<ShopDb>(db => _ = isPostgres ? db.UseNpgsql(connection) : db.UseSqlite(connection))
+        .UseOpenApi();
+    // Without it, jobs and subscribers run in memory, and a restart forgets those that wait.
+    if (isPostgres) majal.UseWolverine(wolverine => wolverine.PersistMessagesWithPostgresql(connection));
+});
 
 var app = builder.Build();
 await using (var scope = app.Services.CreateAsyncScope())

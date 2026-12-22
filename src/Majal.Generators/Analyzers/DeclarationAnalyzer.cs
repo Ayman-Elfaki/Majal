@@ -18,6 +18,7 @@ public sealed class DeclarationAnalyzer : DiagnosticAnalyzer
         MajalDiagnostics.RouteParameter, MajalDiagnostics.PublicAndGuarded, MajalDiagnostics.SeveralTriggers, MajalDiagnostics.OutsideModule, MajalDiagnostics.SharedNamespace, MajalDiagnostics.SharedModuleName,
         MajalDiagnostics.EntityShared, MajalDiagnostics.Unhandled, MajalDiagnostics.ImpureService, MajalDiagnostics.PortTwice, MajalDiagnostics.ScopeKeyShape,
         MajalDiagnostics.PolicyWithoutResource, MajalDiagnostics.SameFeatureName, MajalDiagnostics.PolicyResource,
+        MajalDiagnostics.NotQueueable, MajalDiagnostics.BadSchedule, MajalDiagnostics.GetSchedules,
     ];
 
     public override void Initialize(AnalysisContext context)
@@ -52,6 +53,9 @@ public sealed class DeclarationAnalyzer : DiagnosticAnalyzer
             context.Report(MajalDiagnostics.UselessAttribute, type, "State", type.Name, "on a record nested in an [Aggregate]");
         if (FeatureModel.EndpointOf(type) is { } endpoint && !(type.ContainingType?.HasMajalAttribute("FeatureAttribute") ?? false))
             context.Report(MajalDiagnostics.UselessAttribute, type, endpoint.AttributeClass!.Name.Replace("Attribute", ""), type.Name, "on a record nested in a [Feature]");
+
+        if (FeatureModel.JobOf(type) is not null && !(type.ContainingType?.HasMajalAttribute("FeatureAttribute") ?? false))
+            context.Report(MajalDiagnostics.UselessAttribute, type, "Job", type.Name, "on a record nested in a [Feature]");
 
         if (type.HasMajalAttribute("AuditableAttribute") && !isAggregate) context.Report(MajalDiagnostics.UselessAttribute, type, "Auditable", type.Name, "on an [Aggregate]");
         foreach (var property in type.Own<IPropertySymbol>().Where(p => p.HasMajalAttribute("ScopeKeyAttribute")))
@@ -96,7 +100,7 @@ public sealed class DeclarationAnalyzer : DiagnosticAnalyzer
         {
             if (property.SetMethod is not { IsInitOnly: true, DeclaredAccessibility: Accessibility.Private })
                 context.Report(MajalDiagnostics.OpenProperty, property, type.Name, property.Name);
-            if (!IsStorable(property.Type))
+            if (!Storable.IsStorable(property.Type))
                 context.Report(MajalDiagnostics.MutableData, property, type.Name, property.Name, property.Type.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat));
         }
 
@@ -123,7 +127,7 @@ public sealed class DeclarationAnalyzer : DiagnosticAnalyzer
 
     private static void CheckEntity(SymbolAnalysisContext context, INamedTypeSymbol type, Contents contents)
     {
-        foreach (var property in type.Own<IPropertySymbol>().Concat(Positional(type)).Where(p => !IsStorable(p.Type)))
+        foreach (var property in type.Own<IPropertySymbol>().Concat(Positional(type)).Where(p => !Storable.IsStorable(p.Type)))
             context.Report(MajalDiagnostics.MutableData, property, type.Name, property.Name, property.Type.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat));
 
         var owners = contents.Owners[type].ToList();
@@ -150,62 +154,27 @@ public sealed class DeclarationAnalyzer : DiagnosticAnalyzer
     private static bool IsStateOf(ITypeSymbol? type, INamedTypeSymbol aggregate) =>
         SymbolEqualityComparer.Default.Equals(type, aggregate) || SymbolEqualityComparer.Default.Equals(type?.BaseType, aggregate);
 
-    /// <summary>Whether a value can neither be changed behind the aggregate's back nor fail to be stored.</summary>
-    private static bool IsStorable(ITypeSymbol type)
-    {
-        // Where these belong is up to the generator, which cannot do without knowing.
-        if (Signatures.IsMajal(type, "EntityList") || Signatures.IsMajal(type, "AppendOnly")) return true;
-        return IsStorable(type, []);
-    }
-
-    private static bool IsStorable(ITypeSymbol type, List<ITypeSymbol> path)
-    {
-        if (type is INamedTypeSymbol { TypeArguments: { Length: 1 } items } && (Signatures.IsMajal(type, "ValueList") || Signatures.IsMajal(type, "NonEmptyList")))
-        {
-            type = items[0];
-            if (type.NullableAnnotation == NullableAnnotation.Annotated) return false;
-        }
-
-        return IsSimple(type) || IsRecordOfValues(type, path);
-    }
-
-    private static bool IsSimple(ITypeSymbol type)
-    {
-        if (type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } nullable) type = nullable.TypeArguments[0];
-        // The compiler already reports a type that does not exist.
-        return type.TypeKind is TypeKind.Error or TypeKind.Enum
-               || type.SpecialType is >= SpecialType.System_Boolean and <= SpecialType.System_String or SpecialType.System_DateTime
-               || type.ToDisplayString().TrimEnd('?') is "System.Guid" or "System.DateTimeOffset" or "System.DateOnly" or "System.TimeOnly" or "System.TimeSpan" or "System.Uri"
-               || (type is INamedTypeSymbol named && TypeFacts.PrimitiveOf(named) is not null);
-    }
-
-    /// <summary>A positional record of values that are storable themselves. One that contains itself has no end.</summary>
-    private static bool IsRecordOfValues(ITypeSymbol type, List<ITypeSymbol> path)
-    {
-        if (type is not INamedTypeSymbol { IsRecord: true, IsReferenceType: true } record || FeatureModel.AggregateOf(record) is not null || record.HasMajalAttribute("EntityAttribute")
-            || path.Contains(record, SymbolEqualityComparer.Default)) return false;
-        var parameters = TypeFacts.PrimaryConstructor(record)?.Parameters ?? [];
-        var stored = record.GetMembers().OfType<IPropertySymbol>().Where(AggregateModel.IsStored).ToList();
-        return stored.Count > 0 && stored.All(p => p.SetMethod is null or { IsInitOnly: true } && parameters.Any(q => q.Name == p.Name) && IsStorable(p.Type, [.. path, record]));
-    }
-
     private static void CheckFeature(SymbolAnalysisContext context, INamedTypeSymbol type, Contents contents)
     {
         var triggers = type.GetTypeMembers().SelectMany(FeatureModel.EndpointsOf)
+            .Concat(type.GetTypeMembers().Select(FeatureModel.JobOf).OfType<AttributeData>())
             .Concat(type.GetMembers().OfType<IMethodSymbol>().SelectMany(m => m.GetAttributes()).Where(a => Signatures.IsMajal(a.AttributeClass, "OnAttribute") || Signatures.IsMajal(a.AttributeClass, "ReactsAttribute")));
         if (triggers.Count() > 1) context.Report(MajalDiagnostics.SeveralTriggers, type, type.Name);
 
-        if (FeatureModel.Extract(type, new Diagnostics(), context.CancellationToken) is not { Endpoint: { } endpoint } model) return;
+        if (FeatureModel.Extract(type, new Diagnostics(), context.CancellationToken) is not { } model) return;
+        if (contents.OwnerOf(type) is { } module && model.Trigger != TriggerKind.Reacts && contents.Features[type.Name].Any(t => !SymbolEqualityComparer.Default.Equals(t, type) && contents.OwnerOf(t) == module))
+            context.Report(MajalDiagnostics.SameFeatureName, type, module, type.Name);
+        if (model.Trigger is TriggerKind.Job or TriggerKind.On) CheckBackground(context, type, model);
+        if (model.Endpoint is not { } endpoint) return;
         var request = type.GetTypeMembers().First(t => FeatureModel.EndpointOf(t) is not null);
 
         var isGuarded = endpoint.Policies.Count + endpoint.ResourcePolicies.Count > 0;
         if (!isGuarded && !endpoint.IsPublic) context.Report(MajalDiagnostics.Unguarded, request, request.Name);
         foreach (var policy in endpoint.ResourcePolicies.Where(p => !model.Arguments.Any(a => a.Load is { IsOptional: false } load && load.Aggregate == p.Resource)))
             context.Report(MajalDiagnostics.PolicyWithoutResource, request, Source.ShortName(policy.Name), Source.ShortName(policy.Resource), type.Name);
-        if (contents.OwnerOf(type) is { } module && contents.Endpoints[type.Name].Any(t => !SymbolEqualityComparer.Default.Equals(t, type) && contents.OwnerOf(t) == module))
-            context.Report(MajalDiagnostics.SameFeatureName, type, module, type.Name);
         if (isGuarded && request.HasMajalAttribute("PublicAttribute")) context.Report(MajalDiagnostics.PublicAndGuarded, request, request.Name);
         if (endpoint.Method == "GET" && model.Result.Kind == ResultKind.Decision) context.Report(MajalDiagnostics.GetDecides, type, type.Name);
+        if (endpoint.Method == "GET" && HandlerOf(type)!.Parameters.Any(p => Signatures.IsMajal(p.Type, "IJobs"))) context.Report(MajalDiagnostics.GetSchedules, type, type.Name);
         foreach (var parameter in Contents.ParametersOf(endpoint.Route))
         {
             if (!endpoint.Fields.Any(f => string.Equals(f.Name, parameter, StringComparison.OrdinalIgnoreCase)))
@@ -214,6 +183,24 @@ public sealed class DeclarationAnalyzer : DiagnosticAnalyzer
 
         var other = contents.Routes[Contents.KeyOf(endpoint)].FirstOrDefault(t => !SymbolEqualityComparer.Default.Equals(t, type));
         if (other is not null) context.Report(MajalDiagnostics.SameRoute, request, type.Name, other.Name, endpoint.Method, endpoint.Route);
+    }
+
+    private static void CheckBackground(SymbolAnalysisContext context, INamedTypeSymbol type, FeatureModel model)
+    {
+        var handler = HandlerOf(type)!;
+        var job = type.GetTypeMembers().FirstOrDefault(t => FeatureModel.JobOf(t) is not null);
+        var input = job ?? (INamedTypeSymbol)FeatureModel.EventTriggersOf(handler).First().TypeArguments[0];
+        foreach (var property in Storable.Unqueueable(input))
+            context.Report(MajalDiagnostics.NotQueueable, job ?? (ISymbol)handler, type.Name, input.Name, property.Name, property.Type.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat));
+
+        if (model.Job is not { Cron: var cron, TimeZone: var zone }) return;
+        if (cron is null)
+        {
+            if (zone is not null) context.Report(MajalDiagnostics.BadSchedule, job!, type.Name, "it has a TimeZone but no Cron");
+            return;
+        }
+
+        if (CronText.ErrorIn(cron) is { } error) context.Report(MajalDiagnostics.BadSchedule, job!, type.Name, error);
     }
 
     private static void CheckModule(SymbolAnalysisContext context, INamedTypeSymbol type, Contents contents)
@@ -243,8 +230,8 @@ public sealed class DeclarationAnalyzer : DiagnosticAnalyzer
                 "InvariantAttribute" => (isAggregate || isEntity, "in an [Aggregate], its states or an [Entity]", Signatures.IsInvariant(method), "an instance method without parameters that returns 'Refused?'"),
                 "RuleAttribute" => (value is not null, "in a value object", value is null || Signatures.IsRule(method, value), "a static method that takes the raw value and returns 'Refused?'"),
                 "NormalizeAttribute" => (value is not null, "in a value object", value is null || Signatures.IsNormalizer(method, value), "a static method that takes the raw value and returns it cleaned"),
-                // Without a request the event's method handles, and one marked [Handle] would never run.
-                "HandleAttribute" => (isFeature && (RequestOf(type) is not null || !type.GetMembers().Any(m => m.HasMajalAttribute("OnAttribute") || m.HasMajalAttribute("ReactsAttribute"))), "in a [Feature] with an endpoint request", true, ""),
+                // Without a request or a job the event's method handles, and one marked [Handle] would never run.
+                "HandleAttribute" => (isFeature && (RequestOf(type) is not null || type.GetTypeMembers().Any(t => FeatureModel.JobOf(t) is not null) || !type.GetMembers().Any(m => m.HasMajalAttribute("OnAttribute") || m.HasMajalAttribute("ReactsAttribute"))), "in a [Feature] with an endpoint request or a [Job]", true, ""),
                 "OnAttribute" or "ReactsAttribute" => (isFeature, "in a [Feature]", true, ""),
                 "ValidateAttribute" => (isFeature, "in a [Feature] with an endpoint request", RequestOf(type) is not { } request || Signatures.IsValidator(method, request), "a static method that takes the request and returns 'IEnumerable<Invalid>'"),
                 "RespondAttribute" => (isFeature, "in a [Feature]", HandlerOf(type) is not { } handler || Signatures.IsResponder(method, handler), "a static method that takes the state the handler decided on and returns the response, not a task"),
@@ -270,12 +257,12 @@ public sealed class DeclarationAnalyzer : DiagnosticAnalyzer
     private static string NamespaceOf(INamedTypeSymbol type) => Source.NamespaceOf(type);
 
     /// <summary>What types have to be compared with: everything of a kind that the compilation has.</summary>
-    /// <param name="Endpoints">The features with a request, by their name.</param>
+    /// <param name="Features">The features whose name is seen outside, by that name: all but reactions.</param>
     /// <param name="Adapters">The adapters of each port.</param>
     /// <param name="Owners">The properties that hold each entity.</param>
     /// <param name="Followed">The events that a feature follows.</param>
     private sealed record Contents(
-        IReadOnlyList<INamedTypeSymbol> Modules, ILookup<string, INamedTypeSymbol> Routes, ILookup<string, INamedTypeSymbol> Endpoints,
+        IReadOnlyList<INamedTypeSymbol> Modules, ILookup<string, INamedTypeSymbol> Routes, ILookup<string, INamedTypeSymbol> Features,
         ILookup<ISymbol?, INamedTypeSymbol> Adapters, ILookup<ISymbol?, string> Owners, HashSet<ISymbol?> Followed)
     {
         /// <summary>The namespace of the module that a type is in.</summary>
@@ -292,9 +279,7 @@ public sealed class DeclarationAnalyzer : DiagnosticAnalyzer
         {
             var types = Source.AllTypes(compilation.Assembly.GlobalNamespace).ToList();
             var features = types.Where(t => t.HasMajalAttribute("FeatureAttribute")).ToList();
-            var routes = features
-                .Select(t => (Type: t, FeatureModel.Extract(t, new Diagnostics(), default)?.Endpoint))
-                .Where(t => t.Endpoint is not null).ToList();
+            var models = features.Select(t => (Type: t, Model: FeatureModel.Extract(t, new Diagnostics(), default))).Where(t => t.Model is not null).ToList();
             var symbols = SymbolEqualityComparer.Default;
             // States of one aggregate can share a list: it is one property, stored once.
             var owners = types.Where(t => t.HasMajalAttribute("AggregateAttribute"))
@@ -302,8 +287,8 @@ public sealed class DeclarationAnalyzer : DiagnosticAnalyzer
                     .GroupBy(e => e.Column).Select(g => (g.First().Entity, g.First().Owner)));
             return new Contents(
                 [.. types.Where(t => t.HasMajalAttribute("ModuleAttribute"))],
-                routes.ToLookup(t => KeyOf(t.Endpoint!), t => t.Type),
-                routes.ToLookup(t => t.Type.Name, t => t.Type),
+                models.Where(t => t.Model!.Endpoint is not null).ToLookup(t => KeyOf(t.Model!.Endpoint!), t => t.Type),
+                models.Where(t => t.Model!.Trigger != TriggerKind.Reacts).ToLookup(t => t.Type.Name, t => t.Type),
                 types.SelectMany(t => PortsOf(t).Select(p => (Port: p, Type: t))).ToLookup(t => (ISymbol?)t.Port, t => t.Type, symbols),
                 owners.ToLookup(o => (ISymbol?)o.Entity, o => o.Owner, symbols),
                 new HashSet<ISymbol?>(features.SelectMany(f => f.GetMembers().OfType<IMethodSymbol>()).SelectMany(FeatureModel.EventTriggersOf).Select(a => a.TypeArguments[0]), symbols));

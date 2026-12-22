@@ -3,6 +3,7 @@ using System.ComponentModel;
 namespace Majal;
 
 /// <summary>Wraps every slice, for logging, idempotency, feature switches and the like. Runs around handler and commit.</summary>
+/// <remarks>What <c>next</c> has committed stays, whatever the behavior answers, so do not open a transaction around it.</remarks>
 public interface IBehavior
 {
     /// <param name="next">Runs the rest of the slice; call it once at most.</param>
@@ -89,31 +90,44 @@ public abstract class EndpointSlice<TRequest> : EndpointSlice
     }
 }
 
-/// <summary>The generated runner of a feature that an event triggers.</summary>
+/// <summary>The generated runner of a feature that the application itself starts.</summary>
 [EditorBrowsable(EditorBrowsableState.Never)]
-public abstract class EventSlice<TEvent> : ISlice
-    where TEvent : IDomainEvent
+public abstract class InnerSlice<TInput> : ISlice
+    where TInput : notnull
 {
     public abstract string Name { get; }
 
     public bool ReadsOnly => false;
 
     /// <summary>Only the handler: whoever calls it commits.</summary>
-    protected internal abstract Task<SliceResult> HandleAsync(TEvent input, SliceContext context, CancellationToken cancellationToken);
+    protected internal abstract Task<SliceResult> HandleAsync(TInput input, SliceContext context, CancellationToken cancellationToken);
 }
 
 /// <summary>Runs in the unit of work that raised the event, before it commits.</summary>
 [EditorBrowsable(EditorBrowsableState.Never)]
-public abstract class ReactionSlice<TEvent> : EventSlice<TEvent>
+public abstract class ReactionSlice<TEvent> : InnerSlice<TEvent>
     where TEvent : IDomainEvent;
 
-/// <summary>Runs after the commit, as a unit of work of its own.</summary>
+/// <summary>Runs in the background, as a unit of work of its own.</summary>
 [EditorBrowsable(EditorBrowsableState.Never)]
-public abstract class SubscriberSlice<TEvent> : EventSlice<TEvent>
-    where TEvent : IDomainEvent
+public abstract class BackgroundSlice<TInput> : InnerSlice<TInput>
+    where TInput : notnull
 {
-    public Task<SliceResult> RunAsync(TEvent domainEvent, SliceContext context, CancellationToken cancellationToken) =>
-        SlicePipeline.RunAsync(this, context, () => HandleAsync(domainEvent, context, cancellationToken), cancellationToken);
+    public Task<SliceResult> RunAsync(TInput input, SliceContext context, CancellationToken cancellationToken) =>
+        SlicePipeline.RunAsync(this, context, () => HandleAsync(input, context, cancellationToken), cancellationToken);
+}
+
+/// <summary>Runs after the commit of what raised the event.</summary>
+[EditorBrowsable(EditorBrowsableState.Never)]
+public abstract class SubscriberSlice<TEvent> : BackgroundSlice<TEvent>
+    where TEvent : IDomainEvent;
+
+/// <summary>Runs when it was asked for, or on its schedule.</summary>
+[EditorBrowsable(EditorBrowsableState.Never)]
+public abstract class JobSlice<TJob> : BackgroundSlice<TJob>
+    where TJob : class, IJob
+{
+    public virtual JobSchedule? Schedule => null;
 }
 
 internal static class SlicePipeline
@@ -126,7 +140,8 @@ internal static class SlicePipeline
     {
         var raised = context.Service<DomainEvents>();
         var reactions = context.Service<EventReactions>();
-        var outbox = context.Service<IEventOutbox>();
+        var outbox = context.Service<IOutbox>();
+        var background = context.Service<BackgroundFeatures>();
         // What the caller asked for was allowed; what follows from it is the application's own doing, and may reach further.
         using var _ = context.Service<Caller>().ActForUser();
         for (var count = 0; raised.TryTake(out var domainEvent); count++)
@@ -145,7 +160,7 @@ internal static class SlicePipeline
                 }
             }
 
-            outbox.Add(domainEvent);
+            foreach (var subscriber in background.ThatTake(domainEvent.GetType())) outbox.Add(new BackgroundWork(subscriber, domainEvent));
         }
 
         return null;
@@ -167,14 +182,23 @@ internal static class SlicePipeline
 
     public static async Task<SliceResult> RunAsync(ISlice slice, SliceContext context, Func<Task<SliceResult>> handle, CancellationToken cancellationToken)
     {
+        var state = context.Service<SliceRun>();
+        state.TakesWork = !slice.ReadsOnly;
         var run = async () =>
         {
             var result = await handle();
             if (result is not Completed || slice.ReadsOnly) return result;
             if (await ReactAsync(context, cancellationToken) is { } refusal) return refusal;
-            return context.Services.GetService(typeof(IUnitOfWork)) is IUnitOfWork unit && await unit.CommitAsync(cancellationToken) is { } conflict
-                ? conflict
-                : result;
+            state.TakesWork = false;
+            state.IsFinishing = true;
+            if (context.Services.GetService(typeof(IUnitOfWork)) is IUnitOfWork unit && await unit.CommitAsync(cancellationToken) is { } conflict)
+            {
+                state.HasConflict = conflict.Code == SliceContext.Changed.Code;
+                return conflict;
+            }
+
+            state.IsCommitted = true;
+            return result;
         };
 
         foreach (var behavior in ((IEnumerable<IBehavior>)context.Services.GetService(typeof(IEnumerable<IBehavior>))!).Reverse())
@@ -183,12 +207,14 @@ internal static class SlicePipeline
             run = () => behavior.InvokeAsync(slice, context, next, cancellationToken);
         }
 
-        var outcome = await run();
-        if (outcome is Completed && !slice.ReadsOnly)
+        try
         {
-            await context.Service<IEventOutbox>().PublishAsync(cancellationToken);
+            return await run();
         }
-
-        return outcome;
+        finally
+        {
+            // It follows the commit and nothing else: a behavior may still have failed, and the caller may be gone.
+            if (state.IsCommitted) await context.Service<IOutbox>().PublishAsync();
+        }
     }
 }

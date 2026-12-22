@@ -13,7 +13,7 @@ public sealed class DependsOnAttribute<TModule> : Attribute
     where TModule : IModule;
 
 /// <summary>
-/// A self-contained slice, on a <c>static partial class</c>: what triggers it (an endpoint request, or an event), who may
+/// A self-contained slice, on a <c>static partial class</c>: what triggers it (an endpoint request, a job, or an event), who may
 /// run it, its input checks and its <see cref="HandleAttribute"/> method.
 /// </summary>
 [AttributeUsage(AttributeTargets.Class, Inherited = false)]
@@ -73,7 +73,12 @@ public sealed class RespondAttribute : Attribute;
 public sealed class ReactsAttribute<TEvent> : Attribute
     where TEvent : IDomainEvent;
 
-/// <summary>Runs the static method after a <typeparamref name="TEvent"/> was committed.</summary>
+/// <summary>Runs the static method after a <typeparamref name="TEvent"/> was committed, in the background.</summary>
+/// <remarks>
+/// It runs like a <see cref="JobAttribute">job</see>: as the application itself, at least once, in no particular order, and
+/// again later when it throws. A refusal is logged and undoes nothing; use <see cref="ReactsAttribute{TEvent}"/> for what has
+/// to succeed together with the event. The event waits as JSON, so a field added to it has to be optional.
+/// </remarks>
 [AttributeUsage(AttributeTargets.Method)]
 public sealed class OnAttribute<TEvent> : Attribute
     where TEvent : IDomainEvent;

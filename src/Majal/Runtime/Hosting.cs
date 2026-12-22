@@ -1,7 +1,7 @@
+using System.ComponentModel;
 using Majal;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
-using Microsoft.Extensions.Logging;
 
 namespace Majal
 {
@@ -58,9 +58,31 @@ namespace Majal
             Services.AddScoped<IBehavior, TBehavior>();
             return this;
         }
-    }
 
-    internal delegate Task RunSubscriber(IServiceProvider services, IDomainEvent domainEvent, CancellationToken cancellationToken);
+        /// <summary>
+        /// How long background work waits after each failure before it runs again; after the last it is given up. By default
+        /// 1, 5 and 30 seconds.
+        /// </summary>
+        public MajalBuilder RetryAfter(params IReadOnlyList<TimeSpan> delays)
+        {
+            Background.RetryDelays = [.. delays];
+            return this;
+        }
+
+        /// <summary>How background work is treated, for the packages that run it.</summary>
+        [EditorBrowsable(EditorBrowsableState.Never)]
+        public BackgroundOptions Background { get; } = new();
+
+        internal List<Action<BackgroundFeatures>> Finishers { get; } = [];
+
+        /// <summary>Runs <paramref name="configure"/> once all modules are added, for packages that need to know them.</summary>
+        [EditorBrowsable(EditorBrowsableState.Never)]
+        public MajalBuilder WithAllModules(Action<BackgroundFeatures> configure)
+        {
+            Finishers.Add(configure);
+            return this;
+        }
+    }
 
     internal delegate Task<SliceResult> React(SliceContext context, IDomainEvent domainEvent, CancellationToken cancellationToken);
 
@@ -95,59 +117,6 @@ namespace Majal
             if (typeof(TService) != typeof(TImplementation)) services.TryAdd(new ServiceDescriptor(typeof(TService), provider => provider.GetRequiredService<TImplementation>(), lifetime));
         }
     }
-
-    /// <summary>Which features follow which event.</summary>
-    internal sealed class EventSubscribers : IModuleVisitor
-    {
-        private readonly Dictionary<Type, List<RunSubscriber>> _byEvent = [];
-
-        public IReadOnlyList<RunSubscriber> Of(IDomainEvent domainEvent) => _byEvent.GetValueOrDefault(domainEvent.GetType()) ?? [];
-
-        void IModuleVisitor.Subscriber<TSlice, TEvent>()
-        {
-            var slice = (SubscriberSlice<TEvent>)(object)new TSlice();
-            if (!_byEvent.TryGetValue(typeof(TEvent), out var subscribers)) _byEvent[typeof(TEvent)] = subscribers = [];
-            subscribers.Add(async (services, domainEvent, ct) =>
-            {
-                services.ActAsSystem();
-                var result = await slice.RunAsync((TEvent)domainEvent, new SliceContext(services, Caller.Nobody), ct);
-                if (result is Refused refused) throw new InvalidOperationException($"{slice.Name} was refused ({refused.Code}): {refused.Message}");
-            });
-        }
-    }
-
-    /// <summary>
-    /// Runs the subscribers in this process, right after the commit, each in a scope of its own. A crash loses the events:
-    /// add a messaging package for a durable outbox.
-    /// </summary>
-    internal sealed class InProcessEventOutbox(IServiceScopeFactory scopes, EventSubscribers subscribers, ILogger<InProcessEventOutbox> logger) : IEventOutbox
-    {
-        private readonly List<IDomainEvent> _pending = [];
-
-        public void Add(IDomainEvent domainEvent) => _pending.Add(domainEvent);
-
-        public async Task PublishAsync(CancellationToken cancellationToken)
-        {
-            IDomainEvent[] events = [.. _pending];
-            _pending.Clear();
-            foreach (var domainEvent in events)
-            {
-                foreach (var run in subscribers.Of(domainEvent))
-                {
-                    try
-                    {
-                        await using var scope = scopes.CreateAsyncScope();
-                        // The work is committed, so a caller that went away must not stop what follows from it.
-                        await run(scope.ServiceProvider, domainEvent, CancellationToken.None);
-                    }
-                    catch (Exception exception)
-                    {
-                        logger.LogError(exception, "A subscriber of {Event} failed", domainEvent.GetType().Name);
-                    }
-                }
-            }
-        }
-    }
 }
 
 namespace Microsoft.Extensions.DependencyInjection
@@ -158,22 +127,33 @@ namespace Microsoft.Extensions.DependencyInjection
         public static IServiceCollection AddMajal(this IServiceCollection services, Action<MajalBuilder> configure)
         {
             var modules = new MajalModules();
-            configure(new MajalBuilder(services, modules));
+            var builder = new MajalBuilder(services, modules);
+            configure(builder);
 
-            var subscribers = new EventSubscribers();
-            modules.Accept(subscribers);
+            var background = new BackgroundFeatures();
+            modules.Accept(background);
             var reactions = new EventReactions();
             modules.Accept(reactions);
             modules.Accept(new ServiceRegistration(services));
             services.AddLogging();
             services.AddSingleton(modules);
-            services.AddSingleton(subscribers);
+            services.AddSingleton(background);
+            services.AddSingleton(builder.Background);
             services.AddSingleton(reactions);
             services.TryAddScoped<Caller>();
             services.TryAddScoped<ICaller>(provider => provider.GetRequiredService<Caller>());
             services.TryAddScoped<DomainEvents>();
             services.TryAddSingleton(TimeProvider.System);
-            services.TryAddScoped<IEventOutbox, InProcessEventOutbox>();
+            services.TryAddScoped<SliceRun>();
+            services.TryAddScoped<IJobs, Jobs>();
+            foreach (var finish in builder.Finishers) finish(background);
+            if (services.All(s => s.ServiceType != typeof(IOutbox)))
+            {
+                services.AddSingleton<InMemoryRunner>();
+                services.AddHostedService(provider => provider.GetRequiredService<InMemoryRunner>());
+                services.AddScoped<IOutbox, InMemoryOutbox>();
+            }
+
             return services;
         }
     }

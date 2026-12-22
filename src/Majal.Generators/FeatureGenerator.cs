@@ -25,13 +25,25 @@ internal sealed class FeatureTemplate(FeatureModel model) : BaseTemplate
         WriteLine("");
         using (Block($"partial class {model.Shape.Name}"))
         {
-            var kind = $"{(model.Trigger switch { TriggerKind.On => "Subscriber", TriggerKind.Reacts => "Reaction", _ => "Endpoint" })}Slice<{model.InputType}>";
+            if (model.Job is { } input)
+            {
+                WriteLine($"partial record {input.Name} : global::Majal.IJob;");
+                WriteLine("");
+            }
+
+            var kind = $"{(model.Trigger switch { TriggerKind.On => "Subscriber", TriggerKind.Reacts => "Reaction", TriggerKind.Job => "Job", _ => "Endpoint" })}Slice<{model.InputType}>";
             WriteLine("[global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]");
             using (Block($"public sealed class Slice : global::Majal.{kind}"))
             {
                 WriteLine($"public override string Name => {Names.Literal(model.Shape.Name)};");
                 WriteLine("");
                 if (model.Endpoint is { } endpoint) WriteEndpoint(endpoint);
+                if (model.Job is { Cron: { } cron } job)
+                {
+                    WriteLine($"public override global::Majal.JobSchedule? Schedule => new({Names.Literal(cron)}, {(job.TimeZone is { } zone ? Names.Literal(zone) : "null")}, new {model.InputType}());");
+                    WriteLine("");
+                }
+
                 WriteHandle();
             }
         }

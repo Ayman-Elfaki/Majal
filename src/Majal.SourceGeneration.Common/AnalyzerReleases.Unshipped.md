@@ -46,8 +46,12 @@ MJ308 | Majal | Error | Endpoint is both public and guarded
 MJ309 | Majal | Error | Feature has several triggers
 MJ310 | Majal | Error | Cannot tell which version to check
 MJ311 | Majal | Error | Policy has nothing to decide about
-MJ312 | Majal | Error | Two endpoints have one name
+MJ312 | Majal | Error | Two features have one name
 MJ313 | Majal | Error | Policy decides about something that is not an aggregate
+MJ314 | Majal | Error | Job input is not a record
+MJ315 | Majal | Error | Input cannot wait in a queue
+MJ316 | Majal | Error | Job cannot run on its schedule
+MJ317 | Majal | Error | GET asks for work in the background
 MJ400 | Majal | Error | Not in any module
 MJ401 | Majal | Error | Two modules own one namespace
 MJ402 | Majal | Error | Two modules have one name

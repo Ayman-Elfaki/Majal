@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>Majal</RootNamespace>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);CS1591;CS1573</NoWarn>
+    <PackageId>Majal.Wolverine</PackageId>
+    <Description>Durable background work for Majal: jobs, schedules and event subscribers that are stored with the commit and run by Wolverine.</Description>
+    <PackageTags>DDD;Wolverine;Outbox;Jobs;Messaging</PackageTags>
+    <IsPackable>true</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Majal.FunctionalTests" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="WolverineFx.RDBMS" />
+    <!-- The generators that come with it have to reach whoever installs this package. -->
+    <ProjectReference Include="..\Majal.EntityFrameworkCore\Majal.EntityFrameworkCore.csproj" PrivateAssets="none" />
+  </ItemGroup>
+</Project>

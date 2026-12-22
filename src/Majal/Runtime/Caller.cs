@@ -18,18 +18,18 @@ namespace Majal
 
         public void BecomeSystem() => (User, IsSystem) = (Nobody, true);
 
-    /// <summary>Lets the application act for the caller, who is still the one behind it, until the result is disposed.</summary>
-    public IDisposable ActForUser()
-    {
-        var before = IsSystem;
-        IsSystem = true;
-        return new Restore(this, before);
-    }
+        /// <summary>Lets the application act for the caller, who is still the one behind it, until the result is disposed.</summary>
+        public IDisposable ActForUser()
+        {
+            var before = IsSystem;
+            IsSystem = true;
+            return new Restore(this, before);
+        }
 
-    private sealed class Restore(Caller caller, bool isSystem) : IDisposable
-    {
-        public void Dispose() => caller.IsSystem = isSystem;
-    }
+        private sealed class Restore(Caller caller, bool isSystem) : IDisposable
+        {
+            public void Dispose() => caller.IsSystem = isSystem;
+        }
     }
 }
 

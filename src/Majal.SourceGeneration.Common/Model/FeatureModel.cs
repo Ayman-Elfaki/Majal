@@ -6,6 +6,10 @@ namespace Majal.Common.Abstractions;
 
 public sealed record EndpointModel(string Method, string Route, bool IsPublic, EquatableList<string> Policies, EquatableList<MemberFacts> Fields, EquatableList<ResourcePolicyModel> ResourcePolicies);
 
+/// <summary>The input record of a job, and when the job runs by itself.</summary>
+/// <param name="Name">The record's name inside the feature.</param>
+public sealed record JobModel(string Name, string? Cron, string? TimeZone);
+
 /// <summary>A policy that is asked about a loaded aggregate.</summary>
 public sealed record ResourcePolicyModel(string Name, string Resource);
 
@@ -18,6 +22,9 @@ public enum TriggerKind
 
     /// <summary>An event, before the commit.</summary>
     Reacts,
+
+    /// <summary>A request for work in the background, or a schedule.</summary>
+    Job,
 }
 
 public enum ArgumentKind
@@ -54,7 +61,7 @@ public sealed record ResultModel(ResultKind Kind, bool IsAsync, string? State = 
 
 /// <summary>A feature: one trigger, one handler.</summary>
 public sealed record FeatureModel(
-    TypeShape Shape, TriggerKind Trigger, EquatableList<string> Usings, string InputType, EndpointModel? Endpoint, string Handler,
+    TypeShape Shape, TriggerKind Trigger, EquatableList<string> Usings, string InputType, EndpointModel? Endpoint, JobModel? Job, string Handler,
     EquatableList<ArgumentModel> Arguments, ResultModel Result, string? Validator, string? Responder, string? ResponderType)
 {
     public bool Creates => Result is { Kind: ResultKind.Decision, IsOptional: false } && Arguments.All(a => a.Kind != ArgumentKind.Load);
@@ -63,7 +70,17 @@ public sealed record FeatureModel(
     {
         var methods = symbol.GetMembers().OfType<IMethodSymbol>().Where(m => m.IsStatic).ToList();
         var request = symbol.GetTypeMembers().FirstOrDefault(t => EndpointOf(t) is not null);
-        var handlers = methods.Where(m => request is null ? EventTriggersOf(m).Any() : m.HasMajalAttribute("HandleAttribute")).ToList();
+        var job = request is null ? symbol.GetTypeMembers().FirstOrDefault(t => JobOf(t) is not null) : null;
+        if (job is not null)
+        {
+            if (PartialDeclarations.FindNonPartial(job, ct) is { } type) diagnostics.Add(MajalDiagnostics.NotPartial, type, type.Name);
+            if (!job.IsRecord || job.IsValueType || job.TypeParameters.Length > 0) diagnostics.Add(MajalDiagnostics.JobShape, job, job.Name);
+            if (ReadJob(job).Cron is not null && TypeFacts.MembersOf(job).FirstOrDefault(m => m.Default is null) is { } member)
+                diagnostics.Add(MajalDiagnostics.BadSchedule, job, symbol.Name, $"nobody is there to give it '{member.Name}'; remove that, or give it a default value");
+            if (diagnostics.HasErrors) return null;
+        }
+
+        var handlers = methods.Where(m => request is null && job is null ? EventTriggersOf(m).Any() : m.HasMajalAttribute("HandleAttribute")).ToList();
         if (handlers.Count != 1)
         {
             diagnostics.Add(MajalDiagnostics.NoHandler, symbol, symbol.Name);
@@ -71,15 +88,15 @@ public sealed record FeatureModel(
         }
 
         var handler = handlers[0];
-        var input = request ?? (INamedTypeSymbol)EventTriggersOf(handler).First().TypeArguments[0];
-        var trigger = request is not null ? TriggerKind.Endpoint : EventTriggersOf(handler).First().Name == "OnAttribute" ? TriggerKind.On : TriggerKind.Reacts;
+        var input = request ?? job ?? (INamedTypeSymbol)EventTriggersOf(handler).First().TypeArguments[0];
+        var trigger = request is not null ? TriggerKind.Endpoint : job is not null ? TriggerKind.Job : EventTriggersOf(handler).First().Name == "OnAttribute" ? TriggerKind.On : TriggerKind.Reacts;
         var arguments = handler.Parameters.Select(p => ArgumentOf(p, input, diagnostics, ct)).ToList();
         var endpoint = request is null ? null : ReadEndpoint(request, diagnostics);
         var usings = handler.DeclaringSyntaxReferences[0].SyntaxTree.GetRoot(ct).DescendantNodes(n => n is CompilationUnitSyntax or BaseNamespaceDeclarationSyntax)
-            .OfType<UsingDirectiveSyntax>().Where(u => u.GlobalKeyword.IsKind(SyntaxKind.None)).Select(u => u.WithoutTrivia().NormalizeWhitespace().ToString());
+            .OfType<UsingDirectiveSyntax>().Where(u => u.GlobalKeyword.IsKind(SyntaxKind.None)).Select(u => u.WithoutTrivia().NormalizeWhitespace().ToString()).Distinct();
 
         var responder = methods.FirstOrDefault(m => m.HasMajalAttribute("RespondAttribute") && Signatures.IsResponder(m, handler));
-        return new FeatureModel(TypeShape.From(symbol), trigger, new(usings), input.ToFullyQualifiedName(), endpoint, handler.Name, new(arguments),
+        return new FeatureModel(TypeShape.From(symbol), trigger, new(usings), input.ToFullyQualifiedName(), endpoint, job is null ? null : ReadJob(job), handler.Name, new(arguments),
             ResultOf(handler.ReturnType),
             methods.FirstOrDefault(m => m.HasMajalAttribute("ValidateAttribute") && Signatures.IsValidator(m, input))?.Name,
             responder?.Name, responder is null ? null : NameOf(responder.ReturnType));
@@ -99,6 +116,14 @@ public sealed record FeatureModel(
         static bool IsUnknown(ITypeSymbol type) => type.TypeKind is TypeKind.Error or TypeKind.TypeParameter
             || type is IArrayTypeSymbol array && IsUnknown(array.ElementType)
             || type is INamedTypeSymbol named && named.TypeArguments.Any(IsUnknown);
+    }
+
+    public static AttributeData? JobOf(INamedTypeSymbol type) => type.MajalAttribute("JobAttribute");
+
+    public static JobModel ReadJob(INamedTypeSymbol job)
+    {
+        string? Named(string name) => JobOf(job)!.NamedArguments.FirstOrDefault(a => a.Key == name).Value.Value as string;
+        return new JobModel(job.Name, Named("Cron"), Named("TimeZone"));
     }
 
     public static AttributeData? EndpointOf(INamedTypeSymbol type) => EndpointsOf(type).FirstOrDefault();

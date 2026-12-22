@@ -12,6 +12,9 @@
     <IsPackable>true</IsPackable>
   </PropertyGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="Majal.Wolverine" />
+  </ItemGroup>
+  <ItemGroup>
     <PackageReference Include="Humanizer.Core" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" />
     <!-- The generators in it have to reach whoever installs this package. -->

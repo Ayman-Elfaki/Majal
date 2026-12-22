@@ -79,14 +79,6 @@ public interface IUnitOfWork
     Task<Refused?> CommitAsync(CancellationToken cancellationToken = default);
 }
 
-/// <summary>The events of the current unit of work, published once it has committed.</summary>
-public interface IEventOutbox
-{
-    void Add(IDomainEvent domainEvent);
-
-    Task PublishAsync(CancellationToken cancellationToken = default);
-}
-
 /// <summary>
 /// A state was saved that came from an older snapshot, which would have lost the changes made since. Go on from the state
 /// that <c>Save</c> returned.
