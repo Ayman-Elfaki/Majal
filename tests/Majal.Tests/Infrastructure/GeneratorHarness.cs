@@ -24,7 +24,7 @@ public static class GeneratorHarness
     ]);
 
     public static IIncrementalGenerator[] Generators() =>
-        [new AggregateGenerator(), new ValueObjectGenerator(), new FeatureGenerator(), new ModuleGenerator(), new EntityGenerator(), new RepositoryGenerator()];
+        [new AggregateGenerator(), new ValueObjectGenerator(), new FeatureGenerator(), new ModuleGenerator(), new EntityGenerator(), new RepositoryGenerator(), new WorkflowGenerator()];
 
     public static ImmutableArray<DiagnosticAnalyzer> Analyzers { get; } = [new DeclarationAnalyzer(), new UsageAnalyzer(), new ModuleBoundaryAnalyzer()];
 

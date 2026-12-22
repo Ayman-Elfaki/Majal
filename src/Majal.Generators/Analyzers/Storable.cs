@@ -18,7 +18,7 @@ internal static class Storable
     public static IEnumerable<IPropertySymbol> Unqueueable(INamedTypeSymbol message)
     {
         var parameters = ParametersOf(message);
-        return StoredIn(message).Where(p => !parameters.Any(q => q.Name == p.Name) || !IsStorable(p.Type, [message], isMessage: true));
+        return TypeFacts.StoredOf(message).Where(p => !parameters.Any(q => q.Name == p.Name) || !IsStorable(p.Type, [message], isMessage: true));
     }
 
     private static bool IsStorable(ITypeSymbol type, List<ITypeSymbol> path, bool isMessage)
@@ -49,24 +49,16 @@ internal static class Storable
         if (type is not INamedTypeSymbol { IsRecord: true, IsReferenceType: true } record || FeatureModel.AggregateOf(record) is not null || (!isMessage && record.HasMajalAttribute("EntityAttribute"))
             || path.Contains(record, SymbolEqualityComparer.Default)) return false;
         var parameters = ParametersOf(record);
-        var stored = StoredIn(record).ToList();
+        var stored = TypeFacts.StoredOf(record).ToList();
         return stored.Count > 0 && stored.All(p => p.SetMethod is null or { IsInitOnly: true } && parameters.Any(q => q.Name == p.Name) && IsStorable(p.Type, [.. path, record], isMessage));
     }
 
     /// <summary>What the constructor takes to read the record again; a property for it may be inherited.</summary>
     private static IReadOnlyList<IParameterSymbol> ParametersOf(INamedTypeSymbol record)
     {
-        var stored = StoredIn(record).Select(p => p.Name).ToList();
+        var stored = TypeFacts.StoredOf(record).Select(p => p.Name).ToList();
         return record.InstanceConstructors
             .Where(c => c.DeclaredAccessibility == Accessibility.Public && c.Parameters.All(p => stored.Contains(p.Name)))
             .OrderByDescending(c => c.Parameters.Length).FirstOrDefault()?.Parameters ?? [];
-    }
-
-    private static IEnumerable<IPropertySymbol> StoredIn(INamedTypeSymbol record)
-    {
-        for (var type = record; type is { SpecialType: not SpecialType.System_Object }; type = type.BaseType)
-        {
-            foreach (var property in type.GetMembers().OfType<IPropertySymbol>().Where(AggregateModel.IsStored)) yield return property;
-        }
     }
 }

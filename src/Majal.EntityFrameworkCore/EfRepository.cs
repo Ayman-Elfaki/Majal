@@ -1,5 +1,6 @@
 using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.ChangeTracking;
 
 namespace Majal;
 
@@ -8,7 +9,7 @@ namespace Majal;
 /// saving copies a snapshot onto the row it came from. EF Core then updates only the columns that changed, also when the
 /// aggregate is now of another state type.
 /// </summary>
-internal sealed class EfRepository<TAggregate, TId, TRow>(MajalDbContext db, DomainEvents events) : IRepository<TAggregate, TId, TRow>
+internal sealed class EfRepository<TAggregate, TId, TRow>(MajalDbContext db, DomainEvents events, WorkflowTimers timers, TimeProvider clock) : IRepository<TAggregate, TId, TRow>
     where TAggregate : class, IAggregate<TAggregate, TId, TRow>
     where TId : notnull
     where TRow : class, IRow
@@ -41,6 +42,7 @@ internal sealed class EfRepository<TAggregate, TId, TRow>(MajalDbContext db, Dom
     {
         if (!decision.IsAccepted(out var next, out var refusal)) return refusal;
 
+        if (TAggregate.HasDeadline) next = (TState)TAggregate.WithDeadline(next, DeadlineOf(next));
         var tracked = TrackedOf(next);
         // Before anything is written: a caller could go on and commit after a refusal.
         if (!IsInScope(next, tracked?.Row)) return OutOfScope;
@@ -51,17 +53,44 @@ internal sealed class EfRepository<TAggregate, TId, TRow>(MajalDbContext db, Dom
             // The key has to be there before EF Core starts to track the row.
             TAggregate.Write(next, row, 1);
             db.Add(row);
+            db.Added(TAggregate.Name, row, ct => db.Set<TRow>().IgnoreQueryFilters().AnyAsync(r => EF.Property<TId>(r, "Id").Equals(next.Id), ct));
         }
 
         // One step per commit, however often it saves: EF Core knows the version the database has.
         var entry = db.Entry(row);
         var version = entry.State == EntityState.Added ? 1 : entry.Property<long>(nameof(IRow.Version)).OriginalValue + 1;
         TAggregate.Write(next, row, version);
+        if (TAggregate.HasDeadline) SetTimer(next, entry);
         var saved = (TState)TAggregate.Continue(next, version, new Lineage());
         _tracked[next.Id] = new Tracked(row, saved);
         foreach (var domainEvent in ((Accepted<TState>)decision.Value!).Events) events.Add(domainEvent);
         return new Accepted<TState>(saved, []);
     }
+
+    /// <summary>
+    /// Until when it may stay as it is. A duration counts from the change that brought it into its state: later ones carry the
+    /// deadline on, and another state starts without one.
+    /// </summary>
+    private DateTimeOffset? DeadlineOf(TAggregate next)
+    {
+        var deadline = TAggregate.WaitOf(next) switch
+        {
+            { For: { } duration } => TAggregate.DeadlineOf(next) ?? clock.GetUtcNow() + duration,
+            { Until: var moment } => moment,
+            null => null,
+        };
+        // It has to compare equal after a round trip, and databases differ in how exact they are.
+        return deadline is { } exact ? DateTimeOffset.FromUnixTimeMilliseconds(exact.ToUnixTimeMilliseconds()) : null;
+    }
+
+    private void SetTimer(TAggregate next, EntityEntry<TRow> entry)
+    {
+        if (TAggregate.DeadlineOf(next) is not { } deadline) timers.Remove(typeof(TAggregate), next.Id);
+        else if (entry.State == EntityState.Added || entry.Property<DateTimeOffset?>(Deadline).OriginalValue != deadline || timers.NeedsOne(typeof(TAggregate), next.Id))
+            timers.Set(typeof(TAggregate), next.Id, new WorkflowTimeout<TAggregate, TId>(next.Id, deadline), next.GetType());
+    }
+
+    private const string Deadline = "Deadline";
 
     private TId IdOf(TRow row) => (TId)db.Entry(row).Property("Id").CurrentValue!;
 
@@ -126,9 +155,10 @@ internal sealed class EfUnitOfWork(MajalDbContext db) : IUnitOfWork
             await db.SaveChangesAsync(cancellationToken);
             return null;
         }
-        catch (DbUpdateConcurrencyException)
+        catch (DbUpdateException exception)
         {
-            return SliceContext.Changed;
+            if (await db.RefusalOfAsync(exception, cancellationToken) is { } refusal) return refusal;
+            throw;
         }
     }
 }

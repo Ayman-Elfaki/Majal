@@ -87,6 +87,15 @@ public sealed record TypeFacts(
         return Facts(ValueKind.Composite, members: MembersOf(named, [.. path, named]));
     }
 
+    /// <summary>The data of a record, its base types' included.</summary>
+    public static IEnumerable<IPropertySymbol> StoredOf(INamedTypeSymbol record)
+    {
+        for (var type = record; type is { SpecialType: not SpecialType.System_Object }; type = type.BaseType)
+        {
+            foreach (var property in type.GetMembers().OfType<IPropertySymbol>().Where(AggregateModel.IsStored)) yield return property;
+        }
+    }
+
     public static IEnumerable<MemberFacts> MembersOf(INamedTypeSymbol record) => MembersOf(record, [record]);
 
     private static IEnumerable<MemberFacts> MembersOf(INamedTypeSymbol record, List<ITypeSymbol> path) =>

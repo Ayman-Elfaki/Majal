@@ -36,8 +36,10 @@ public sealed class BackgroundFeature
 
     private readonly Func<object, SliceContext, CancellationToken, Task<SliceResult>> _run;
 
-    internal BackgroundFeature(string name, Type sliceType, Type inputType, JobSchedule? schedule, Func<object, SliceContext, CancellationToken, Task<SliceResult>> run) =>
-        (Name, SliceType, InputType, Schedule, _run) = (name, sliceType, inputType, schedule, run);
+    private readonly bool _mayBeRefused;
+
+    internal BackgroundFeature(string name, Type sliceType, Type inputType, JobSchedule? schedule, bool mayBeRefused, Func<object, SliceContext, CancellationToken, Task<SliceResult>> run) =>
+        (Name, SliceType, InputType, Schedule, _mayBeRefused, _run) = (name, sliceType, inputType, schedule, mayBeRefused, run);
 
     /// <summary>The module and the feature, like <c>sales.IssueReceipt</c>. Waiting work is stored under it.</summary>
     public string Name { get; }
@@ -50,8 +52,8 @@ public sealed class BackgroundFeature
     public JobSchedule? Schedule { get; }
 
     /// <summary>
-    /// Runs it as the application itself. A refusal is its answer, and is only logged; an exception means that it should run
-    /// again later.
+    /// Runs it as the application itself. A refusal is its answer, and is only logged, except for a timeout, which nobody would
+    /// repeat; an exception means that it should run again later.
     /// </summary>
     /// <param name="prepare">Gets the services of each run before it starts.</param>
     public async Task RunAsync(IServiceScopeFactory scopes, object input, Action<IServiceProvider>? prepare, CancellationToken cancellationToken)
@@ -83,6 +85,8 @@ public sealed class BackgroundFeature
 
             switch (result)
             {
+                case Refused refused when !_mayBeRefused && refused.Code != SliceContext.AlreadyDone.Code:
+                    throw new InvalidOperationException($"{Name} was refused ({refused.Code}): {refused.Message}");
                 case Refused refused:
                     // Something that is gone or has moved on is part of life; a rule that says no may be news.
                     services.GetRequiredService<ILogger<BackgroundFeature>>().Log(refused.Kind is RefusalKind.NotFound or RefusalKind.Conflict ? LogLevel.Information : LogLevel.Warning,
@@ -114,14 +118,14 @@ public sealed class BackgroundFeatures : IModuleVisitor
 
     void IModuleVisitor.Module<TModule>() => _module = TModule.Name;
 
-    void IModuleVisitor.Subscriber<TSlice, TEvent>() => Add<TEvent>((BackgroundSlice<TEvent>)(object)new TSlice(), null);
+    void IModuleVisitor.Subscriber<TSlice, TEvent>() => Add<TEvent>((BackgroundSlice<TEvent>)(object)new TSlice(), null, true);
 
     void IModuleVisitor.Job<TSlice, TJob>()
     {
         var slice = (JobSlice<TJob>)(object)new TSlice();
         try
         {
-            Add(slice, slice.Schedule);
+            Add(slice, slice.Schedule, slice.MayBeRefused);
         }
         catch (Exception exception) when (exception is TimeZoneNotFoundException or InvalidTimeZoneException or CronFormatException)
         {
@@ -129,10 +133,10 @@ public sealed class BackgroundFeatures : IModuleVisitor
         }
     }
 
-    private void Add<TInput>(BackgroundSlice<TInput> slice, JobSchedule? schedule)
+    private void Add<TInput>(BackgroundSlice<TInput> slice, JobSchedule? schedule, bool mayBeRefused)
         where TInput : notnull
     {
-        var feature = new BackgroundFeature($"{_module}.{slice.Name}", slice.GetType(), typeof(TInput), schedule, (input, context, ct) => slice.RunAsync((TInput)input, context, ct));
+        var feature = new BackgroundFeature($"{_module}.{slice.Name}", slice.GetType(), typeof(TInput), schedule, mayBeRefused, (input, context, ct) => slice.RunAsync((TInput)input, context, ct));
         if (All.Any(f => f.Name == feature.Name)) throw new InvalidOperationException($"Two features that run in the background are named {feature.Name}.");
         _bySlice.Add(feature.SliceType, feature);
         if (!_byInput.TryGetValue(typeof(TInput), out var features)) _byInput[typeof(TInput)] = features = [];

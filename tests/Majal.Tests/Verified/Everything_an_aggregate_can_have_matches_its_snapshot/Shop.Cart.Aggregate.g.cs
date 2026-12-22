@@ -35,6 +35,10 @@ partial record Cart : global::Majal.IAggregate<global::Shop.Cart, global::Shop.C
     /// <summary>Accepts a changed copy that stays in its state, for transitions that every state has.</summary>
     private static global::Majal.Decision<global::Shop.Cart> Stay(global::Shop.Cart next) => Decide(next);
 
+    /// <summary>A decision that can end in several states, for a transition that chooses between them.</summary>
+    private static global::Majal.Decision<global::Shop.Cart> Any<TState>(global::Majal.Decision<TState> decision)
+        where TState : global::Shop.Cart => decision.Then<global::Shop.Cart>(static state => new global::Majal.Accepted<global::Shop.Cart>(state, []));
+
     /// <summary>Starts a new cart, for its factories.</summary>
     private static class Start
     {

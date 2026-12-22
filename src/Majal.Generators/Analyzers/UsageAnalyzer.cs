@@ -62,7 +62,8 @@ public sealed class UsageAnalyzer : DiagnosticAnalyzer
             .Select(a => (a.Target as IMemberReferenceOperation)?.Member.Name).ToList();
         if (AcceptedState(with.Type) is { } state && changed.Contains("State")) Report(context, MajalDiagnostics.AcceptedByHand, state.Name);
         if (FeatureModel.AggregateOf(with.Type) is null) return;
-        foreach (var name in changed.Where(n => n is "Id" or "Version")) Report(context, MajalDiagnostics.IdentityChanged, name!, with.Type!.Name);
+        var isWorkflow = FeatureModel.AggregateOf(with.Type)!.HasMajalAttribute("WorkflowAttribute");
+        foreach (var name in changed.Where(n => n is "Id" or "Version" || (isWorkflow && n == "Deadline"))) Report(context, MajalDiagnostics.IdentityChanged, name!, with.Type!.Name);
     }
 
     private static void CheckStatement(OperationAnalysisContext context)
@@ -106,7 +107,7 @@ public sealed class UsageAnalyzer : DiagnosticAnalyzer
             return [.. named.InstanceConstructors.Where(c => c.Parameters.Length == 1).Select(c => c.Parameters[0].Type)];
         }
 
-        if (!named.HasMajalAttribute("AggregateAttribute")) return null;
+        if (!AggregateModel.IsAggregate(named)) return null;
         List<ITypeSymbol> states = [.. named.GetTypeMembers().Where(t => t.HasMajalAttribute("StateAttribute"))];
         return states.Count == 0 ? null : states;
     }

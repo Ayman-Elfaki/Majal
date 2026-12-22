@@ -57,6 +57,26 @@ public abstract class MajalDbContext(DbContextOptions options) : DbContext(optio
         (Services.GetService<IScope<TKey>>()
             ?? throw new InvalidOperationException($"Register an IScope<{typeof(TKey).Name}> that says which {typeof(TKey).Name} the caller may see.")).Current;
 
+    private readonly List<(string Name, object Row, Func<CancellationToken, Task<bool>> IsStored)> _added = [];
+
+    /// <summary>Remembers a new aggregate, and how to look for another with its id.</summary>
+    internal void Added(string name, object row, Func<CancellationToken, Task<bool>> isStored) => _added.Add((name, row, isStored));
+
+    /// <summary>
+    /// What a failed save means to the caller, if anything: somebody else changed the aggregate, or made one with the same id
+    /// first. Every database has its own error for a key that exists, so this looks for the key instead.
+    /// </summary>
+    internal async Task<Refused?> RefusalOfAsync(DbUpdateException exception, CancellationToken cancellationToken)
+    {
+        if (exception is DbUpdateConcurrencyException) return SliceContext.Changed;
+        foreach (var (name, row, isStored) in _added)
+        {
+            if (Entry(row).State == EntityState.Added && await isStored(cancellationToken)) return SliceContext.Exists(name);
+        }
+
+        return null;
+    }
+
     public override int SaveChanges(bool acceptAllChangesOnSuccess)
     {
         Audit();

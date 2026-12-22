@@ -52,8 +52,6 @@ internal sealed class WolverineOutbox(ILogger<WolverineOutbox> logger) : IOutbox
 /// </summary>
 internal sealed class WolverineUnitOfWork(MajalDbContext db, WolverineOutbox outbox, SliceRun run, IWolverineRuntime runtime) : IUnitOfWork
 {
-    private static readonly Refused AlreadyDone = new("already_done", "This was done before, by another instance or an earlier attempt.", RefusalKind.Conflict);
-
     public async Task<Refused?> CommitAsync(CancellationToken cancellationToken = default)
     {
         try
@@ -73,13 +71,14 @@ internal sealed class WolverineUnitOfWork(MajalDbContext db, WolverineOutbox out
             outbox.Stored = stored;
             return null;
         }
-        catch (DbUpdateConcurrencyException)
+        catch (DbUpdateException exception)
         {
-            return SliceContext.Changed;
+            if (await db.RefusalOfAsync(exception, cancellationToken) is { } refusal) return refusal;
+            throw;
         }
         catch (DuplicateIncomingEnvelopeException)
         {
-            return AlreadyDone;
+            return SliceContext.AlreadyDone;
         }
     }
 

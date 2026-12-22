@@ -23,12 +23,13 @@ public abstract class DepotServer : IAsyncLifetime
 
     protected abstract void Run(MajalBuilder majal, string database, Action<WolverineOptions>? configure);
 
-    public async Task<DepotApp> StartAsync(string database, Action<WolverineOptions>? configure = null)
+    public async Task<DepotApp> StartAsync(string database, Action<WolverineOptions>? configure = null, TimeProvider? clock = null)
     {
         var builder = WebApplication.CreateBuilder();
         builder.WebHost.UseTestServer(server => server.PreserveExecutionContext = true);
         builder.Logging.ClearProviders();
         builder.Services.AddSingleton<Trouble>();
+        if (clock is not null) builder.Services.AddSingleton(clock);
         builder.Services.AddMajal(majal =>
         {
             majal.Module<DepotModule>().UseEntityFrameworkCore<DepotDb>(db => Use(db, database)).Behavior<FailsAfterwards>()
@@ -68,6 +69,16 @@ public sealed class DepotApp(WebApplication app) : IAsyncDisposable
         await using var scope = Services.CreateAsyncScope();
         return await scope.ServiceProvider.GetRequiredService<IQueryable<NoteRow>>().Select(n => n.Text).ToArrayAsync(TestContext.Current.CancellationToken);
     }
+
+    /// <summary>The states of the workflows that look after shipments, by shipment.</summary>
+    public async Task<string?> TrackingAsync(Guid shipment)
+    {
+        await using var scope = Services.CreateAsyncScope();
+        var id = ShipmentId.Create(shipment);
+        return await scope.ServiceProvider.GetRequiredService<IQueryable<TrackingRow>>().Where(t => t.Id == id).Select(t => t.State).FirstOrDefaultAsync(TestContext.Current.CancellationToken);
+    }
+
+    public Task UntilTrackedAsync(Guid shipment, string state) => UntilAsync(async () => await TrackingAsync(shipment) == state, $"the shipment to be {state}");
 
     public Task UntilNotedAsync(string text) => UntilAsync(async () => (await NotesAsync()).Contains(text), $"the note '{text}'");
 

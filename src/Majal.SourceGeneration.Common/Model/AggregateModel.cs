@@ -4,7 +4,7 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 namespace Majal.Common.Abstractions;
 
 /// <summary>A state of an aggregate. <paramref name="Properties"/> are those it declares itself.</summary>
-public sealed record StateModel(string TypeName, string FullName, string StoredName, bool IsHidden, EquatableList<MemberFacts> Properties, EquatableList<string> Invariants);
+public sealed record StateModel(string TypeName, string FullName, string StoredName, bool IsHidden, EquatableList<MemberFacts> Properties, EquatableList<string> Invariants, WaitModel? Wait = null);
 
 /// <summary>A column of the row: a property of the aggregate, or of some of its states.</summary>
 /// <param name="IsShared">Whether every state has it, so it is read from the aggregate itself.</param>
@@ -12,7 +12,7 @@ public sealed record ColumnModel(string Name, TypeFacts Type, bool IsShared, boo
 
 /// <summary>An aggregate as every generator sees it.</summary>
 public sealed record AggregateModel(
-    TypeShape Shape, string Accessibility, string Name, TypeFacts Id, bool HasStates, bool IsAudited, EquatableList<string> ScopeKeys,
+    TypeShape Shape, string Accessibility, string Name, TypeFacts Id, bool IsWorkflow, bool HasStates, bool IsAudited, EquatableList<string> ScopeKeys,
     EquatableList<MemberFacts> Properties, EquatableList<string> Invariants, EquatableList<StateModel> States)
 {
     public const string SingleState = "active";
@@ -22,6 +22,15 @@ public sealed record AggregateModel(
     public string FullRowName => FullRowNameOf(Shape);
 
     public static string FullRowNameOf(TypeShape shape) => $"global::{(shape.Namespace is null ? "" : shape.Namespace + ".")}{shape.Name}Row";
+
+    public bool HasDeadline => States.Any(s => s.Wait is not null);
+
+    /// <summary>A workflow is an aggregate that also follows events.</summary>
+    public static bool IsAggregate(ISymbol symbol) => symbol.HasMajalAttribute("AggregateAttribute") || symbol.HasMajalAttribute("WorkflowAttribute");
+
+    /// <summary>For the attribute that <paramref name="symbol"/> has besides [Workflow]: that one is generated already.</summary>
+    public static AggregateModel? ExtractPlain(INamedTypeSymbol symbol, Diagnostics diagnostics, CancellationToken ct) =>
+        symbol.HasMajalAttribute("WorkflowAttribute") ? null : Extract(symbol, diagnostics, ct);
 
     /// <summary>Everything a state has, the aggregate's properties first.</summary>
     public IEnumerable<MemberFacts> PropertiesOf(StateModel state) => HasStates ? Properties.Concat(state.Properties) : Properties;
@@ -51,6 +60,13 @@ public sealed record AggregateModel(
             return null;
         }
 
+        var isWorkflow = symbol.HasMajalAttribute("WorkflowAttribute");
+        if (isWorkflow && nested.Count == 0)
+        {
+            diagnostics.Add(MajalDiagnostics.WorkflowShape, symbol, symbol.Name);
+            return null;
+        }
+
         var properties = ReadProperties(symbol);
         var id = properties.FirstOrDefault(p => p.Name == "Id");
         if (id is not { Type: { Kind: ValueKind.ValueObject, IsNullable: false } })
@@ -77,11 +93,12 @@ public sealed record AggregateModel(
 
             var stored = StoredNameOf(state);
             if (states.Any(s => s.StoredName == stored)) diagnostics.Add(MajalDiagnostics.DuplicateState, state, symbol.Name, stored);
-            states.Add(new StateModel(state.Name, state.ToFullyQualifiedName(), stored, IsHidden(state), new(ReadProperties(state)), ReadInvariants(state)));
+            states.Add(new StateModel(state.Name, state.ToFullyQualifiedName(), stored, IsHidden(state), new(ReadProperties(state)), ReadInvariants(state), isWorkflow ? WorkflowModel.WaitOf(state) : null));
         }
 
         CheckNames(symbol, ["Version", "State", "Start", "Row"], diagnostics);
         foreach (var state in nested) CheckNames(state, ["Version", "State", "Become", "Becoming"], diagnostics);
+        foreach (var type in isWorkflow ? nested.Append(symbol) : []) CheckNames(type, ["Deadline", WorkflowModel.TimeoutSlice], diagnostics);
 
         var audited = symbol.HasMajalAttribute("AuditableAttribute");
         foreach (var type in audited ? nested.Append(symbol) : [])
@@ -99,7 +116,7 @@ public sealed record AggregateModel(
             states.Add(new StateModel(symbol.Name, symbol.ToFullyQualifiedName(), SingleState, false, new([]), new([])));
 
         return new AggregateModel(TypeShape.From(symbol), symbol.DeclaredAccessibility == Microsoft.CodeAnalysis.Accessibility.Public ? "public" : "internal",
-            Names.Snake(symbol.Name), id.Type, nested.Count > 0, audited,
+            Names.Snake(symbol.Name), id.Type, isWorkflow, nested.Count > 0, audited,
             new(symbol.GetMembers().OfType<IPropertySymbol>().Where(p => p.HasMajalAttribute("ScopeKeyAttribute")).Select(p => p.Name)), new(properties), ReadInvariants(symbol), new(states));
     }
 

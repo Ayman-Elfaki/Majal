@@ -282,7 +282,7 @@ public sealed class PostgresBackgroundTests(WolverinePostgresServer server) : Du
     }
 
     /// <summary>Several instances agree as in production, only sooner.</summary>
-    private static void Quick(WolverineOptions options)
+    internal static void Quick(WolverineOptions options)
     {
         options.Durability.Mode = DurabilityMode.Balanced;
         options.Durability.FirstHealthCheckExecution = TimeSpan.Zero;

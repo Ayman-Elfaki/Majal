@@ -65,6 +65,16 @@ public interface IAggregate<TSelf, TId, TRow> : IAggregate<TId>
     static abstract Lineage? LineageOf(TSelf aggregate);
 
     static abstract TSelf Continue(TSelf aggregate, long version, Lineage lineage);
+
+    /// <summary>Whether it is a workflow with timeouts, so its row has a deadline.</summary>
+    static virtual bool HasDeadline => false;
+
+    /// <summary>How long it may stay in its state; <see langword="null"/> for as long as it likes.</summary>
+    static virtual Wait? WaitOf(TSelf aggregate) => null;
+
+    static virtual DateTimeOffset? DeadlineOf(TSelf aggregate) => null;
+
+    static virtual TSelf WithDeadline(TSelf aggregate, DateTimeOffset? deadline) => aggregate;
 }
 
 /// <summary>

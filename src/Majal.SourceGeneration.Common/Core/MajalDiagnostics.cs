@@ -3,7 +3,8 @@ using Microsoft.CodeAnalysis;
 namespace Majal.Common.Abstractions;
 
 /// <summary>
-/// Everything Majal reports: MJ1xx for the domain, MJ2xx for values, MJ3xx for features, MJ4xx for modules.
+/// Everything Majal reports: MJ1xx for the domain, MJ2xx for values, MJ3xx for features, MJ4xx for modules,
+/// MJ5xx for workflows.
 /// </summary>
 /// <remarks>
 /// What keeps code from being generated is reported by the generator: the compiler skips analyzers once a declaration is
@@ -52,7 +53,7 @@ public static class MajalDiagnostics
         "Accept '{0}' through Start, Become or Stay, which check its invariants");
 
     public static readonly DiagnosticDescriptor IdentityChanged = Error("MJ113", "Identity of an aggregate changed",
-        "'{0}' cannot change on an existing '{1}': its row is found by its id and guarded by its version");
+        "'{0}' cannot change on an existing '{1}': Majal finds, guards and wakes it by its id, version and deadline");
 
     public static readonly DiagnosticDescriptor DecisionDropped = Error("MJ114", "Decision is ignored",
         "This decision is ignored, so nothing changes and a refusal goes unnoticed; use it, or assign it to '_'");
@@ -181,6 +182,31 @@ public static class MajalDiagnostics
 
     public static readonly DiagnosticDescriptor DependencyCycle = Error("MJ405", "Modules depend on each other",
         "Module '{0}' depends on itself through {1}");
+
+    public static readonly DiagnosticDescriptor WorkflowShape = Error("MJ500", "Workflow has no states",
+        "Workflow '{0}' must be a 'closed partial record' with a [State] record for each of its steps");
+
+    public static readonly DiagnosticDescriptor StepShape = Error("MJ501", "Step has the wrong shape",
+        "'{0}.{1}' is a step of a workflow, so it must be {2}");
+
+    public static readonly DiagnosticDescriptor Correlation = Error("MJ502", "Cannot tell which workflow an event is about",
+        "To find its '{0}', '{1}' needs exactly one property of type '{2}'; when it has several, name one like [On<{1}>(Id = nameof(...))], and the same everywhere");
+
+    public static readonly DiagnosticDescriptor MixedTriggers = Error("MJ503", "Event is followed in two ways",
+        "'{0}' follows '{1}' with [On] and with [Reacts]; use one, since the event would come twice");
+
+    public static readonly DiagnosticDescriptor RepeatedStep = Error("MJ504", "Two steps for one thing",
+        "'{0}' has two steps for '{1}'; keep one that decides between them");
+
+    public static readonly DiagnosticDescriptor BadTimeout = Error("MJ505", "Timeout makes no sense",
+        "'{0}' cannot be a [Timeout]: {1}");
+
+    public static readonly DiagnosticDescriptor Unanswered = Error("MJ506", "State does not say what an event means",
+        "'{0}' follows '{1}', but its state '{2}' does not say what that means there; add a step for it, or [Ignores<{1}>]");
+
+    public static readonly DiagnosticDescriptor WaitsForever = new("MJ507", "Workflow may wait forever",
+        "'{0}' may stay in '{1}' forever if nothing happens; give it a [Timeout], or mark the state 'Final = true' when it may stay there",
+        "Majal", DiagnosticSeverity.Warning, isEnabledByDefault: true);
 
     private static DiagnosticDescriptor Error(string id, string title, string message) =>
         new(id, title, message, "Majal", DiagnosticSeverity.Error, isEnabledByDefault: true);

@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Security.Claims;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -64,6 +65,14 @@ public sealed class SliceContext(IServiceProvider services, ClaimsPrincipal user
     };
 
     public static Refused Forbidden { get; } = new("forbidden", "You are not allowed to do this.", RefusalKind.Forbidden);
+
+    /// <summary>A message came twice, and the first time was enough.</summary>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public static Refused AlreadyDone { get; } = new("already_done", "This was done before, by another instance or an earlier attempt.", RefusalKind.Conflict);
+
+    /// <summary>An aggregate with this id is stored already.</summary>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public static Refused Exists(string name) => new($"{name}_exists", $"There is such a {name.Replace('_', ' ')} already.", RefusalKind.Conflict);
 
     /// <summary>Somebody else changed the aggregate first.</summary>
     public static Refused Changed { get; } =

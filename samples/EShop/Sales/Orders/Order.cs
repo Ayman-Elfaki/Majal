@@ -12,7 +12,7 @@ public closed partial record Order
 
     [Factory]
     public static Decision<Open> Place(Address address, NonEmptyList<OrderLine> lines) =>
-        Start.Open(OrderId.New(), address, lines).Raise(order => new OrderPlaced(order.Id));
+        Start.Open(OrderId.New(), address, lines).Raise(order => new OrderPlaced(order.Id, order.Total));
 
     [State("open")]
     public sealed partial record Open : Order
@@ -52,7 +52,7 @@ public closed partial record Order
 }
 
 [Exposed]
-public sealed record OrderPlaced(OrderId Order) : IDomainEvent;
+public sealed record OrderPlaced(OrderId Order, Money Total) : IDomainEvent;
 
 public sealed record OrderPaid(OrderId Order, Money Amount) : IDomainEvent;
 

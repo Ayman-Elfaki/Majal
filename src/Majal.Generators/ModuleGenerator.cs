@@ -14,9 +14,11 @@ public sealed class ModuleGenerator : IIncrementalGenerator
     public void Initialize(IncrementalGeneratorInitializationContext context)
     {
         // Invalid targets are reported by their own generator; here they are only left out.
-        var aggregates = context.Read("Majal.AggregateAttribute", AggregateModel.Extract).Select((t, _) => t.Model is { } m
-            ? new ModuleItem(m.Shape.Namespace ?? "", $"visitor.Aggregate<{m.Shape.FullyQualifiedName}, {m.Id.Name}, {m.FullRowName}>();")
-            : null).Collect();
+        var aggregates = AggregatesOf(context.Read("Majal.AggregateAttribute", AggregateModel.ExtractPlain))
+            .Combine(AggregatesOf(context.Read("Majal.WorkflowAttribute", AggregateModel.Extract)))
+            .Combine(context.Read("Majal.WorkflowAttribute", WorkflowModel.Extract)
+                .SelectMany((t, _) => t.Model is { } m ? m.Calls.Select(call => (ModuleItem?)new ModuleItem(m.Shape.Namespace ?? "", call)) : []).Collect())
+            .Select((all, _) => ImmutableArray.CreateRange(all.Left.Left.Concat(all.Left.Right).Concat(all.Right)));
         var features = context.Read("Majal.FeatureAttribute", FeatureModel.Extract).Select((t, _) => t.Model is { } m
             ? new ModuleItem(m.Shape.Namespace ?? "", m.Trigger switch
             {
@@ -45,6 +47,10 @@ public sealed class ModuleGenerator : IIncrementalGenerator
                 SourceText.From(new ModuleTemplate(module, own.OrderBy(c => c, StringComparer.Ordinal)).TransformText(), Encoding.UTF8));
         });
     }
+
+    private static IncrementalValueProvider<ImmutableArray<ModuleItem?>> AggregatesOf(IncrementalValuesProvider<Extracted<AggregateModel>> targets) => targets.Select((t, _) => t.Model is { } m
+        ? new ModuleItem(m.Shape.Namespace ?? "", $"visitor.Aggregate<{m.Shape.FullyQualifiedName}, {m.Id.Name}, {m.FullRowName}>();")
+        : null).Collect();
 
     /// <summary>A class marked twice, as with two adapters, is read under each mark; its repeated calls are dropped later.</summary>
     private static IncrementalValueProvider<ImmutableArray<ModuleItem?>> ServicesOf(IncrementalGeneratorInitializationContext context, string attribute)

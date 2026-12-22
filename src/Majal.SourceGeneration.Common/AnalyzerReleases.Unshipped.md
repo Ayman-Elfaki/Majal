@@ -58,3 +58,11 @@ MJ402 | Majal | Error | Two modules have one name
 MJ403 | Majal | Error | Module uses another without saying so
 MJ404 | Majal | Error | Type is private to its module
 MJ405 | Majal | Error | Modules depend on each other
+MJ500 | Majal | Error | Workflow has no states
+MJ501 | Majal | Error | Step has the wrong shape
+MJ502 | Majal | Error | Cannot tell which workflow an event is about
+MJ503 | Majal | Error | Event is followed in two ways
+MJ504 | Majal | Error | Two steps for one thing
+MJ505 | Majal | Error | Timeout makes no sense
+MJ506 | Majal | Error | State does not say what an event means
+MJ507 | Majal | Warning | Workflow may wait forever

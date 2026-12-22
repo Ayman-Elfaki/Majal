@@ -82,6 +82,9 @@ public sealed class Trouble
     /// <summary>The text of a request after whose commit a behavior fails.</summary>
     public string? FailsAfter { get; set; }
 
+    /// <summary>What the payment gateway answers; <see langword="null"/> when it does not.</summary>
+    public GatewayAnswer? Gateway { get; set; } = GatewayAnswer.Unpaid;
+
     /// <summary>Whether the application stops working between commit and publishing.</summary>
     public bool ForgetsToPublish { get; set; }
 

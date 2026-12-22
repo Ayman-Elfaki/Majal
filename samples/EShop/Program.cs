@@ -14,7 +14,7 @@ builder.Services.AddMajal(majal =>
     majal.Module<SalesModule>()
         .UseEntityFrameworkCore<ShopDb>(db => _ = isPostgres ? db.UseNpgsql(connection) : db.UseSqlite(connection))
         .UseOpenApi();
-    // Without it, jobs and subscribers run in memory, and a restart forgets those that wait.
+    // Without it, jobs, subscribers and timeouts run in memory, and a restart forgets those that wait.
     if (isPostgres) majal.UseWolverine(wolverine => wolverine.PersistMessagesWithPostgresql(connection));
 });
 

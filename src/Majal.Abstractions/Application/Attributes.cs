@@ -69,9 +69,13 @@ public sealed class RespondAttribute : Attribute;
 /// What follows from an event is the application's own doing, so a reaction sees and changes aggregates outside the caller's
 /// scope too. Check in it whatever has to belong together, like a coupon and the branch of the order.
 /// </remarks>
-[AttributeUsage(AttributeTargets.Method)]
+[AttributeUsage(AttributeTargets.Method, AllowMultiple = true)]
 public sealed class ReactsAttribute<TEvent> : Attribute
-    where TEvent : IDomainEvent;
+    where TEvent : IDomainEvent
+{
+    /// <summary>In a <see cref="WorkflowAttribute">workflow</see>, the event's property with its id, when several have that type.</summary>
+    public string? Id { get; set; }
+}
 
 /// <summary>Runs the static method after a <typeparamref name="TEvent"/> was committed, in the background.</summary>
 /// <remarks>
@@ -79,9 +83,13 @@ public sealed class ReactsAttribute<TEvent> : Attribute
 /// again later when it throws. A refusal is logged and undoes nothing; use <see cref="ReactsAttribute{TEvent}"/> for what has
 /// to succeed together with the event. The event waits as JSON, so a field added to it has to be optional.
 /// </remarks>
-[AttributeUsage(AttributeTargets.Method)]
+[AttributeUsage(AttributeTargets.Method, AllowMultiple = true)]
 public sealed class OnAttribute<TEvent> : Attribute
-    where TEvent : IDomainEvent;
+    where TEvent : IDomainEvent
+{
+    /// <summary>In a <see cref="WorkflowAttribute">workflow</see>, the event's property with its id, when several have that type.</summary>
+    public string? Id { get; set; }
+}
 
 /// <summary>
 /// Loads the aggregate before the handler runs. Declaring the parameter as one state refuses the aggregate in any other. When

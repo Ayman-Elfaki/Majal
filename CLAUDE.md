@@ -28,7 +28,9 @@ Accept an intended change of generated code with `MAJAL_UPDATE_SNAPSHOTS=1 dotne
 - `samples/EShop`: the sample, which the functional tests run.
 - `tests/Majal.FunctionalTests/Fit`: orders, stock and coupons of a real booking system in the DSL. A new domain feature
   has to be of use there first, and to survive a round trip on both databases.
-- `tests/Majal.FunctionalTests/Depot`: what background work promises, as one suite for every runner.
+- `tests/Majal.FunctionalTests/Depot`: what background work and workflows promise, as one suite for every runner.
+  `OnlinePayments.cs` is the payment of a real booking system, on a clock that the tests turn.
+- `samples/EShop/Sales/Checkouts`: the workflow to copy from: a gateway that may answer late, a time limit, compensation.
 
 ## Design rules
 
@@ -56,6 +58,21 @@ Accept an intended change of generated code with `MAJAL_UPDATE_SNAPSHOTS=1 dotne
   its answer and is logged; an exception runs it again (`RetryAfter`), a lost race at once; what is committed never runs
   again. A new runner implements `IOutbox` and has to pass the Depot suite.
 - **Waiting work is stored as `{module}.{Feature}`** with its input as JSON, so both are a contract with the last release.
+- **A workflow is an aggregate** (`[Workflow]` in place of `[Aggregate]`) whose id is that of what it is about. Its steps
+  (`[On<TEvent>]`, `[Reacts<TEvent>]`, `[Timeout]`) only decide; calls to others belong in features.
+  - It starts in the commit of what it is about, by a static `[Reacts<TEvent>]` or a `[Factory]`. So a missing one means that
+    there never was one, and the event is passed over. A second start is refused with `{name}_exists`.
+  - Every state says what each followed event means, final ones too: a step or `[Ignores<TEvent>]` (MJ506). A state that
+    can go on has a `[Timeout]` or is `Final = true` (MJ507).
+  - A timer carries the deadline it was set for and does nothing when the row has another. It leaves with the commit. A
+    timeout that is refused, or leaves state and deadline alone, has failed: it runs again, then goes to the dead letters.
+  - What a call answers is recorded by a second job that loads the workflow in any state, as it may have moved on.
+- **Limits of workflows.** The runner in memory forgets timers when it stops. A commit by hand (`IUnitOfWork`) sends no
+  timers. A `[Timeout(nameof(X))]` whose `X` is null waits without a limit, and no rule warns of it. Only a refused timeout
+  is run again: when a step for an `[On<TEvent>]`, or a reaction to it, refuses, that is logged and the event is gone. A
+  workflow that a background feature starts passes over the events that came before it. A `[Timeout]` added later does not
+  reach rows that are in the state already. Renaming a workflow or its module strands its timers. An event that a state
+  ignores is not kept for the next.
 - **A policy about an aggregate** (`IPolicy<Order>`) is asked after the load and before the state or version is looked at. When
   nothing is loaded for sure, nobody is allowed.
 - Do not test a nullable union with a pattern like `{ }`: it looks at the value inside. Use `HasValue`.

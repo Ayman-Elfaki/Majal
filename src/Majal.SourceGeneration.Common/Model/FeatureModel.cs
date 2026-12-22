@@ -103,9 +103,10 @@ public sealed record FeatureModel(
     }
 
     /// <summary>The events in <c>[On&lt;TEvent&gt;]</c> and <c>[Reacts&lt;TEvent&gt;]</c>.</summary>
-    public static IEnumerable<INamedTypeSymbol> EventTriggersOf(IMethodSymbol method) => method.GetAttributes().Select(a => a.AttributeClass)
-        .Where(a => a is { TypeArguments: { Length: 1 } arguments } && arguments[0] is INamedTypeSymbol && (Signatures.IsMajal(a, "OnAttribute") || Signatures.IsMajal(a, "ReactsAttribute")))
-        .Select(a => a!);
+    public static IEnumerable<INamedTypeSymbol> EventTriggersOf(IMethodSymbol method) => TriggersOf(method).Select(a => a.AttributeClass!);
+
+    public static IEnumerable<AttributeData> TriggersOf(IMethodSymbol method) => method.GetAttributes()
+        .Where(a => a.AttributeClass is { TypeArguments: { Length: 1 } arguments } type && arguments[0] is INamedTypeSymbol && (Signatures.IsMajal(type, "OnAttribute") || Signatures.IsMajal(type, "ReactsAttribute")));
 
     /// <summary>The name for a <c>typeof</c>, unless it is a type that is still to be generated.</summary>
     private static string? NameOf(ITypeSymbol type)
@@ -193,7 +194,7 @@ public sealed record FeatureModel(
 
         string? Named(string name) => load.NamedArguments.FirstOrDefault(a => a.Key == name).Value.Value as string;
         var named = Named("Id");
-        var members = input.GetMembers().OfType<IPropertySymbol>().ToList();
+        var members = TypeFacts.StoredOf(input).ToList();
         var isOptional = parameter.Type.NullableAnnotation == NullableAnnotation.Annotated;
         var matches = members.Where(p => SymbolEqualityComparer.Default.Equals(isOptional ? Underlying(p.Type) : p.Type, id) && (named is null || p.Name == named)).ToList();
         if (matches.Count != 1)
@@ -243,7 +244,7 @@ public sealed record FeatureModel(
     {
         for (var current = type as INamedTypeSymbol; current is not null; current = current.BaseType)
         {
-            if (current.HasMajalAttribute("AggregateAttribute")) return (INamedTypeSymbol)current.WithNullableAnnotation(NullableAnnotation.NotAnnotated);
+            if (AggregateModel.IsAggregate(current)) return (INamedTypeSymbol)current.WithNullableAnnotation(NullableAnnotation.NotAnnotated);
         }
 
         return null;

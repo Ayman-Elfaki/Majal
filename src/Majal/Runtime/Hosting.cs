@@ -143,6 +143,7 @@ namespace Microsoft.Extensions.DependencyInjection
             services.TryAddScoped<Caller>();
             services.TryAddScoped<ICaller>(provider => provider.GetRequiredService<Caller>());
             services.TryAddScoped<DomainEvents>();
+            services.TryAddScoped<WorkflowTimers>();
             services.TryAddSingleton(TimeProvider.System);
             services.TryAddScoped<SliceRun>();
             services.TryAddScoped<IJobs, Jobs>();

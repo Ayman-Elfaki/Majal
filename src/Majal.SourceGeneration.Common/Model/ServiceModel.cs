@@ -50,7 +50,7 @@ public sealed record RepositoryModel(TypeShape Shape, string Aggregate, string I
         var id = aggregate?.GetMembers("Id").OfType<IPropertySymbol>().FirstOrDefault()?.Type;
         var bodiless = symbol.GetMembers().FirstOrDefault(m => m.IsAbstract && m is not IMethodSymbol { AssociatedSymbol: not null });
         var problem =
-            aggregate?.HasMajalAttribute("AggregateAttribute") != true || id is null ? $"'{aggregate?.Name}' is not an [Aggregate]"
+            aggregate is null || !AggregateModel.IsAggregate(aggregate) || id is null ? $"'{aggregate?.Name}' is not an [Aggregate]"
             : symbol.IsGenericType || symbol.ContainingType is not null ? "it is generic or nested"
             : bodiless is not null ? $"'{bodiless.Name}' has no body; call FindAsync(row => ...) or ListAsync(row => ..., limit) in it"
             : null;

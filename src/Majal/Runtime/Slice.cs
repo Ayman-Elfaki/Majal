@@ -128,6 +128,9 @@ public abstract class JobSlice<TJob> : BackgroundSlice<TJob>
     where TJob : class, IJob
 {
     public virtual JobSchedule? Schedule => null;
+
+    /// <summary>Whether a refusal is an answer like any other. If not, the job counts as failed and runs again.</summary>
+    public virtual bool MayBeRefused => true;
 }
 
 internal static class SlicePipeline
@@ -189,6 +192,7 @@ internal static class SlicePipeline
             var result = await handle();
             if (result is not Completed || slice.ReadsOnly) return result;
             if (await ReactAsync(context, cancellationToken) is { } refusal) return refusal;
+            context.Service<WorkflowTimers>().HandTo(context.Service<IOutbox>(), context.Service<BackgroundFeatures>());
             state.TakesWork = false;
             state.IsFinishing = true;
             if (context.Services.GetService(typeof(IUnitOfWork)) is IUnitOfWork unit && await unit.CommitAsync(cancellationToken) is { } conflict)

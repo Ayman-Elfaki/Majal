@@ -130,6 +130,7 @@ internal sealed class AggregateRowTemplate(AggregateModel model) : RowTemplate(m
     public override string TransformText()
     {
         List<(string, string)> own = [("State", "string"), ("Version", "long")];
+        if (model.HasDeadline) own.Add(("Deadline", "global::System.DateTimeOffset?"));
         if (model.IsAudited)
         {
             const string moment = "global::System.DateTimeOffset";

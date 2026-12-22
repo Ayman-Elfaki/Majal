@@ -19,6 +19,12 @@ public sealed class StateAttribute(string name) : Attribute
     /// repository and queries that say <c>IncludeHidden()</c> find them.
     /// </summary>
     public bool Hidden { get; set; }
+
+    /// <summary>
+    /// Says that a <see cref="WorkflowAttribute">workflow</see> may stay in this state for good, although it still handles
+    /// events here, like money that arrives late. Any other state that something can still happen in needs a <see cref="TimeoutAttribute"/>.
+    /// </summary>
+    public bool Final { get; set; }
 }
 
 /// <summary>

@@ -3,13 +3,18 @@ using Microsoft.CodeAnalysis;
 
 namespace Majal.Generators;
 
-/// <summary>Generates the closed half of every <c>[Aggregate]</c>: how states are constructed, and how they are stored.</summary>
+/// <summary>Generates the closed half of every <c>[Aggregate]</c> and <c>[Workflow]</c>: how states are constructed, and how they are stored.</summary>
 [Generator]
 public sealed class AggregateGenerator : IIncrementalGenerator
 {
     public void Initialize(IncrementalGeneratorInitializationContext context)
     {
-        var targets = context.Read("Majal.AggregateAttribute", AggregateModel.Extract);
+        Emit(context, context.Read("Majal.AggregateAttribute", AggregateModel.ExtractPlain));
+        Emit(context, context.Read("Majal.WorkflowAttribute", AggregateModel.Extract));
+    }
+
+    private static void Emit(IncrementalGeneratorInitializationContext context, IncrementalValuesProvider<Extracted<AggregateModel>> targets)
+    {
         context.Emit(targets, m => $"{m.Shape.HintName}.Aggregate", m => new AggregateTemplate(m).TransformText());
         context.RegisterSourceOutput(targets, (output, target) =>
         {
@@ -52,6 +57,15 @@ internal sealed class AggregateTemplate(AggregateModel model) : StoredTemplate
             public long Version { get; private init; }
 
             """);
+        if (model.HasDeadline)
+        {
+            WriteLines("""
+                /// <summary>When its timeout comes, if it is still in this state by then. Set when it is saved.</summary>
+                public global::System.DateTimeOffset? Deadline { get; private init; }
+
+                """);
+        }
+
         if (model.HasStates)
         {
             WriteLines($$"""
@@ -96,6 +110,10 @@ internal sealed class AggregateTemplate(AggregateModel model) : StoredTemplate
             WriteLines($$"""
                 /// <summary>Accepts a changed copy that stays in its state, for transitions that every state has.</summary>
                 private static global::Majal.Decision<{{_self}}> Stay({{_self}} next) => Decide(next);
+
+                /// <summary>A decision that can end in several states, for a transition that chooses between them.</summary>
+                private static global::Majal.Decision<{{_self}}> Any<TState>(global::Majal.Decision<TState> decision)
+                    where TState : {{_self}} => decision.Then<{{_self}}>(static state => new global::Majal.Accepted<{{_self}}>(state, []));
 
                 """);
         }
@@ -209,8 +227,28 @@ internal sealed class AggregateTemplate(AggregateModel model) : StoredTemplate
             """);
         WriteWrite();
         WriteLine("");
+        if (model.HasDeadline) WriteDeadline();
         WriteRead();
         WriteLine("");
+    }
+
+    private void WriteDeadline()
+    {
+        const string moment = "global::System.DateTimeOffset?";
+        var waits = model.States.Where(s => s.Wait is not null).Select(s => s.Wait!.Until is { } until
+            ? $"{s.FullName} s => new global::Majal.Wait(null, s.{Names.Member(until)})"
+            : $"{s.FullName} => new global::Majal.Wait(new global::System.TimeSpan({s.Wait.Ticks}L), null)");
+        WriteLines($$"""
+            static bool {{_map}}.HasDeadline => true;
+
+            static global::Majal.Wait? {{_map}}.WaitOf({{_self}} aggregate) =>
+                aggregate switch { {{string.Join(", ", waits.Append("_ => (global::Majal.Wait?)null"))}} };
+
+            static {{moment}} {{_map}}.DeadlineOf({{_self}} aggregate) => aggregate.Deadline;
+
+            static {{_self}} {{_map}}.WithDeadline({{_self}} aggregate, {{moment}} deadline) => aggregate with { Deadline = deadline };
+
+            """);
     }
 
     private void WriteWrite()
@@ -223,6 +261,7 @@ internal sealed class AggregateTemplate(AggregateModel model) : StoredTemplate
             WriteLine("Row.SetId(row, aggregate.Id);");
             WriteLine($"Row.SetState(row, {stored});");
             WriteLine("Row.SetVersion(row, version);");
+            if (model.HasDeadline) WriteLine("Row.SetDeadline(row, aggregate.Deadline);");
             foreach (var column in _columns)
             {
                 if (column.Type.HoldsEntities)
@@ -264,7 +303,7 @@ internal sealed class AggregateTemplate(AggregateModel model) : StoredTemplate
             PopIndent();
             WriteLines($$"""
                 };
-                return aggregate with { Version = row.Version, _lineage = lineage };
+                return aggregate with { Version = row.Version,{{(model.HasDeadline ? " Deadline = row.Deadline," : "")}} _lineage = lineage };
 
                 global::System.Exception Corrupt(string problem) => new global::Majal.CorruptRowException({{Names.Literal(model.Name)}}, row.Id, problem);
                 """);
@@ -283,7 +322,7 @@ internal sealed class AggregateTemplate(AggregateModel model) : StoredTemplate
             WriteLine("");
         }
 
-        WriteAccessors("Row", _row, model.Id.Name, [("State", "string"), ("Version", "long")], _columns);
+        WriteAccessors("Row", _row, model.Id.Name, [("State", "string"), ("Version", "long"), .. model.HasDeadline ? [("Deadline", "global::System.DateTimeOffset?")] : Array.Empty<(string, string)>()], _columns);
     }
 
     private static string Parameters(IEnumerable<MemberFacts> properties) =>
