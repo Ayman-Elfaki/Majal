@@ -52,16 +52,19 @@ public sealed class BreadthTests
 
         public sealed record CartStarted(CartId Cart, OrderId? Order) : IDomainEvent;
 
-        [Repository<Cart>]
-        public partial interface ICarts
+        public sealed record CartIn(BranchId Branch) : ISpecification<CartRow>
         {
-            Task<Cart?> InAsync(BranchId branch, CancellationToken ct) => FindAsync(row => row.Branch == branch, ct);
-            Task<IReadOnlyList<Cart>> StaleAsync(DateTimeOffset before, CancellationToken ct) => ListAsync(row => row.UpdatedAt < before, 10, ct);
+            public System.Linq.Expressions.Expression<Func<CartRow, bool>> Where => row => row.Branch == Branch;
+        }
+
+        public sealed record StaleCarts(DateTimeOffset Before, TimeProvider Clock) : ISpecification<CartRow>
+        {
+            public System.Linq.Expressions.Expression<Func<CartRow, bool>> Where => row => row.UpdatedAt < Before;
         }
 
         public interface IClockwork { int Tick(); }
         [Adapter<IClockwork>(Singleton = true)] public sealed class Clockwork : IClockwork { public int Tick() => 1; }
-        [DomainService] public sealed class Prices(IClockwork clockwork, TimeProvider clock, ICarts carts, IRepository<Order, OrderId> orders) { public object[] Of() => [clockwork, clock, carts, orders]; }
+        [DomainService] public sealed class Prices(IClockwork clockwork, TimeProvider clock, IRepository<Cart, CartId, CartRow> carts, IRepository<Order, OrderId> orders) { public object[] Of() => [clockwork, clock, carts, orders]; }
         [Service] public sealed class Mailer(Prices prices, IServiceProvider services) { public object[] Of() => [prices, services]; }
 
         public sealed class OwnsCart : IPolicy<Cart> { public bool Allows(System.Security.Claims.ClaimsPrincipal user, Cart cart) => true; }
@@ -71,6 +74,13 @@ public sealed class BreadthTests
         {
             [Post("/carts/{id}/drop"), Authorize<OwnsCart>] public sealed record Request(CartId Id);
             [Handle] private static Decision<Cart.Dropped> Handle(Request request, [Load] Cart.Active cart) => cart.Drop();
+        }
+
+        [Feature]
+        public static partial class FillCart
+        {
+            [Post("/carts/fill"), Authorize<OwnsCart>] public sealed record Request(BranchId Branch, DateTimeOffset Before, long? Version);
+            [Handle] private static Decision<Cart.Dropped> Handle(Request request, [Load<CartIn>(Version = "Version")] Cart.Active cart, [Load<CartIn>] Cart.Dropped? dropped, [Load<StaleCarts>(Limit = 10)] IReadOnlyList<Cart> stale) => cart.Drop();
         }
 
         [Feature]
@@ -140,9 +150,6 @@ public sealed class BreadthTests
     [InlineData("MJ125", "public static class Outer { [Service] private sealed class S; }")]
     [InlineData("MJ125", "[Adapter<IClockwork>] public sealed class S;")]
     [InlineData("MJ127", "[Adapter<IClockwork>] public sealed class S : IClockwork { public int Tick() => 2; }")]
-    [InlineData("MJ126", "[Repository<Cart>] public partial interface IBad { Task<Cart?> AnyAsync(); }")]
-    [InlineData("MJ126", "[Repository<Mailer>] public partial interface IBad;")]
-    [InlineData("MJ100", "[Repository<Cart>] public interface IBad;")]
     // Policies
     [InlineData("MJ311", "[Feature] public static partial class F { [Post(\"/f\"), Authorize<OwnsCart>] public sealed record Request(OrderId Id); [Handle] static Decision<Order> Handle(Request r, [Load] Order order) => new Refused(\"no\", \"No.\"); }")]
     [InlineData("MJ311", "[Feature] public static partial class F { [Post(\"/f\"), Authorize<OwnsCart>] public sealed record Request(CartId? Id); [Handle] static Decision<Cart>? Handle(Request r, [Load] Cart? cart) => null; }")]
@@ -198,6 +205,7 @@ public sealed class BreadthTests
         [Id] public readonly partial record struct ShelfId;
         [Exposed] public static class Finder { public static int Count => 1; public sealed class Options; }
         public static class Hidden { public static int Count => 1; public static int Twice(this int x) => x * 2; }
+        public sealed record OnShelf(ShelfId Shelf) : ISpecification<BinRow> { public System.Linq.Expressions.Expression<Func<BinRow, bool>> Where => row => true; }
         [Aggregate] public sealed partial record Bin { public BinId Id { get; private init; } }
         """;
 
@@ -209,6 +217,7 @@ public sealed class BreadthTests
     [InlineData("MJ404", "using Stock; " + Uses + "public static class Probe { public static int F() => 3.Twice(); }")]
     [InlineData("MJ404", "using static Stock.Hidden; " + Uses + "public static class Probe { public static int F() => Count; }")]
     [InlineData("MJ404", Uses + "public sealed record Probe(IRepository<Stock.Bin, Stock.BinId> Bins);")]
+    [InlineData("MJ404", Uses + "public static class Probe { public static object F() => typeof(LoadAttribute<Stock.OnShelf>); }")]
     [InlineData("MJ403", "namespace Sales; [Module(\"sales\")] public sealed partial class SalesModule; public sealed record Probe(Stock.BinId Bin);")]
     [InlineData("MJ405", "namespace A; [Module(\"a\"), DependsOn<B.BModule>] public sealed partial class AModule; } namespace B { [Module(\"b\"), DependsOn<A.AModule>] public sealed partial class BModule;", "blocks")]
     [InlineData("MJ405", "namespace A; [Module(\"a\"), DependsOn<AModule>] public sealed partial class AModule;")]
@@ -241,6 +250,21 @@ public sealed class BreadthTests
         var problems = GeneratorHarness.Run([stock.Output.ToMetadataReference()], Uses + "public static class Probe { public static int F() => Stock.Hidden.Count + Stock.Finder.Count; }").Problems;
 
         Assert.Equal("MJ404", Assert.Single(problems).Id);
+    }
+
+    [Fact]
+    public void A_specification_of_another_assembly_loads_too()
+    {
+        var domain = GeneratorHarness.Run(Shop.Domain, Cart);
+        domain.AssertClean();
+
+        // The row is there by now, so it is compared by its full name.
+        var result = GeneratorHarness.Run([domain.Output.ToMetadataReference()],
+            "namespace Host; using Shop; [Feature] public static partial class Peek { [Get(\"/peek\"), Public] public sealed record Request(BranchId Branch); [Handle] static int Handle(Request r, [Load<CartIn>] Cart.Active cart) => 1; }");
+
+        // A host has no module, which is all that is wrong with it.
+        Assert.Equal("MJ400", Assert.Single(result.Problems).Id);
+        Assert.Contains("new global::Shop.CartIn(Branch: input.Branch)", Assert.Single(result.GeneratedTrees).ToString());
     }
 
     [Fact]

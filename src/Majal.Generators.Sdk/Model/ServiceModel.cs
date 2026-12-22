@@ -40,22 +40,3 @@ internal sealed record ServiceModel(string? Namespace, EquatableList<string> Cal
         return false;
     }
 }
-
-/// <summary>An interface with finders, which becomes the repository of its aggregate.</summary>
-internal sealed record RepositoryModel(TypeShape Shape, string Aggregate, string IdType, string RowType)
-{
-    public static RepositoryModel? Extract(INamedTypeSymbol symbol, Diagnostics diagnostics, CancellationToken ct)
-    {
-        var aggregate = symbol.MajalAttribute("RepositoryAttribute")!.AttributeClass!.TypeArguments[0] as INamedTypeSymbol;
-        var id = aggregate?.GetMembers("Id").OfType<IPropertySymbol>().FirstOrDefault()?.Type;
-        var bodiless = symbol.GetMembers().FirstOrDefault(m => m.IsAbstract && m is not IMethodSymbol { AssociatedSymbol: not null });
-        var problem =
-            aggregate is null || !AggregateModel.IsAggregate(aggregate) || id is null ? $"'{aggregate?.Name}' is not an [Aggregate]"
-            : symbol.IsGenericType || symbol.ContainingType is not null ? "it is generic or nested"
-            : bodiless is not null ? $"'{bodiless.Name}' has no body; call FindAsync(row => ...) or ListAsync(row => ..., limit) in it"
-            : null;
-        if (problem is null) return new RepositoryModel(TypeShape.From(symbol), aggregate!.ToFullyQualifiedName(), id!.ToFullyQualifiedName(), AggregateModel.FullRowNameOf(TypeShape.From(aggregate!)));
-        diagnostics.Add(MajalDiagnostics.RepositoryShape, symbol, symbol.Name, problem);
-        return null;
-    }
-}

@@ -56,6 +56,9 @@ one program together with `tests/Majal.Tests/Docs/Shop.txt`, and a block labelle
 - **Generated code is thin.** Behavior belongs in the runtime, where it can be read and debugged.
 - **Generators cannot see each other's output**, so each reads the user's source through the shared model. Models are
   equatable records of strings and other models, never symbols.
+- **A specification is a record over the row** (`ISpecification<TRow>`), and the only way to find by something else than the
+  id. `[Load<T>]` fills it from the input by name and type (MJ318); the runtime adds the state, so it never says one itself. A
+  list has a `Limit` (MJ319) and does not count for a policy, as an empty one would not ask it.
 - **Storage follows the shape.** Flat records are columns, records with records or lists inside are one JSON column, an
   `EntityList<T>` is a child table matched by id, and an `AppendOnly<T>` is a child table that is written but never loaded.
 - **The caller's scope is a query filter** that reads `ICaller` and `IScope<TKey>` from the context it runs in: the EF Core

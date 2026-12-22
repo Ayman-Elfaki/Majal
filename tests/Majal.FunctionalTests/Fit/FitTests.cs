@@ -38,11 +38,11 @@ public abstract class FitTests(VenueApp venue)
     private Task<Order?> FindAsync(OrderId id) => venue.AsSystem(s => s.GetRequiredService<IRepository<Order, OrderId>>().FindAsync(id, Ct));
 
     private Task<Coupon.Enabled> CouponAsync(string code, BranchId? branch = null, Sessions? sessions = null, Period? period = null, int? maxUses = null) =>
-        SaveAsync(s => Task.FromResult(Accept(s.GetRequiredService<ICoupons>().Save(Coupon.Create(CouponCode.Create(code),
+        SaveAsync(s => Task.FromResult(Accept(s.GetRequiredService<IRepository<Coupon, CouponId, CouponRow>>().Save(Coupon.Create(CouponCode.Create(code),
             new Discount(DiscountKind.Percent, 12.5m, Money.Create(30)), branch, sessions ?? new Sessions([], [], []), period ?? new Period(null, null), maxUses)))));
 
     private Task StockAsync(ItemId item, BranchId branch, int quantity) =>
-        SaveAsync(s => Task.FromResult(Accept(s.GetRequiredService<IStocks>().Save(Accept(Stock.Open(item, branch)).Receive(quantity, Reason.Create("Delivery"), DateTimeOffset.UtcNow)))));
+        SaveAsync(s => Task.FromResult(Accept(s.GetRequiredService<IRepository<Stock, StockId, StockRow>>().Save(Accept(Stock.Open(item, branch)).Receive(quantity, Reason.Create("Delivery"), DateTimeOffset.UtcNow)))));
 
     private static async Task<string> CodeOf(HttpResponseMessage response) =>
         (await response.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("code").GetString()!;
@@ -139,8 +139,8 @@ public abstract class FitTests(VenueApp venue)
         {
             await SaveAsync(async s =>
             {
-                var stocks = s.GetRequiredService<IStocks>();
-                var stock = Assert.IsType<Stock>(await stocks.OfAsync(item, branch, Ct));
+                var stocks = s.GetRequiredService<IRepository<Stock, StockId, StockRow>>();
+                var stock = Assert.IsType<Stock>(await stocks.FindAsync(new StockOf(item, branch), Ct));
                 // Twice in one unit of work: neither entry may be lost or stored twice.
                 var once = Accept(stocks.Save(stock.Take(1, OrderId.New(), DateTimeOffset.UtcNow)));
                 return Accept(stocks.Save(once.Take(2, OrderId.New(), DateTimeOffset.UtcNow)));
@@ -164,7 +164,7 @@ public abstract class FitTests(VenueApp venue)
         var period = new Period(new DateTimeOffset(2026, 12, 1, 3, 0, 0, TimeSpan.FromHours(3)), null);
         var created = await CouponAsync("DEEP-1", sessions: sessions, period: period, maxUses: 5);
 
-        var found = Assert.IsType<Coupon.Enabled>(await venue.AsSystem(s => s.GetRequiredService<ICoupons>().FindAsync(created.Id, Ct)));
+        var found = Assert.IsType<Coupon.Enabled>(await venue.AsSystem(s => s.GetRequiredService<IRepository<Coupon, CouponId, CouponRow>>().FindAsync(created.Id, Ct)));
 
         Assert.Equal(sessions, found.Sessions);
         Assert.Equal(period.From, found.Period.From);
@@ -197,8 +197,8 @@ public abstract class FitTests(VenueApp venue)
 
         var (refused, own) = await venue.AsUser($"nora;branch={branch}", async s =>
         {
-            var coupons = s.GetRequiredService<ICoupons>();
-            var shared = Assert.IsType<Coupon.Enabled>(await coupons.WithCodeAsync(CouponCode.Create("SHARED"), Ct));
+            var coupons = s.GetRequiredService<IRepository<Coupon, CouponId, CouponRow>>();
+            var shared = Assert.IsType<Coupon.Enabled>(await coupons.FindAsync(new CouponWithCode(CouponCode.Create("SHARED")), Ct));
             coupons.Save(shared.Disable()).IsAccepted(out _, out var refusal);
             var mine = Coupon.Create(CouponCode.Create("MINE"), new Discount(DiscountKind.Amount, 5, null), branch, new Sessions([], [], []), new Period(null, null), null);
             var saved = coupons.Save(mine).IsAccepted(out _, out _);
@@ -208,7 +208,7 @@ public abstract class FitTests(VenueApp venue)
 
         Assert.Equal(("coupon_out_of_scope", RefusalKind.Forbidden), (refused!.Code, refused.Kind));
         Assert.True(own);
-        Assert.IsType<Coupon.Enabled>(await venue.AsSystem(s => s.GetRequiredService<ICoupons>().WithCodeAsync(CouponCode.Create("SHARED"), Ct)));
+        Assert.IsType<Coupon.Enabled>(await venue.AsSystem(s => s.GetRequiredService<IRepository<Coupon, CouponId, CouponRow>>().FindAsync(new CouponWithCode(CouponCode.Create("SHARED")), Ct)));
     }
 
     [Fact]
@@ -221,7 +221,7 @@ public abstract class FitTests(VenueApp venue)
         await venue.AsSystem(async s =>
         {
             var rows = s.GetRequiredService<IQueryable<CouponRow>>().Where(r => r.Id == coupon.Id);
-            Assert.Null(await s.GetRequiredService<ICoupons>().WithCodeAsync(coupon.Code, Ct));
+            Assert.Null(await s.GetRequiredService<IRepository<Coupon, CouponId, CouponRow>>().FindAsync(new CouponWithCode(coupon.Code), Ct));
             Assert.False(await rows.AnyAsync(Ct));
             Assert.True(await rows.IncludeHidden().AnyAsync(Ct));
             Assert.True(await rows.InState<Coupon.Deleted>().AnyAsync(Ct));

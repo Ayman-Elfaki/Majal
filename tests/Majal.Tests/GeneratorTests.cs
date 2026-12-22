@@ -96,4 +96,24 @@ public sealed class GeneratorTests
         Assert.Contains(IncrementalStepRunReason.Modified, outputs);
         Assert.Contains(IncrementalStepRunReason.Cached, outputs);
     }
+
+    [Fact]
+    public void A_specification_is_read_again_only_where_it_loads_something()
+    {
+        const string specification = "namespace Shop; public sealed record Seen(long Version) : ISpecification<OrderRow> { public System.Linq.Expressions.Expression<Func<OrderRow, bool>> Where => row => row.Version == Version; }";
+        const string feature = "namespace Shop; [Feature] public static partial class Find { [Get(\"/find\"), Public] public sealed record Request(long Version, OrderId Id); [Handle] static int Handle(Request r, [Load<Seen>] Order.Open x) => 1; }";
+        var compilation = GeneratorHarness.Compile(Shop.Domain, Shop.PayOrder, feature, specification);
+        var driver = GeneratorHarness.CreateDriver().RunGenerators(compilation, TestContext.Current.CancellationToken);
+
+        // What it compares is nothing to the generator, but what it takes is.
+        Assert.Equal(0, WrittenAfter(specification.Replace("==", ">")));
+        Assert.Equal(1, WrittenAfter(specification.Replace("Seen(long Version)", "Seen(long Version, OrderId Id)")));
+
+        int WrittenAfter(string edit)
+        {
+            var edited = GeneratorHarness.Compile(Shop.Domain, Shop.PayOrder, feature, edit).SyntaxTrees[3];
+            return driver.RunGenerators(compilation.ReplaceSyntaxTree(compilation.SyntaxTrees[3], edited), TestContext.Current.CancellationToken).GetRunResult()
+                .Results.SelectMany(r => r.TrackedOutputSteps).SelectMany(s => s.Value).SelectMany(s => s.Outputs).Count(o => o.Reason != IncrementalStepRunReason.Cached);
+        }
+    }
 }

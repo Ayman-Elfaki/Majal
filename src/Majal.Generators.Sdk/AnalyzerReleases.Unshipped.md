@@ -28,7 +28,6 @@ MJ122 | Majal | Error | Entity is held twice
 MJ123 | Majal | Warning | Event is not handled
 MJ124 | Majal | Error | Domain service takes infrastructure
 MJ125 | Majal | Error | Service cannot be registered
-MJ126 | Majal | Error | Repository has the wrong shape
 MJ127 | Majal | Error | Port has two adapters
 MJ128 | Majal | Error | Scope key is in the wrong place
 MJ150 | Majal | Hidden | Type can be made partial
@@ -52,6 +51,8 @@ MJ314 | Majal | Error | Job input is not a record
 MJ315 | Majal | Error | Input cannot wait in a queue
 MJ316 | Majal | Error | Job cannot run on its schedule
 MJ317 | Majal | Error | GET asks for work in the background
+MJ318 | Majal | Error | Specification does not fit
+MJ319 | Majal | Error | List is loaded without a limit
 MJ400 | Majal | Error | Not in any module
 MJ401 | Majal | Error | Two modules own one namespace
 MJ402 | Majal | Error | Two modules have one name

@@ -21,9 +21,10 @@
 
 - [Modules](https://ayman-elfaki.github.io/Majal/application/modules): Boundaries inside one application, enforced by the compiler.
 - [Features](https://ayman-elfaki.github.io/Majal/application/features): Trigger, input, guard and handler in one file, and the pipeline around them.
+- [Specifications](https://ayman-elfaki.github.io/Majal/application/specifications): Loading aggregates by something else than their id, one or several.
 - [Endpoints](https://ayman-elfaki.github.io/Majal/application/endpoints): How requests are read, what is answered, and the OpenAPI document.
 - [Policies](https://ayman-elfaki.github.io/Majal/application/policies): Who may use a feature, decided about the user alone or about the aggregate as well.
-- [Services and repositories](https://ayman-elfaki.github.io/Majal/application/services): Domain services, application services, adapters for ports, and finders.
+- [Services and repositories](https://ayman-elfaki.github.io/Majal/application/services): Domain services, application services, adapters for ports, and repositories.
 - [Background work](https://ayman-elfaki.github.io/Majal/application/background-work): Jobs that a feature asks for or that run on a schedule, and what happens when they fail.
 - [Workflows](https://ayman-elfaki.github.io/Majal/application/workflows): Processes that take longer than one request, as aggregates that follow events and do not wait forever.
 

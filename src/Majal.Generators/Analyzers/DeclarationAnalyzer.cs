@@ -43,10 +43,9 @@ public sealed class DeclarationAnalyzer : DiagnosticAnalyzer
         var isValue = TypeFacts.PrimitiveOf(type) is not null;
         var isModule = type.HasMajalAttribute("ModuleAttribute");
         var isEntity = type.HasMajalAttribute("EntityAttribute");
-        var isRepository = type.HasMajalAttribute("RepositoryAttribute");
         var isService = type.HasMajalAttribute("ServiceAttribute") || type.HasMajalAttribute("DomainServiceAttribute") || type.HasMajalAttribute("AdapterAttribute");
 
-        if ((isAggregate || isFeature || isState || isValue || isModule || isEntity || isRepository)
+        if ((isAggregate || isFeature || isState || isValue || isModule || isEntity)
             && PartialDeclarations.FindNonPartial(type, context.CancellationToken) is { } nonPartial && SymbolEqualityComparer.Default.Equals(type, nonPartial))
             context.Report(MajalDiagnostics.CanBePartial, type, type.Name);
 
@@ -91,7 +90,7 @@ public sealed class DeclarationAnalyzer : DiagnosticAnalyzer
         if (isAggregate || (isState && type.ContainingType is not null)) CheckAggregate(context, type, isAggregate ? type : type.ContainingType!);
         if (isFeature) CheckFeature(context, type, contents.Value);
         if (isModule) CheckModule(context, type, contents.Value);
-        if ((isAggregate || isFeature || isRepository || isService) && contents.Value.OwnerOf(type) is null)
+        if ((isAggregate || isFeature || isService) && contents.Value.OwnerOf(type) is null)
             context.Report(MajalDiagnostics.OutsideModule, type, type.Name);
         foreach (var marker in new[] { "NormalizeAttribute", "ValidateAttribute", "RespondAttribute" })
         {
@@ -177,7 +176,7 @@ public sealed class DeclarationAnalyzer : DiagnosticAnalyzer
 
         var isGuarded = endpoint.Policies.Count + endpoint.ResourcePolicies.Count > 0;
         if (!isGuarded && !endpoint.IsPublic) context.Report(MajalDiagnostics.Unguarded, request, request.Name);
-        foreach (var policy in endpoint.ResourcePolicies.Where(p => !model.Arguments.Any(a => a.Load is { IsOptional: false } load && load.Aggregate == p.Resource)))
+        foreach (var policy in endpoint.ResourcePolicies.Where(p => !model.Arguments.Any(a => a.Load is { IsCertain: true } load && load.Aggregate == p.Resource)))
             context.Report(MajalDiagnostics.PolicyWithoutResource, request, Source.ShortName(policy.Name), Source.ShortName(policy.Resource), type.Name);
         if (isGuarded && request.HasMajalAttribute("PublicAttribute")) context.Report(MajalDiagnostics.PublicAndGuarded, request, request.Name);
         if (endpoint.Method == "GET" && model.Result.Kind == ResultKind.Decision) context.Report(MajalDiagnostics.GetDecides, type, type.Name);

@@ -381,6 +381,9 @@ This project uses Majal 4 on .NET 11 and C# 15.
 - A feature is a [Feature] public static partial class in one file, with a positional request record and a static [Handle]
   method. Load aggregates with a [Load] parameter of the state it needs. Do not write controllers, DTO mappers, repositories
   or SaveChanges calls.
+- Without an id, load with [Load<CouponWithCode>]: a record CouponWithCode(CouponCode Code) : ISpecification<CouponRow> whose
+  Where is an expression. Its parameters are filled from the request by name and type. Several are an IReadOnlyList<Coupon.Valid>
+  with a Limit.
 - Read with IQueryable<OrderRow>, a generated class. Never change a row.
 - What follows from a change is another feature with [Reacts<TEvent>] (same transaction) or [On<TEvent>] (after the commit).
 - Modules use only [Exposed] types of modules they have [DependsOn<T>].
@@ -1097,7 +1100,7 @@ The order is the same for all, and it is not yours to change:
 1. **Authorize.** The [policies](https://ayman-elfaki.github.io/Majal/application/policies) that need only the user.
 2. **Read and validate.** Every field is read and every value object made, then `[Validate]` runs. All errors come back together.
 3. **Behaviors** of your own begin. They end after step 7.
-4. **Load** what is marked `[Load]`. Policies about the aggregate are asked now.
+4. **Load** what is marked `[Load]` or `[Load<TSpecification>]`. Policies about the aggregate are asked now.
 5. **Handle.**
 6. **Save** the decision and run the [reactions](https://ayman-elfaki.github.io/Majal/domain/events) to its events, and to theirs.
 7. **Commit**, everything in one transaction.
@@ -1155,6 +1158,8 @@ public static partial class MergeOrders
   one, only changes during the request itself are noticed.
 - When the id is optional, the parameter has to be too, and is `null` without an id.
 
+What is not known by its id is loaded by a [specification](https://ayman-elfaki.github.io/Majal/application/specifications), one or a whole list of them.
+
 ## Changing several aggregates
 
 A feature decides about one aggregate. What else has to change follows from its events, in reactions. That keeps each rule in
@@ -1199,9 +1204,185 @@ Add it with `majal.Behavior<Timing>()`. The first one added is the outermost.
 
 ---
 
+# Application: Specifications
+
+Source: https://github.com/Ayman-Elfaki/Majal/blob/main/docs/content/3.application/3.specifications.md
+
+Often a request does not know the id. The till knows a code, the shop knows a customer. A specification says which aggregate
+is meant, and `[Load<TSpecification>]` loads it:
+
+```csharp [RedeemCoupon.cs]
+using System.Linq.Expressions;
+
+public sealed record CouponWithCode(CouponCode Code) : ISpecification<CouponRow>
+{
+    public Expression<Func<CouponRow, bool>> Where => row => row.Code == Code;
+}
+
+[Feature]
+public static partial class RedeemCoupon
+{
+    [Post("/coupons/{code}/redeem"), Authorize<IsCashier>]
+    public sealed record Request(CouponCode Code);
+
+    [Handle]
+    private static Decision<Coupon.Used> Handle(Request request, [Load<CouponWithCode>] Coupon.Valid coupon) => coupon.Use();
+}
+```
+
+```csharp [Coupon.cs]
+[Id]
+public readonly partial record struct CouponId;
+
+[ValueObject<string>]
+public sealed partial record CouponCode;
+
+[Aggregate]
+public closed partial record Coupon
+{
+    public CouponId Id { get; private init; }
+
+    public CouponCode Code { get; private init; }
+
+    public CustomerId Customer { get; private init; }
+
+    [Factory]
+    public static Decision<Valid> Give(CouponCode code, CustomerId customer) => Start.Valid(CouponId.New(), code, customer);
+
+    [State("valid")]
+    public sealed partial record Valid : Coupon
+    {
+        [Transition]
+        public Decision<Used> Use() => Become.Used();
+
+        [Transition]
+        public Decision<Withdrawn> Withdraw() => Become.Withdrawn();
+    }
+
+    [State("used")]
+    public sealed partial record Used : Coupon;
+
+    [State("withdrawn")]
+    public sealed partial record Withdrawn : Coupon;
+}
+```
+
+A specification is a record that holds the values it compares with. Its condition is about the generated
+[row](https://ayman-elfaki.github.io/Majal/infrastructure/ef-core), so it runs in the database.
+
+## Where its values come from
+
+Each parameter is filled from the property of the request, job or event with the same name and type. When there is none, it does
+not compile:
+
+```csharp [Does not compile]
+[Feature]
+public static partial class CheckCoupon
+{
+    [Get("/coupons/check"), Public]
+    public sealed record Request(string Text);
+
+    [Handle]
+    private static bool Handle(Request request, [Load<CouponWithCode>] Coupon coupon) => true; // MJ318: the input has no 'Code' for it
+}
+```
+
+- A parameter with a default value may be missing in the request.
+- `ICaller`, `ClaimsPrincipal` and `TimeProvider` come from the running feature. So "the caller's own" needs nothing from the
+  request, and nobody can ask for somebody else's.
+
+## One
+
+The type of the parameter says what you need, as with a plain [`[Load]`](https://ayman-elfaki.github.io/Majal/application/features#loading):
+
+| There is | `Coupon.Valid coupon` | `Coupon.Valid? coupon` |
+| --- | --- | --- |
+| One in this state | It | It |
+| One in another state | 409 `coupon_not_valid` | `null` |
+| None | 404 `coupon_not_found` | `null` |
+| Several in this state | An exception | An exception |
+
+Those in other states are no obstacle: the valid one is found next to any number of used ones. But two valid ones are a mistake
+in the specification, which has to mean one. Where that matters, let a unique index make sure of it.
+
+With an optional parameter, a feature goes on with what is there, or starts it. As it may have been there, the
+[answer](https://ayman-elfaki.github.io/Majal/application/endpoints) is never 201. Give it a `[Respond]` method when the client needs the id.
+
+[Policies](https://ayman-elfaki.github.io/Majal/application/policies) about the aggregate are asked before its state is given away. `Version` works as with a plain
+`[Load]`.
+
+## Several
+
+```csharp [WithdrawCoupons.cs]
+using System.Linq.Expressions;
+
+public sealed record CouponsOf(CustomerId Customer) : ISpecification<CouponRow>
+{
+    public Expression<Func<CouponRow, bool>> Where => row => row.Customer == Customer;
+}
+
+[Feature]
+public static partial class WithdrawCoupons
+{
+    [Post("/customers/{customer}/coupons/withdraw"), Authorize<IsCashier>]
+    public sealed record Request(CustomerId Customer);
+
+    [Handle]
+    private static Refused? Handle(Request request, [Load<CouponsOf>(Limit = 100)] IReadOnlyList<Coupon.Valid> coupons, IRepository<Coupon, CouponId> repository)
+    {
+        foreach (var coupon in coupons)
+        {
+            if (!repository.Save(coupon.Withdraw()).IsAccepted(out _, out var refusal)) return refusal;
+        }
+
+        return null;
+    }
+}
+```
+
+- The list has those in this state, the oldest first. An empty one is not refused.
+- It needs a `Limit`, so that it is never the whole table. What is beyond it is left out without a word: when all have to be
+  dealt with, take them in turns with a [job](https://ayman-elfaki.github.io/Majal/application/background-work).
+- When a policy refuses one of them, the whole request is refused. A list alone does not satisfy a policy, since an empty one
+  would never ask it.
+
+## In services and queries
+
+A repository takes specifications too, when you ask for the one with the type of the row:
+
+```csharp [Coupons.cs]
+using Microsoft.EntityFrameworkCore;
+
+[Service]
+public sealed class Coupons(IRepository<Coupon, CouponId, CouponRow> coupons, IQueryable<CouponRow> rows)
+{
+    public Task<Coupon?> FindAsync(CouponCode code, CancellationToken cancellationToken) =>
+        coupons.FindAsync(new CouponWithCode(code), cancellationToken);
+
+    public Task<IReadOnlyList<Coupon>> OfAsync(CustomerId customer, CancellationToken cancellationToken) =>
+        coupons.ListAsync(new CouponsOf(customer), limit: 100, cancellationToken);
+
+    /// <summary>To show something, query the rows.</summary>
+    public Task<int> CountAsync(CustomerId customer, CancellationToken cancellationToken) =>
+        rows.Where(new CouponsOf(customer)).CountAsync(cancellationToken);
+}
+```
+
+These return aggregates in any state.
+
+## What it does not see
+
+- **Aggregates in a [hidden state](https://ayman-elfaki.github.io/Majal/domain/aggregates#hidden-states)**, unless the parameter is that very state, like
+  `[Load<CouponWithCode>] Coupon.Deleted`. A repository takes `includeHidden: true`.
+- **What is out of the caller's [scope](https://ayman-elfaki.github.io/Majal/infrastructure/scopes).** It is as if it were not there.
+- **What is not committed yet.** The condition is about the database. An aggregate that this commit changes is found by what it
+  was before, and comes as it is now. One that this commit adds is not found.
+
+---
+
 # Application: Endpoints
 
-Source: https://github.com/Ayman-Elfaki/Majal/blob/main/docs/content/3.application/3.endpoints.md
+Source: https://github.com/Ayman-Elfaki/Majal/blob/main/docs/content/3.application/4.endpoints.md
 
 ```csharp [GetOrder.cs]
 using Microsoft.EntityFrameworkCore;
@@ -1315,7 +1496,7 @@ The sample's web application generates its types from this document, and a test 
 
 # Application: Policies
 
-Source: https://github.com/Ayman-Elfaki/Majal/blob/main/docs/content/3.application/4.policies.md
+Source: https://github.com/Ayman-Elfaki/Majal/blob/main/docs/content/3.application/5.policies.md
 
 A policy is a class that says who may:
 
@@ -1396,7 +1577,7 @@ Features in the background act as the application, so policies are for requests 
 
 # Application: Services and repositories
 
-Source: https://github.com/Ayman-Elfaki/Majal/blob/main/docs/content/3.application/5.services.md
+Source: https://github.com/Ayman-Elfaki/Majal/blob/main/docs/content/3.application/6.services.md
 
 Most logic is in aggregates and features. What is left goes into classes that the module registers by itself:
 
@@ -1453,42 +1634,16 @@ that called it does.
 Every aggregate has an `IRepository<TAggregate, TId>`, without a line from you. It finds by id, in any state, and saves
 decisions.
 
-For other ways to find one, declare an interface:
+To find by something else, ask for `IRepository<TAggregate, TId, TRow>` and give it a
+[specification](https://ayman-elfaki.github.io/Majal/application/specifications#in-services-and-queries).
 
-```csharp [ICoupons.cs]
-[Id]
-public readonly partial record struct CouponId;
-
-[Aggregate]
-public sealed partial record Coupon
-{
-    public CouponId Id { get; private init; }
-
-    public string Code { get; private init; }
-
-    [Factory]
-    public static Decision<Coupon> Create(string code) => Start.New(CouponId.New(), code);
-}
-
-[Repository<Coupon>]
-public partial interface ICoupons
-{
-    Task<Coupon?> WithCodeAsync(string code, CancellationToken cancellationToken) => FindAsync(row => row.Code == code, cancellationToken);
-}
-```
-
-The generator writes the class behind it. `FindAsync` returns the one that matches, and `ListAsync(row => ..., limit)` several.
-
-They are for finding what you want to change. To show data, [query the rows](https://ayman-elfaki.github.io/Majal/infrastructure/queries).
-
-Only `FindAsync` by id finds aggregates in a [hidden state](https://ayman-elfaki.github.io/Majal/domain/aggregates#hidden-states); finders with a condition leave
-them out, as queries do.
+Repositories are for finding what you want to change. To show data, [query the rows](https://ayman-elfaki.github.io/Majal/infrastructure/queries).
 
 ---
 
 # Application: Background work
 
-Source: https://github.com/Ayman-Elfaki/Majal/blob/main/docs/content/3.application/6.background-work.md
+Source: https://github.com/Ayman-Elfaki/Majal/blob/main/docs/content/3.application/7.background-work.md
 
 A job is a feature with an input record instead of a request:
 
@@ -1566,7 +1721,7 @@ Write the same features either way. Use Wolverine for anything that must not get
 
 # Application: Workflows
 
-Source: https://github.com/Ayman-Elfaki/Majal/blob/main/docs/content/3.application/7.workflows.md
+Source: https://github.com/Ayman-Elfaki/Majal/blob/main/docs/content/3.application/8.workflows.md
 
 An order is placed, the customer has half an hour to pay, and then it is cancelled. That is a workflow: an aggregate whose
 states are the steps, and which also follows events and the clock.
@@ -1903,6 +2058,8 @@ public static class OrderQueries
     public static IQueryable<OrderRow> Paid(this IQueryable<OrderRow> orders) => orders.InState<Order.Paid>();
 }
 ```
+
+A condition that a [specification](https://ayman-elfaki.github.io/Majal/application/specifications) says already is `orders.Where(new OrdersOf(customer))`.
 
 ## Hidden states
 
@@ -2369,6 +2526,7 @@ Source: https://github.com/Ayman-Elfaki/Majal/blob/main/docs/content/5.reference
 | `[Handle]` | Static method | Does the work |
 | `[Respond]` | Static method that takes the saved state | Makes the answer |
 | `[Load]` | Parameter of a handler | [Loads](https://ayman-elfaki.github.io/Majal/application/features#loading) an aggregate. `Id` and `Version` name properties of the request |
+| `[Load<TSpecification>]` | Parameter of a handler | Loads what a [specification](https://ayman-elfaki.github.io/Majal/application/specifications) means: one, or an `IReadOnlyList<T>` with a `Limit` |
 | `[Job]` | Input record | Runs in the [background](https://ayman-elfaki.github.io/Majal/application/background-work). `Cron` and `TimeZone` make a schedule |
 | `[Reacts<TEvent>]` | Static method of a feature, step of a workflow | Follows an [event](https://ayman-elfaki.github.io/Majal/domain/events) before the commit |
 | `[On<TEvent>]` | Static method of a feature, step of a workflow | Follows an event after the commit |
@@ -2391,7 +2549,6 @@ Source: https://github.com/Ayman-Elfaki/Majal/blob/main/docs/content/5.reference
 | `[DomainService]` | Class | A [service](https://ayman-elfaki.github.io/Majal/application/services) without infrastructure |
 | `[Service]` | Class | A service. `Singleton = true` makes one for the application |
 | `[Adapter<TPort>]` | Class that implements the port | Registers it as the port |
-| `[Repository<TAggregate>]` | `partial interface` | Finders for an aggregate |
 | `[Include<TModule>]` | `MajalDbContext` | Stores what is in the module |
 
 ---
@@ -2442,7 +2599,6 @@ For maintenance that really has to write rows in bulk, suppress `MJ116` at that 
 | `MJ123` | Event is not handled (warning) | Somebody may have forgotten the feature for it |
 | `MJ124` | Domain service takes infrastructure | It could no longer be tested or reasoned about by itself |
 | `MJ125` | Service cannot be registered | It is abstract, generic or the like |
-| `MJ126` | Repository has the wrong shape | The generator would not know what to write |
 | `MJ127` | Port has two adapters | One would be ignored |
 | `MJ128` | Scope key is in the wrong place | It has to be there in every state |
 
@@ -2475,6 +2631,8 @@ For maintenance that really has to write rows in bulk, suppress `MJ116` at that 
 | `MJ315` | Input cannot wait in a queue | Something in it does not survive JSON |
 | `MJ316` | Job cannot run on its schedule | The expression or time zone is wrong, or the input needs data that a schedule has not |
 | `MJ317` | GET asks for work in the background | It commits nothing, so nothing would go out |
+| `MJ318` | Specification does not fit | It is about another aggregate, or the input lacks one of its values |
+| `MJ319` | List is loaded without a limit | It could be the whole table |
 
 ## Modules
 
@@ -2533,6 +2691,8 @@ Source: https://github.com/Ayman-Elfaki/Majal/blob/main/docs/content/5.reference
 - When several requests change one aggregate, all but one get a conflict. A product that everybody orders at once is such a case.
   Let the client try again, or make the stock an aggregate for each branch or shelf.
 - Two features that react to each other's events go in circles. After 1000 events in one commit, that is an exception.
+- A [specification](https://ayman-elfaki.github.io/Majal/application/specifications) does not see what the same commit has added or changed. When two events of one
+  commit each look for "the open one" and start it, there are two.
 - Loading does not check rules and invariants again. After making one stricter, the first change of an old aggregate may be
   refused.
 - PostgreSQL and SQLite are tested. Others should work as far as EF Core does, but nobody has tried.

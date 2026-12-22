@@ -41,7 +41,19 @@ internal enum ArgumentKind
 /// </param>
 internal sealed record ArgumentModel(ArgumentKind Kind, string Name, string Type, LoadModel? Load);
 
-internal sealed record LoadModel(string Aggregate, string IdType, string Name, string? State, string IdMember, string? VersionMember, bool IsOptional);
+/// <param name="IdMember">The input's property with the id, unless a specification finds it.</param>
+/// <param name="IsOptional">Whether the handler takes <see langword="null"/> for it.</param>
+internal sealed record LoadModel(string Aggregate, string IdType, string Name, string? State, string? VersionMember, bool IsOptional, string? IdMember, SpecificationModel? Specification)
+{
+    /// <summary>Whether the handler does not run without one, so that a policy is asked for sure.</summary>
+    public bool IsCertain => !IsOptional && Specification?.Limit is null;
+}
+
+/// <summary>What finds an aggregate that is not loaded by its id.</summary>
+/// <param name="Value">The expression that makes the specification from the input.</param>
+/// <param name="IsHidden">Whether the state that is asked for is a hidden one.</param>
+/// <param name="Limit">How many a list may have; <see langword="null"/> for a single aggregate.</param>
+internal sealed record SpecificationModel(string Value, string RowType, bool IsHidden, int? Limit);
 
 internal enum ResultKind
 {
@@ -175,7 +187,7 @@ internal sealed record FeatureModel(
     private static ArgumentModel ArgumentOf(IParameterSymbol parameter, INamedTypeSymbol input, Diagnostics diagnostics, CancellationToken ct)
     {
         if (parameter.MajalAttribute("LoadAttribute") is { } load)
-            return new ArgumentModel(ArgumentKind.Load, parameter.Name, parameter.Type.ToFullyQualifiedName(), LoadOf(parameter, load, input, diagnostics));
+            return new ArgumentModel(ArgumentKind.Load, parameter.Name, LoadedOf(parameter, load).ToFullyQualifiedName(), LoadOf(parameter, load, input, diagnostics));
         if (SymbolEqualityComparer.Default.Equals(parameter.Type, input))
             return new ArgumentModel(ArgumentKind.Input, parameter.Name, parameter.Type.ToFullyQualifiedName(), null);
         if (parameter.Type.ToDisplayString() == "System.Threading.CancellationToken")
@@ -184,25 +196,30 @@ internal sealed record FeatureModel(
         return new ArgumentModel(ArgumentKind.Service, parameter.Name, written ?? parameter.Type.ToFullyQualifiedName(), null);
     }
 
+    private static bool IsList(IParameterSymbol parameter, AttributeData load) =>
+        load.AttributeClass!.IsGenericType && parameter.Type.OriginalDefinition.SpecialType == SpecialType.System_Collections_Generic_IReadOnlyList_T;
+
+    /// <summary>The aggregate or state that is loaded, also when it is a list of them.</summary>
+    private static ITypeSymbol LoadedOf(IParameterSymbol parameter, AttributeData load) =>
+        IsList(parameter, load) ? ((INamedTypeSymbol)parameter.Type).TypeArguments[0] : parameter.Type;
+
     private static LoadModel? LoadOf(IParameterSymbol parameter, AttributeData load, INamedTypeSymbol input, Diagnostics diagnostics)
     {
-        if (AggregateOf(parameter.Type) is not { } aggregate || IdOf(aggregate) is not { } id)
+        if (parameter.GetAttributes().Count(a => Signatures.IsMajal(a.AttributeClass, "LoadAttribute")) > 1)
+        {
+            diagnostics.Add(MajalDiagnostics.UselessAttribute, parameter, "Load", parameter.Name, "once on a parameter");
+            return null;
+        }
+
+        var loaded = LoadedOf(parameter, load);
+        if (AggregateOf(loaded) is not { } aggregate || IdOf(aggregate) is not { } id)
         {
             diagnostics.Add(MajalDiagnostics.LoadType, parameter, parameter.Name);
             return null;
         }
 
         string? Named(string name) => load.NamedArguments.FirstOrDefault(a => a.Key == name).Value.Value as string;
-        var named = Named("Id");
         var members = TypeFacts.StoredOf(input).ToList();
-        var isOptional = parameter.Type.NullableAnnotation == NullableAnnotation.Annotated;
-        var matches = members.Where(p => SymbolEqualityComparer.Default.Equals(isOptional ? Underlying(p.Type) : p.Type, id) && (named is null || p.Name == named)).ToList();
-        if (matches.Count != 1)
-        {
-            diagnostics.Add(MajalDiagnostics.LoadId, parameter, input.Name, id.Name, parameter.Name);
-            return null;
-        }
-
         var version = Named("Version");
         if (version is not null && !members.Any(p => p.Name == version && p.Type.WithNullableAnnotation(NullableAnnotation.NotAnnotated).ToDisplayString() is "long" or "long?"))
         {
@@ -210,9 +227,84 @@ internal sealed record FeatureModel(
             return null;
         }
 
-        var isState = !SymbolEqualityComparer.Default.Equals(parameter.Type, aggregate);
-        return new LoadModel(aggregate.ToFullyQualifiedName(), id.ToFullyQualifiedName(), Names.Snake(aggregate.Name),
-            isState ? AggregateModel.StoredNameOf(parameter.Type) : null, matches[0].Name, version, isOptional && !SymbolEqualityComparer.Default.Equals(matches[0].Type, id));
+        var isOptional = parameter.Type.NullableAnnotation == NullableAnnotation.Annotated;
+        var state = SymbolEqualityComparer.Default.Equals(loaded, aggregate) ? null : AggregateModel.StoredNameOf(loaded);
+        LoadModel Model(bool isOptional, string? idMember, SpecificationModel? specification) =>
+            new(aggregate.ToFullyQualifiedName(), id.ToFullyQualifiedName(), Names.Snake(aggregate.Name), state, version, isOptional, idMember, specification);
+
+        if (load.AttributeClass!.IsGenericType)
+        {
+            var limit = load.NamedArguments.FirstOrDefault(a => a.Key == "Limit").Value.Value as int?;
+            var isList = IsList(parameter, load);
+            var problem = isList switch
+            {
+                true when limit is null or < 1 => "a list needs a Limit of 1 or more, or it could be the whole table",
+                true when version is not null => "a Version is that of one aggregate, not of a list",
+                false when limit is not null => "a Limit is for an IReadOnlyList",
+                _ => null,
+            };
+            if (problem is not null)
+            {
+                diagnostics.Add(MajalDiagnostics.ListShape, parameter, parameter.Name, problem);
+                return null;
+            }
+
+            return SpecificationOf(parameter, load, aggregate, members, diagnostics) is { } value
+                ? Model(isOptional, null, new SpecificationModel(value, AggregateModel.FullRowNameOf(TypeShape.From(aggregate)), state is not null && AggregateModel.IsHidden(loaded), limit))
+                : null;
+        }
+
+        var named = Named("Id");
+        var matches = members.Where(p => SymbolEqualityComparer.Default.Equals(isOptional ? Underlying(p.Type) : p.Type, id) && (named is null || p.Name == named)).ToList();
+        if (matches.Count != 1)
+        {
+            diagnostics.Add(MajalDiagnostics.LoadId, parameter, input.Name, id.Name, parameter.Name);
+            return null;
+        }
+
+        return Model(isOptional && !SymbolEqualityComparer.Default.Equals(matches[0].Type, id), matches[0].Name, null);
+    }
+
+    /// <summary>What a specification may take besides the input's data.</summary>
+    private static readonly string[] Surroundings = ["Majal.ICaller", "System.Security.Claims.ClaimsPrincipal", "System.TimeProvider"];
+
+    /// <summary>The call of the specification's constructor.</summary>
+    private static string? SpecificationOf(IParameterSymbol parameter, AttributeData load, INamedTypeSymbol aggregate, List<IPropertySymbol> members, Diagnostics diagnostics)
+    {
+        var specification = load.AttributeClass!.TypeArguments[0];
+        string? Fail(string problem)
+        {
+            diagnostics.Add(MajalDiagnostics.SpecificationShape, parameter, specification.Name, parameter.Name, problem);
+            return null;
+        }
+
+        // The row may still have to be generated, so only its name can be compared.
+        var row = AggregateModel.FullRowNameOf(TypeShape.From(aggregate));
+        if (!specification.AllInterfaces.Any(i => i.IsGenericType && Signatures.IsMajal(i, "ISpecification")
+                && i.TypeArguments[0] is var about && (about.TypeKind == TypeKind.Error ? about.Name == aggregate.Name + "Row" : about.ToFullyQualifiedName() == row))) return Fail($"it is no ISpecification<{aggregate.Name}Row>");
+        if (specification is not INamedTypeSymbol { IsRecord: true, IsAbstract: false } type) return Fail("it has to be a record that is not abstract");
+        var constructor = TypeFacts.PrimaryConstructor(type) ?? type.InstanceConstructors.FirstOrDefault(c => c is { Parameters.Length: 0, DeclaredAccessibility: Accessibility.Public });
+        if (constructor is null) return Fail("it has to be a positional record");
+
+        var arguments = new List<string>();
+        foreach (var value in constructor.Parameters)
+        {
+            var valueType = value.Type.WithNullableAnnotation(NullableAnnotation.NotAnnotated).ToDisplayString();
+            if (Surroundings.Contains(valueType)) arguments.Add($"{Names.Member(value.Name)}: context.Service<{value.Type.WithNullableAnnotation(NullableAnnotation.NotAnnotated).ToFullyQualifiedName()}>()");
+            else if (members.FirstOrDefault(m => m.Name == value.Name) is { } member)
+            {
+                // Also when it has a default: the value that is there was surely meant.
+                if (!SymbolEqualityComparer.Default.Equals(Underlying(member.Type), Underlying(value.Type))) return Fail($"its '{value.Name}' is a {Text(value.Type)}, but that of the input is a {Text(member.Type)}");
+                if (IsNullable(member.Type) && !IsNullable(value.Type)) return Fail($"its '{value.Name}' cannot be null, but that of the input can");
+                arguments.Add($"{Names.Member(value.Name)}: input.{Names.Member(member.Name)}");
+            }
+            else if (!value.HasExplicitDefaultValue) return Fail($"the input has no '{value.Name}' for it");
+        }
+
+        return $"new {type.ToFullyQualifiedName()}({string.Join(", ", arguments)})";
+
+        static string Text(ITypeSymbol type) => type.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat);
+        static bool IsNullable(ITypeSymbol type) => type.NullableAnnotation == NullableAnnotation.Annotated || !SymbolEqualityComparer.Default.Equals(type, Underlying(type));
     }
 
     private static ITypeSymbol Underlying(ITypeSymbol type) =>

@@ -28,14 +28,11 @@ public sealed class ModuleGenerator : IIncrementalGenerator
                 _ => $"visitor.Endpoint<{m.Shape.FullyQualifiedName}.Slice>();",
             })
             : null).Collect();
-        var repositories = context.Read("Majal.RepositoryAttribute`1", RepositoryModel.Extract).Select((t, _) => t.Model is { } m
-            ? new ModuleItem(m.Shape.Namespace ?? "", $"visitor.Repository<{m.Shape.FullyQualifiedName}, {m.Shape.FullyQualifiedName}.{RepositoryTemplate.Implementation}>();")
-            : null).Collect();
         var modules = context.Read("Majal.ModuleAttribute", ModuleModel.Extract);
         var names = modules.Select((t, _) => t.Model?.Shape.Namespace).Collect().Select((n, _) => new EquatableList<string?>(n));
-        var items = aggregates.Combine(features).Combine(repositories)
+        var items = aggregates.Combine(features)
             .Combine(ServicesOf(context, "Majal.ServiceAttribute")).Combine(ServicesOf(context, "Majal.DomainServiceAttribute")).Combine(ServicesOf(context, "Majal.AdapterAttribute`1"))
-            .Select((all, _) => new EquatableList<ModuleItem?>([.. all.Left.Left.Left.Left.Left, .. all.Left.Left.Left.Left.Right, .. all.Left.Left.Left.Right, .. all.Left.Left.Right, .. all.Left.Right, .. all.Right]));
+            .Select((all, _) => new EquatableList<ModuleItem?>([.. all.Left.Left.Left.Left, .. all.Left.Left.Left.Right, .. all.Left.Left.Right, .. all.Left.Right, .. all.Right]));
 
         context.RegisterSourceOutput(modules.Combine(names).Combine(items), (output, input) =>
         {

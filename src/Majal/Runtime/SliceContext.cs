@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Linq.Expressions;
 using System.Security.Claims;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -38,14 +39,89 @@ public sealed class SliceContext(IServiceProvider services, ClaimsPrincipal user
         where TState : class, TAggregate
     {
         var aggregate = await Service<IRepository<TAggregate, TId>>().FindAsync(id, cancellationToken);
-        return aggregate switch
+        return AnswerFor<TAggregate, TId, TState>(aggregate, expectedVersion, name, state, allows);
+    }
+
+    /// <summary>
+    /// The only aggregate in the state <typeparamref name="TState"/> that the specification means. Those in other states are
+    /// looked for after that: next to an old paid order the open one is found, and without it the answer says what is wrong.
+    /// </summary>
+    public async Task<Decision<TState>> LoadAsync<TAggregate, TId, TRow, TState>(ISpecification<TRow> specification, long? expectedVersion, string name, string? state, bool isHidden,
+        Func<TAggregate, bool>? allows, CancellationToken cancellationToken)
+        where TAggregate : class, IAggregate<TId>
+        where TId : notnull
+        where TRow : class, IRow
+        where TState : class, TAggregate
+    {
+        var repository = Service<IRepository<TAggregate, TId, TRow>>();
+        var aggregate = await repository.FindAsync(InState(specification, state), isHidden, cancellationToken);
+        if (aggregate is null && state is not null) aggregate = (await repository.ListAsync(specification, 1, cancellationToken)).FirstOrDefault();
+        return AnswerFor<TAggregate, TId, TState>(aggregate, expectedVersion, name, state, allows);
+    }
+
+    /// <summary>The same, and <see langword="null"/> when the specification means none in this state.</summary>
+    public async Task<Decision<TState>?> LoadIfAnyAsync<TAggregate, TId, TRow, TState>(ISpecification<TRow> specification, long? expectedVersion, string name, string? state, bool isHidden,
+        Func<TAggregate, bool>? allows, CancellationToken cancellationToken)
+        where TAggregate : class, IAggregate<TId>
+        where TId : notnull
+        where TRow : class, IRow
+        where TState : class, TAggregate =>
+        // This unit of work may have moved it on from the state in the database.
+        await Service<IRepository<TAggregate, TId, TRow>>().FindAsync(InState(specification, state), isHidden, cancellationToken) is TState found && IsFor<TAggregate, TId, TState>(found)
+            ? AnswerFor<TAggregate, TId, TState>(found, expectedVersion, name, state, allows)
+            : default(Decision<TState>?);
+
+    /// <summary>The oldest aggregates in the state <typeparamref name="TState"/> that the specification means; refused when the caller may not use one of them.</summary>
+    public async Task<(IReadOnlyList<TState> Loaded, Refused? Refusal)> LoadListAsync<TAggregate, TId, TRow, TState>(ISpecification<TRow> specification, int limit, string? state, bool isHidden,
+        Func<TAggregate, bool>? allows, CancellationToken cancellationToken)
+        where TAggregate : class, IAggregate<TId>
+        where TId : notnull
+        where TRow : class, IRow
+        where TState : class, TAggregate
+    {
+        IReadOnlyList<TState> found = [.. (await Service<IRepository<TAggregate, TId, TRow>>().ListAsync(InState(specification, state), limit, isHidden, cancellationToken)).OfType<TState>().Where(IsFor<TAggregate, TId, TState>)];
+        return allows is null || found.All(allows) ? (found, null) : ([], Forbidden);
+    }
+
+    /// <summary>Whether a feature may know of it: a hidden one is only there for who asks for its very state.</summary>
+    private static bool IsFor<TAggregate, TId, TState>(TAggregate aggregate)
+        where TAggregate : class, IAggregate<TId>
+        where TId : notnull
+        where TState : class, TAggregate =>
+        !aggregate.IsHidden || (aggregate is TState && typeof(TState) != typeof(TAggregate));
+
+    private static Decision<TState> AnswerFor<TAggregate, TId, TState>(TAggregate? aggregate, long? expectedVersion, string name, string? state, Func<TAggregate, bool>? allows)
+        where TAggregate : class, IAggregate<TId>
+        where TId : notnull
+        where TState : class, TAggregate => aggregate switch
+    {
+        null => NotFound(name),
+        _ when !IsFor<TAggregate, TId, TState>(aggregate) => NotFound(name),
+        _ when allows?.Invoke(aggregate) == false => Forbidden,
+        _ when expectedVersion is { } version && aggregate.Version != version => Changed,
+        TState found => new Accepted<TState>(found, []),
+        _ => new Refused($"{name}_not_{state}", $"The {name.Replace('_', ' ')} is not {state?.Replace('_', ' ')}.", RefusalKind.Conflict),
+    };
+
+    private static Refused NotFound(string name) => new($"{name}_not_found", $"There is no such {name.Replace('_', ' ')}.", RefusalKind.NotFound);
+
+    private static ISpecification<TRow> InState<TRow>(ISpecification<TRow> specification, string? state)
+        where TRow : class, IRow =>
+        state is null ? specification : new StateSpecification<TRow>(specification, state);
+
+    /// <summary>What another specification means, in one state only.</summary>
+    private sealed class StateSpecification<TRow>(ISpecification<TRow> inner, string state) : ISpecification<TRow>
+        where TRow : class, IRow
+    {
+        public Expression<Func<TRow, bool>> Where
         {
-            null or { IsHidden: true } when aggregate is not TState || typeof(TState) == typeof(TAggregate) => new Refused($"{name}_not_found", $"There is no such {name.Replace('_', ' ')}.", RefusalKind.NotFound),
-            _ when allows?.Invoke(aggregate) == false => Forbidden,
-            _ when expectedVersion is { } version && aggregate.Version != version => Changed,
-            TState found => new Accepted<TState>(found, []),
-            _ => new Refused($"{name}_not_{state}", $"The {name.Replace('_', ' ')} is not {state?.Replace('_', ' ')}.", RefusalKind.Conflict),
-        };
+            get
+            {
+                var where = inner.Where;
+                var isInState = Expression.Equal(Expression.Property(where.Parameters[0], nameof(IRow.State)), Expression.Constant(state));
+                return Expression.Lambda<Func<TRow, bool>>(Expression.AndAlso(isInState, where.Body), where.Parameters);
+            }
+        }
     }
 
     public Decision<TState> Save<TAggregate, TId, TState>(Decision<TState> decision)

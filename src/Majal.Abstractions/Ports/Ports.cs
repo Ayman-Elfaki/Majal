@@ -1,4 +1,3 @@
-using System.Linq.Expressions;
 using System.Security.Claims;
 
 namespace Majal;
@@ -19,8 +18,8 @@ public interface IRepository<TAggregate, TId>
 }
 
 /// <summary>
-/// Also finds aggregates by what is in their rows. It sees what is committed, and returns each aggregate as this unit of work
-/// last saved it.
+/// Also finds aggregates by an <see cref="ISpecification{TRow}">specification</see> of what is in their rows. It sees what is
+/// committed, and returns each aggregate as this unit of work last saved it.
 /// </summary>
 public interface IRepository<TAggregate, TId, TRow> : IRepository<TAggregate, TId>
     where TAggregate : class, IAggregate<TId>
@@ -28,10 +27,16 @@ public interface IRepository<TAggregate, TId, TRow> : IRepository<TAggregate, TI
     where TRow : class, IRow
 {
     /// <summary>The only aggregate that matches; throws when several do.</summary>
-    Task<TAggregate?> FindAsync(Expression<Func<TRow, bool>> where, CancellationToken cancellationToken = default);
+    Task<TAggregate?> FindAsync(ISpecification<TRow> specification, CancellationToken cancellationToken = default) => FindAsync(specification, false, cancellationToken);
+
+    /// <summary>The same, and <paramref name="includeHidden"/> also finds one in a hidden state, like a deleted one.</summary>
+    Task<TAggregate?> FindAsync(ISpecification<TRow> specification, bool includeHidden, CancellationToken cancellationToken = default);
 
     /// <summary>The first <paramref name="limit"/> aggregates that match, oldest first.</summary>
-    Task<IReadOnlyList<TAggregate>> ListAsync(Expression<Func<TRow, bool>> where, int limit, CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<TAggregate>> ListAsync(ISpecification<TRow> specification, int limit, CancellationToken cancellationToken = default) => ListAsync(specification, limit, false, cancellationToken);
+
+    /// <summary>The same, and <paramref name="includeHidden"/> also finds those in hidden states, like deleted ones.</summary>
+    Task<IReadOnlyList<TAggregate>> ListAsync(ISpecification<TRow> specification, int limit, bool includeHidden, CancellationToken cancellationToken = default);
 }
 
 /// <summary>Who the current unit of work runs for.</summary>

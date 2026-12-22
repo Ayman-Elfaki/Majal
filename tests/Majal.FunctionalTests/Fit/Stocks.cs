@@ -1,3 +1,5 @@
+using System.Linq.Expressions;
+
 namespace Majal.FunctionalTests.Fit;
 
 [Id]
@@ -57,22 +59,20 @@ public sealed partial record Stock
         : Stay(this with { Quantity = Quantity + change, Movements = Movements.Add(new StockMovement(MovementId.New(), kind, change, Quantity + change, reason, order, now)) });
 }
 
-[Repository<Stock>]
-public partial interface IStocks
+public sealed record StockOf(ItemId Item, BranchId Branch) : ISpecification<StockRow>
 {
-    Task<Stock?> OfAsync(ItemId item, BranchId branch, CancellationToken cancellationToken) =>
-        FindAsync(row => row.Item == item && row.Branch == branch, cancellationToken);
+    public Expression<Func<StockRow, bool>> Where => row => row.Item == Item && row.Branch == Branch;
 }
 
 /// <summary>Moves stock for whole orders.</summary>
 [Service]
-public sealed class Warehouse(IStocks stocks, TimeProvider clock)
+public sealed class Warehouse(IRepository<Stock, StockId, StockRow> stocks, TimeProvider clock)
 {
     public async Task<Refused?> MoveAsync(OrderId order, BranchId branch, EntityList<OrderItem> items, bool isReturn, CancellationToken cancellationToken)
     {
         foreach (var item in items)
         {
-            if (await stocks.OfAsync(item.Id, branch, cancellationToken) is not { } stock) return new Refused("out_of_stock", $"There is no {item.Name} at this branch.");
+            if (await stocks.FindAsync(new StockOf(item.Id, branch), cancellationToken) is not { } stock) return new Refused("out_of_stock", $"There is no {item.Name} at this branch.");
             var moved = isReturn ? stock.Restore(item.Quantity, order, clock.GetUtcNow()) : stock.Take(item.Quantity, order, clock.GetUtcNow());
             if (!stocks.Save(moved).IsAccepted(out _, out var refusal)) return refusal;
         }

@@ -92,9 +92,6 @@ internal static class MajalDiagnostics
     public static readonly DiagnosticDescriptor ServiceShape = Error("MJ125", "Service cannot be registered",
         "'{0}' cannot be a service: {1}");
 
-    public static readonly DiagnosticDescriptor RepositoryShape = Error("MJ126", "Repository has the wrong shape",
-        "[Repository] '{0}' cannot be generated: {1}");
-
     public static readonly DiagnosticDescriptor PortTwice = Error("MJ127", "Port has two adapters",
         "'{0}' and '{1}' are both the adapter of '{2}', and only one would be used");
 
@@ -118,7 +115,7 @@ internal static class MajalDiagnostics
         "Request '{0}' needs [Authorize<TPolicy>], or [Public] when anyone may send it");
 
     public static readonly DiagnosticDescriptor LoadType = Error("MJ302", "[Load] needs an aggregate",
-        "Parameter '{0}' must be an aggregate or one of its states");
+        "Parameter '{0}' must be an aggregate or one of its states, or with a specification an IReadOnlyList of them");
 
     public static readonly DiagnosticDescriptor LoadId = Error("MJ303", "Cannot tell which id to load",
         "'{0}' needs exactly one property of type '{1}' to load '{2}', or [Load(Id = nameof(...))]");
@@ -164,6 +161,12 @@ internal static class MajalDiagnostics
 
     public static readonly DiagnosticDescriptor GetSchedules = Error("MJ317", "GET asks for work in the background",
         "'{0}' answers GET, which commits nothing, so its jobs would never go out; use another method");
+
+    public static readonly DiagnosticDescriptor SpecificationShape = Error("MJ318", "Specification does not fit",
+        "Specification '{0}' cannot load '{1}': {2}");
+
+    public static readonly DiagnosticDescriptor ListShape = Error("MJ319", "List is loaded without a limit",
+        "'{0}' cannot be loaded like this: {1}");
 
     public static readonly DiagnosticDescriptor OutsideModule = Error("MJ400", "Not in any module",
         "'{0}' is in the namespace of no [Module], so the application would not have it");

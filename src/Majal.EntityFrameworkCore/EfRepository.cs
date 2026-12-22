@@ -1,4 +1,3 @@
-using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
 
@@ -28,13 +27,24 @@ internal sealed class EfRepository<TAggregate, TId, TRow>(MajalDbContext db, Dom
         return row is null ? null : CurrentOf(id, row);
     }
 
-    public async Task<TAggregate?> FindAsync(Expression<Func<TRow, bool>> where, CancellationToken cancellationToken = default) =>
-        await db.Set<TRow>().Where(where).SingleOrDefaultAsync(cancellationToken) is { } row ? CurrentOf(IdOf(row), row) : null;
+    public async Task<TAggregate?> FindAsync(ISpecification<TRow> specification, bool includeHidden, CancellationToken cancellationToken = default) =>
+        await Matching(specification, includeHidden).Take(2).ToListAsync(cancellationToken) switch
+        {
+            [] => null,
+            [var row] => CurrentOf(IdOf(row), row),
+            _ => throw new InvalidOperationException($"The specification has to mean one {TAggregate.Name}, but several match."),
+        };
 
-    public async Task<IReadOnlyList<TAggregate>> ListAsync(Expression<Func<TRow, bool>> where, int limit, CancellationToken cancellationToken = default)
+    public async Task<IReadOnlyList<TAggregate>> ListAsync(ISpecification<TRow> specification, int limit, bool includeHidden, CancellationToken cancellationToken = default)
     {
-        var rows = await db.Set<TRow>().Where(where).OrderBy(r => EF.Property<TId>(r, "Id")).Take(limit).ToListAsync(cancellationToken);
+        var rows = await Matching(specification, includeHidden).Take(limit).ToListAsync(cancellationToken);
         return [.. rows.Select(row => CurrentOf(IdOf(row), row))];
+    }
+
+    private IQueryable<TRow> Matching(ISpecification<TRow> specification, bool includeHidden)
+    {
+        var rows = db.Set<TRow>().AsQueryable();
+        return (includeHidden ? rows.IncludeHidden() : rows).Where(specification).OrderBy(r => EF.Property<TId>(r, "Id"));
     }
 
     public Decision<TState> Save<TState>(Decision<TState> decision)

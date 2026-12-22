@@ -121,7 +121,7 @@ internal sealed class FeatureTemplate(FeatureModel model) : SourceTemplate
     /// </summary>
     private string Allows(EndpointModel endpoint)
     {
-        var loaded = model.Arguments.Where(a => a.Load is { IsOptional: false }).Select(a => a.Load!.Aggregate).ToList();
+        var loaded = model.Arguments.Where(a => a.Load is { IsCertain: true }).Select(a => a.Load!.Aggregate).ToList();
         if (endpoint.Policies.Count + endpoint.ResourcePolicies.Count == 0 || endpoint.ResourcePolicies.Any(p => !loaded.Contains(p.Resource))) return "false";
         return endpoint.Policies.Count == 0 ? "true" : string.Join(" && ", endpoint.Policies.Select(p => $"context.Allows<{p}>()"));
     }
@@ -174,17 +174,45 @@ internal sealed class FeatureTemplate(FeatureModel model) : SourceTemplate
                 var type = argument.Type.TrimEnd('?');
                 var rules = model.Endpoint?.ResourcePolicies.Where(p => p.Resource == load.Aggregate).Select(p => $"context.Allows<{p.Name}, {load.Aggregate}>(aggregate)").ToList() ?? [];
                 var allows = rules.Count == 0 ? "null" : $"aggregate => {string.Join(" && ", rules)}";
+                if (load.Specification is { } specification)
+                {
+                    var types = $"<{load.Aggregate}, {load.IdType}, {specification.RowType}, {type}>";
+                    var isHidden = specification.IsHidden ? "true" : "false";
+                    if (specification.Limit is { } limit)
+                    {
+                        WriteLines($$"""
+                            var (loaded_{{argument.Name}}, refusal_{{argument.Name}}) = await context.LoadListAsync{{types}}({{specification.Value}}, {{limit}}, {{state}}, {{isHidden}}, {{allows}}, cancellationToken);
+                            if (refusal_{{argument.Name}} is not null) return refusal_{{argument.Name}};
+                            """);
+                        continue;
+                    }
+
+                    var values = $"({specification.Value}, {version}, {Names.Literal(load.Name)}, {state}, {isHidden}, {allows}, cancellationToken)";
+                    // Not a pattern for the optional one: on a union it would look at what is inside.
+                    WriteLines(load.IsOptional
+                        ? $$"""
+                            var load_{{argument.Name}} = await context.LoadIfAnyAsync{{types}}{{values}};
+                            {{type}}? loaded_{{argument.Name}} = null;
+                            if (load_{{argument.Name}}.HasValue && !load_{{argument.Name}}.Value.IsAccepted(out loaded_{{argument.Name}}, out var refusal_{{argument.Name}})) return refusal_{{argument.Name}};
+                            """
+                        : $$"""
+                            var load_{{argument.Name}} = await context.LoadAsync{{types}}{{values}};
+                            if (!load_{{argument.Name}}.IsAccepted(out var loaded_{{argument.Name}}, out var refusal_{{argument.Name}})) return refusal_{{argument.Name}};
+                            """);
+                    continue;
+                }
+
                 if (!load.IsOptional)
                 {
                     WriteLines($$"""
-                        var load_{{argument.Name}} = await context.LoadAsync<{{load.Aggregate}}, {{load.IdType}}, {{type}}>(input.{{Names.Member(load.IdMember)}}, {{version}}, {{Names.Literal(load.Name)}}, {{state}}, {{allows}}, cancellationToken);
+                        var load_{{argument.Name}} = await context.LoadAsync<{{load.Aggregate}}, {{load.IdType}}, {{type}}>(input.{{Names.Member(load.IdMember!)}}, {{version}}, {{Names.Literal(load.Name)}}, {{state}}, {{allows}}, cancellationToken);
                         if (!load_{{argument.Name}}.IsAccepted(out var loaded_{{argument.Name}}, out var refusal_{{argument.Name}})) return refusal_{{argument.Name}};
                         """);
                     continue;
                 }
 
                 WriteLine($"{type}? loaded_{argument.Name} = null;");
-                using (Block($"if (input.{Names.Member(load.IdMember)} is {{ }} id_{argument.Name})"))
+                using (Block($"if (input.{Names.Member(load.IdMember!)} is {{ }} id_{argument.Name})"))
                 {
                     WriteLines($$"""
                         var load_{{argument.Name}} = await context.LoadAsync<{{load.Aggregate}}, {{load.IdType}}, {{type}}>(id_{{argument.Name}}, {{version}}, {{Names.Literal(load.Name)}}, {{state}}, {{allows}}, cancellationToken);

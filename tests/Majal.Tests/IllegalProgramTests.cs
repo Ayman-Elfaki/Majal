@@ -144,6 +144,86 @@ public sealed class IllegalProgramTests
     [InlineData("MJ117", "[Feature] public static partial class Bad { [Post(\"/x\"), Public] public sealed record Request(OrderId Id); [Handle] static Decision<Order.Paid> Handle(Request r, [Load] Order.Open order) => order.Pay(PaymentId.New()); [Respond] static Task<int> X(Order.Paid order) => Task.FromResult(1); }")]
     public void Declaring_something_wrongly(string error, string code) => AssertError(error, "namespace Shop; " + code);
 
+    private const string Specs = """
+        namespace Shop;
+        public sealed record WithNote(string Note) : ISpecification<OrderRow> { public System.Linq.Expressions.Expression<Func<OrderRow, bool>> Where => row => row.State == Note; }
+        public sealed record AnyOf(OrderId? Id, int Size = 3) : ISpecification<OrderRow> { public System.Linq.Expressions.Expression<Func<OrderRow, bool>> Where => row => row.Version > Size; }
+        public sealed record Every : ISpecification<OrderRow> { public System.Linq.Expressions.Expression<Func<OrderRow, bool>> Where => row => true; }
+        public sealed record Mine(ICaller Caller, System.Security.Claims.ClaimsPrincipal User, TimeProvider Clock) : ISpecification<OrderRow> { public System.Linq.Expressions.Expression<Func<OrderRow, bool>> Where => row => true; }
+        [Aggregate] public sealed partial record Note { public OrderId Id { get; private init; } }
+        public sealed record NoteSpec(string Note) : ISpecification<NoteRow> { public System.Linq.Expressions.Expression<Func<NoteRow, bool>> Where => row => true; }
+        public sealed class NoRecord(string note) : ISpecification<OrderRow> { public System.Linq.Expressions.Expression<Func<OrderRow, bool>> Where => row => row.State == note; }
+        public abstract record Unfinished : ISpecification<OrderRow> { public System.Linq.Expressions.Expression<Func<OrderRow, bool>> Where => row => true; }
+        public sealed record Closed : ISpecification<OrderRow> { private Closed() { } public System.Linq.Expressions.Expression<Func<OrderRow, bool>> Where => row => true; }
+        public sealed class MayPay : IPolicy<Order> { public bool Allows(System.Security.Claims.ClaimsPrincipal user, Order order) => true; }
+        """;
+
+    private static string Loading(string input, string parameter, string access = "Public") =>
+        $"namespace Shop; [Feature] public static partial class Find {{ [Post(\"/find\"), {access}] public sealed record Request({input}); [Handle] static int Handle(Request r, {parameter}) => 1; }}";
+
+    [Theory]
+    // The specification has to fit the aggregate and the input.
+    [InlineData("MJ318", "string Note", "[Load<NoteSpec>] Order.Open x", "it is no ISpecification<OrderRow>")]
+    [InlineData("MJ318", "string Other", "[Load<WithNote>] Order.Open x", "the input has no 'Note' for it")]
+    [InlineData("MJ318", "int Note", "[Load<WithNote>] Order.Open x", "its 'Note' is a string, but that of the input is a int")]
+    [InlineData("MJ318", "string? Note", "[Load<WithNote>] Order.Open x", "its 'Note' cannot be null, but that of the input can")]
+    [InlineData("MJ318", "int Id", "[Load<AnyOf>] Order.Open x", "its 'Id' is a OrderId?, but that of the input is a int")]
+    [InlineData("MJ318", "OrderId Id, string Size", "[Load<AnyOf>] Order.Open x", "its 'Size' is a int, but that of the input is a string")]
+    [InlineData("MJ318", "string Note", "[Load<NoRecord>] Order.Open x", "it has to be a record that is not abstract")]
+    [InlineData("MJ318", "string Note", "[Load<Unfinished>] Order.Open x", "it has to be a record that is not abstract")]
+    [InlineData("MJ318", "string Note", "[Load<Closed>] Order.Open x", "it has to be a positional record")]
+    // A list has a limit, and nothing else does.
+    [InlineData("MJ319", "string Note", "[Load<WithNote>] IReadOnlyList<Order.Open> x", "a list needs a Limit")]
+    [InlineData("MJ319", "string Note", "[Load<WithNote>(Limit = 0)] IReadOnlyList<Order.Open> x", "a list needs a Limit")]
+    [InlineData("MJ319", "string Note, long Seen", "[Load<WithNote>(Limit = 5, Version = \"Seen\")] IReadOnlyList<Order.Open> x", "a Version is that of one aggregate")]
+    [InlineData("MJ319", "string Note", "[Load<WithNote>(Limit = 5)] Order.Open x", "a Limit is for an IReadOnlyList")]
+    // What holds for every load.
+    [InlineData("MJ302", "string Note", "[Load<WithNote>(Limit = 5)] List<Order.Open> x", "or with a specification an IReadOnlyList of them")]
+    [InlineData("MJ302", "string Note", "[Load<WithNote>(Limit = 5)] IReadOnlyList<string> x", "")]
+    [InlineData("MJ302", "OrderId Id", "[Load] IReadOnlyList<Order.Open> x", "")]
+    [InlineData("MJ310", "string Note", "[Load<WithNote>(Version = \"Nope\")] Order.Open x", "")]
+    [InlineData("MJ118", "OrderId Id, string Note", "[Load, Load<WithNote>] Order.Open x", "only once on a parameter")]
+    [InlineData("MJ118", "OrderId Id, string Note", "[Load<WithNote>, Load] Order.Open x", "only once on a parameter")]
+    // An empty list, or none, would never ask the policy.
+    [InlineData("MJ311", "string Note", "[Load<WithNote>(Limit = 5)] IReadOnlyList<Order.Open> x", "", "Authorize<MayPay>")]
+    [InlineData("MJ311", "string Note", "[Load<WithNote>] Order.Open? x", "", "Authorize<MayPay>")]
+    public void Loading_by_a_specification_that_does_not_fit(string error, string input, string parameter, string why, string access = "Public")
+    {
+        var problems = GeneratorHarness.Run(Shop.Domain, Specs, Loading(input, parameter, access)).Problems;
+
+        var problem = Assert.Single(problems, p => p.Id == error);
+        Assert.Contains(why, problem.GetMessage());
+        Assert.DoesNotContain(problems, p => p.Location.SourceTree?.FilePath.EndsWith(".g.cs", StringComparison.Ordinal) == true);
+    }
+
+    [Theory]
+    [InlineData("string Note", "[Load<WithNote>] Order.Open x")]
+    [InlineData("string Note", "[Load<WithNote>] Order x", "Authorize<MayPay>")]
+    [InlineData("string Note", "[Load<WithNote>] Order.Open? x")]
+    [InlineData("string Note, long? Seen", "[Load<WithNote>(Version = \"Seen\")] Order.Open x")]
+    [InlineData("string Note", "[Load<WithNote>(Limit = 1)] IReadOnlyList<Order> x")]
+    // It may take less than there is, or be happy with nothing.
+    [InlineData("OrderId Id", "[Load<AnyOf>] Order.Open x")]
+    [InlineData("OrderId? Id, int Size", "[Load<AnyOf>] Order.Open x")]
+    [InlineData("int Other", "[Load<Every>(Limit = 5)] IReadOnlyList<Order.Open> x")]
+    [InlineData("int Other", "[Load<Mine>] Order.Open x")]
+    [InlineData("OrderId Id, string Note", "[Load] Order.Open x, [Load<WithNote>(Limit = 5)] IReadOnlyList<Order.Open> others", "Authorize<MayPay>")]
+    public void Loading_by_a_specification_that_fits(string input, string parameter, string access = "Public") =>
+        GeneratorHarness.Run(Shop.Domain, Specs, Loading(input, parameter, access)).AssertClean();
+
+    [Fact]
+    public void Two_aggregates_of_the_same_name_have_rows_of_their_own()
+    {
+        const string elsewhere = """
+            namespace Host.Rows { public sealed class OrderRow : IRow { public string State => ""; public long Version => 1; } }
+            namespace Shop { public sealed record Wrong(string Note) : ISpecification<Host.Rows.OrderRow> { public System.Linq.Expressions.Expression<Func<Host.Rows.OrderRow, bool>> Where => row => true; } }
+            """;
+
+        var problems = GeneratorHarness.Run(Shop.Domain, elsewhere, Loading("string Note", "[Load<Wrong>] Order.Open x")).Problems;
+
+        Assert.Equal("MJ318", Assert.Single(problems).Id);
+    }
+
     [Fact]
     public void A_missing_marker_is_the_only_error_shown()
     {

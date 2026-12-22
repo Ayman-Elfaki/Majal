@@ -1,3 +1,5 @@
+using System.Linq.Expressions;
+
 namespace Majal.FunctionalTests.Fit;
 
 [Id]
@@ -154,10 +156,9 @@ public closed partial record Redemption
     }
 }
 
-[Repository<Coupon>]
-public partial interface ICoupons
+public sealed record CouponWithCode(CouponCode Code) : ISpecification<CouponRow>
 {
-    Task<Coupon?> WithCodeAsync(CouponCode code, CancellationToken cancellationToken) => FindAsync(row => row.Code == code, cancellationToken);
+    public Expression<Func<CouponRow, bool>> Where => row => row.Code == Code;
 }
 
 /// <summary>Nothing to do for an order without a coupon.</summary>
@@ -196,13 +197,8 @@ public static partial class QuoteCoupon
     public sealed record Request(CouponCode Code, Money Total);
 
     [Handle]
-    private static async Task<Answer<Quote>> Handle(Request request, ICoupons coupons, Discounts discounts, CancellationToken ct) =>
-        await coupons.WithCodeAsync(request.Code, ct) switch
-        {
-            Coupon.Enabled coupon => new Quote(discounts.Of(coupon, request.Total), coupon.Discount.Kind, null, coupon.Discount.AtMost),
-            Coupon.Disabled => new Refused("coupon_disabled", "This coupon is switched off."),
-            _ => default,
-        };
+    private static Quote Handle(Request request, [Load<CouponWithCode>] Coupon.Enabled coupon, Discounts discounts) =>
+        new(discounts.Of(coupon, request.Total), coupon.Discount.Kind, null, coupon.Discount.AtMost);
 }
 
 [Feature]

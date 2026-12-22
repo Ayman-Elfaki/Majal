@@ -14,8 +14,8 @@ partial class ShopModule : global::Majal.IModule
         visitor.Aggregate<global::Shop.Order, global::Shop.OrderId, global::Shop.OrderRow>();
         visitor.Endpoint<global::Shop.CountCarts.Slice>();
         visitor.Endpoint<global::Shop.DropCart.Slice>();
+        visitor.Endpoint<global::Shop.FillCart.Slice>();
         visitor.Reaction<global::Shop.CheckOrder.Slice, global::Shop.CartStarted>();
-        visitor.Repository<global::Shop.ICarts, global::Shop.ICarts.Generated>();
         visitor.Service<global::Shop.IClockwork, global::Shop.Clockwork>(true);
         visitor.Service<global::Shop.Mailer, global::Shop.Mailer>(false);
         visitor.Service<global::Shop.Prices, global::Shop.Prices>(false);

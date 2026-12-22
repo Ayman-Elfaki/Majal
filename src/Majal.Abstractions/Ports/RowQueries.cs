@@ -15,4 +15,9 @@ public static class RowQueries
     public static IQueryable<TRow> IncludeHidden<TRow>(this IQueryable<TRow> rows)
         where TRow : class, IRow =>
         Hidden?.Include(rows) ?? rows;
+
+    /// <summary>The rows that the specification means.</summary>
+    public static IQueryable<TRow> Where<TRow>(this IQueryable<TRow> rows, ISpecification<TRow> specification)
+        where TRow : class, IRow =>
+        rows.Where(specification.Where);
 }

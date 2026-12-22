@@ -115,8 +115,6 @@ namespace Majal
     /// </summary>
     internal sealed class ServiceRegistration(IServiceCollection services) : IModuleVisitor
     {
-        void IModuleVisitor.Repository<TRepository, TImplementation>() => services.TryAddScoped<TRepository, TImplementation>();
-
         void IModuleVisitor.Service<TService, TImplementation>(bool isSingleton)
         {
             var lifetime = isSingleton ? ServiceLifetime.Singleton : ServiceLifetime.Scoped;

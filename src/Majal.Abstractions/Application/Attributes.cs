@@ -105,6 +105,27 @@ public sealed class LoadAttribute : Attribute
     public string? Version { get; set; }
 }
 
+/// <summary>
+/// Loads what the specification means, for what is not known by its id. The specification's parameters are filled from the
+/// input's properties of the same name and type, and <see cref="ICaller"/>, <see cref="System.Security.Claims.ClaimsPrincipal"/>
+/// and <see cref="TimeProvider"/> from the running feature.
+/// </summary>
+/// <remarks>
+/// On a parameter that is one aggregate or state, exactly one may match in that state. When none does it is refused, or
+/// <see langword="null"/> if the parameter is optional. On an <see cref="IReadOnlyList{T}"/> of them, it is all that match, up to
+/// <see cref="Limit"/>.
+/// </remarks>
+[AttributeUsage(AttributeTargets.Parameter)]
+public sealed class LoadAttribute<TSpecification> : Attribute
+    where TSpecification : ISpecification
+{
+    /// <summary>The input property with the version the caller saw, refused when the aggregate has changed since. Not for a list.</summary>
+    public string? Version { get; set; }
+
+    /// <summary>How many a list may have at most; the oldest come first.</summary>
+    public int Limit { get; set; }
+}
+
 /// <summary>A type that other modules may use. Everything else in a module is its own business.</summary>
 [AttributeUsage(AttributeTargets.Class | AttributeTargets.Struct | AttributeTargets.Interface | AttributeTargets.Enum | AttributeTargets.Delegate, Inherited = false)]
 public sealed class ExposedAttribute : Attribute;
@@ -129,11 +150,3 @@ public sealed class AdapterAttribute<TPort> : Attribute
     /// <summary>One for the whole application instead of one per unit of work.</summary>
     public bool Singleton { get; set; }
 }
-
-/// <summary>
-/// A <c>partial interface</c> for the finders of an aggregate. It becomes its repository, and each finder is a method with a
-/// body that calls the generated <c>FindAsync(row => ...)</c> or <c>ListAsync(row => ..., limit)</c>.
-/// </summary>
-[AttributeUsage(AttributeTargets.Interface)]
-public sealed class RepositoryAttribute<TAggregate> : Attribute
-    where TAggregate : class;
