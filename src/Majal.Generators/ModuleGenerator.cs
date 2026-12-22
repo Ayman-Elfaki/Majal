@@ -1,6 +1,6 @@
 using System.Collections.Immutable;
 using System.Text;
-using Majal.Common.Abstractions;
+using Majal.Generators.Sdk;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Text;
@@ -69,7 +69,7 @@ public sealed class ModuleGenerator : IIncrementalGenerator
     }
 }
 
-internal sealed class ModuleTemplate(ModuleModel model, IEnumerable<string> items) : BaseTemplate
+internal sealed class ModuleTemplate(ModuleModel model, IEnumerable<string> items) : SourceTemplate
 {
     public override string TransformText()
     {

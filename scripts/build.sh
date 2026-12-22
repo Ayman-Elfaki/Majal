@@ -1,45 +1,30 @@
 #!/usr/bin/env bash
+# Packs everything, then builds and tests the samples against the packages, as an application would use them.
 set -euo pipefail
 
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+
 if ! command -v dotnet &>/dev/null; then
-    echo "dotnet not found. Installing the latest stable SDK..."
-
-    INSTALL_SCRIPT="/tmp/dotnet-install.sh"
+    echo "dotnet not found. Installing the SDK that global.json asks for..."
+    INSTALL_SCRIPT="$(mktemp)"
     curl -sSL https://dot.net/v1/dotnet-install.sh -o "$INSTALL_SCRIPT"
-    chmod +x "$INSTALL_SCRIPT"
-
-    DOTNET_INSTALL_DIR="${HOME}/.dotnet"
-    "$INSTALL_SCRIPT" --install-dir "$DOTNET_INSTALL_DIR" --channel LTS --no-path
-
+    export DOTNET_INSTALL_DIR="${HOME}/.dotnet"
+    bash "$INSTALL_SCRIPT" --install-dir "$DOTNET_INSTALL_DIR" --jsonfile global.json --no-path
     export PATH="$DOTNET_INSTALL_DIR:$PATH"
-    echo "dotnet installed successfully: $(dotnet --version)"
-else
-    echo "dotnet found: $(dotnet --version)"
 fi
+echo "dotnet $(dotnet --version)"
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-REPOSITORY_ROOT="$(dirname "$SCRIPT_DIR")"
-SOLUTION_PATH="${REPOSITORY_ROOT}/Majal.slnx"
-PACKAGE_OUTPUT="${REPOSITORY_ROOT}/.artifacts"
-ISOLATED_CACHE="${PACKAGE_OUTPUT}/nuget-cache"
-SAMPLE_PROJECT="${REPOSITORY_ROOT}/samples/EShop/EShop.csproj"
-
+PACKAGE_OUTPUT="$PWD/.artifacts/packages"
 rm -rf "$PACKAGE_OUTPUT"
 mkdir -p "$PACKAGE_OUTPUT"
 
-# Single-source pack: every project with <IsPackable>true</IsPackable> is packed automatically.
-dotnet pack "$SOLUTION_PATH" -c Release -o "$PACKAGE_OUTPUT" --nologo
+# Every project with <IsPackable>true</IsPackable> is packed.
+dotnet pack Majal.slnx -c Release -o "$PACKAGE_OUTPUT" --nologo
 
-# Restore and build EShop against the freshly packed .nupkg files using an isolated cache so
-# ~/.nuget/packages is never polluted during local alpha iteration.
-dotnet restore "$SAMPLE_PROJECT" \
-    --packages "$ISOLATED_CACHE" \
-    -p:UsePackedMajal=true \
-    -p:RestoreAdditionalProjectSources="$PACKAGE_OUTPUT" \
-    --nologo
+# A cache of its own: ~/.nuget/packages would keep the first package it sees of a version.
+for sample in samples/EShop.Tests/EShop.Tests.csproj samples/Lookups/Lookups.csproj; do
+    dotnet restore "$sample" --packages "$PACKAGE_OUTPUT/nuget-cache" -p:UsePackedMajal=true -p:RestoreAdditionalProjectSources="$PACKAGE_OUTPUT" --nologo
+done
 
-dotnet build "$SAMPLE_PROJECT" \
-    -c Release \
-    -p:UsePackedMajal=true \
-    --no-restore \
-    --nologo
+dotnet test samples/EShop.Tests/EShop.Tests.csproj -c Release -p:UsePackedMajal=true --no-restore --nologo
+dotnet build samples/Lookups/Lookups.csproj -c Release -p:UsePackedMajal=true --no-restore --nologo

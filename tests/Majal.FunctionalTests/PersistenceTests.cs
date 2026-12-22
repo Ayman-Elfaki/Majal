@@ -3,7 +3,10 @@
 
 using System.Data.Common;
 using EShop;
+using EShop.Catalog;
+using EShop.Sales;
 using EShop.Sales.Orders;
+using EShop.Shared;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -12,7 +15,7 @@ namespace Majal.FunctionalTests;
 /// <summary>What EF Core writes for immutable aggregates.</summary>
 public abstract class PersistenceTests(ShopApp shop)
 {
-    private static readonly OrderLine Line = new(Sku.Create("ABC"), Quantity.Create(1), Money.Create(10m));
+    private static readonly OrderLine Line = new(ProductId.New(), Sku.Create("ABC"), "Goods", Quantity.Create(1), Money.Create(10m));
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -81,7 +84,7 @@ public abstract class PersistenceTests(ShopApp shop)
     {
         await InScopeAsync(async work =>
         {
-            var order = work.Orders.Save(Order.Place(new Address("1 Main St", "Khartoum"), NonEmptyList.Of(Line))).StateOrThrow();
+            var order = work.Orders.Save(Order.Place(CustomerId.New(), new Address("1 Main St", "Khartoum"), NonEmptyList.Of(Line))).StateOrThrow();
             for (var version = 1; version <= 3; version++)
             {
                 Assert.Null(await work.Unit.CommitAsync(Ct));
@@ -196,7 +199,7 @@ public abstract class PersistenceTests(ShopApp shop)
         Order.Open? placed = null;
         await InScopeAsync(async work =>
         {
-            placed = work.Orders.Save(Order.Place(new Address("1 Main St", "Khartoum"), NonEmptyList.Of(Line))).StateOrThrow();
+            placed = work.Orders.Save(Order.Place(CustomerId.New(), new Address("1 Main St", "Khartoum"), NonEmptyList.Of(Line))).StateOrThrow();
             Assert.Null(await work.Unit.CommitAsync(Ct));
         });
         return placed!;
@@ -206,6 +209,7 @@ public abstract class PersistenceTests(ShopApp shop)
     {
         await using var scope = shop.Services.CreateAsyncScope();
         var services = scope.ServiceProvider;
+        services.ActAsSystem();
         await run(new Work(services.GetRequiredService<ShopDb>(), services.GetRequiredService<IRepository<Order, OrderId>>(),
             services.GetRequiredService<IQueryable<OrderRow>>(), services.GetRequiredService<IUnitOfWork>()));
     }

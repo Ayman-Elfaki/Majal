@@ -1,13 +1,22 @@
 <script setup lang="ts">
-const items = [
-  { label: 'Dashboard', to: '/', icon: 'i-lucide-layout-dashboard' },
-  { label: 'Categories', to: '/categories', icon: 'i-lucide-tags' },
-  { label: 'Products', to: '/products', icon: 'i-lucide-package' },
-  { label: 'Deleted', to: '/products/deleted', icon: 'i-lucide-archive' },
-  { label: 'Translations', to: '/translations', icon: 'i-lucide-languages' },
-  { label: 'Customers', to: '/customers', icon: 'i-lucide-users' },
-  { label: 'Orders', to: '/orders', icon: 'i-lucide-shopping-cart' }
-]
+const { role } = useDemoUser()
+
+// The API decides what everybody may do. This only leaves out what would be refused.
+const items = computed(() => [
+  { label: 'Shop', to: '/', icon: 'i-lucide-store' },
+  ...(role.value === 'guest'
+    ? []
+    : [
+        { label: 'Orders', to: '/orders', icon: 'i-lucide-shopping-cart' },
+        { label: 'Receipts', to: '/receipts', icon: 'i-lucide-receipt' }
+      ]),
+  ...(role.value === 'manager'
+    ? [
+        { label: 'Products', to: '/products', icon: 'i-lucide-package' },
+        { label: 'Discontinued', to: '/products/discontinued', icon: 'i-lucide-archive' }
+      ]
+    : [])
+])
 </script>
 
 <template>

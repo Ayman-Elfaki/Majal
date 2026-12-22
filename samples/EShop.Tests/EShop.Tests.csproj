@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit.runner.visualstudio" PrivateAssets="all" />
+    <PackageReference Include="xunit.v3" />
+    <ProjectReference Include="..\EShop\EShop.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <Using Include="Majal" />
+    <Using Include="Majal.Testing" />
+    <Using Include="Xunit" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(UsePackedMajal)' == 'true'">
+    <PackageReference Include="Majal.Testing" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(UsePackedMajal)' != 'true'">
+    <ProjectReference Include="..\..\src\Majal.Testing\Majal.Testing.csproj" />
+  </ItemGroup>
+</Project>

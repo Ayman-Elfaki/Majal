@@ -1,4 +1,4 @@
-using Majal.Common.Abstractions;
+using Majal.Generators.Sdk;
 using Microsoft.CodeAnalysis;
 
 namespace Majal.Generators;
@@ -11,7 +11,7 @@ public sealed class RepositoryGenerator : IIncrementalGenerator
         context.Emit(context.Read("Majal.RepositoryAttribute`1", RepositoryModel.Extract), m => $"{m.Shape.HintName}.Repository", m => new RepositoryTemplate(m).TransformText());
 }
 
-internal sealed class RepositoryTemplate(RepositoryModel model) : BaseTemplate
+internal sealed class RepositoryTemplate(RepositoryModel model) : SourceTemplate
 {
     /// <summary>The class nested in the interface that implements it.</summary>
     public const string Implementation = "Generated";

@@ -1,5 +1,5 @@
 using EShop;
-using EShop.Sales;
+using EShop.Billing;
 using Microsoft.EntityFrameworkCore;
 using Wolverine.Postgresql;
 
@@ -11,7 +11,8 @@ var isPostgres = connection.StartsWith("Host=");
 builder.Services.AddDemoAuthentication();
 builder.Services.AddMajal(majal =>
 {
-    majal.Module<SalesModule>()
+    // Billing depends on Sales and Sales on Catalog, so they come along.
+    majal.Module<BillingModule>()
         .UseEntityFrameworkCore<ShopDb>(db => _ = isPostgres ? db.UseNpgsql(connection) : db.UseSqlite(connection))
         .UseOpenApi();
     // Without it, jobs, subscribers and timeouts run in memory, and a restart forgets those that wait.
@@ -23,6 +24,7 @@ await using (var scope = app.Services.CreateAsyncScope())
 {
     // A sample keeps no migrations; a real application does.
     await scope.ServiceProvider.GetRequiredService<ShopDb>().Database.EnsureCreatedAsync();
+    if (app.Configuration.GetValue<bool>("Shop:Seed")) await Seed.AddAsync(scope.ServiceProvider);
 }
 
 app.UseAuthentication();

@@ -1,5 +1,5 @@
 using System.Text;
-using Majal.Common.Abstractions;
+using Majal.Generators.Sdk;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Text;
 
@@ -18,7 +18,7 @@ public sealed class WorkflowGenerator : IIncrementalGenerator
         });
 }
 
-internal sealed class WorkflowTemplate(WorkflowModel model) : BaseTemplate
+internal sealed class WorkflowTemplate(WorkflowModel model) : SourceTemplate
 {
     private const string Jobs = "global::Majal.IJobs jobs, global::System.TimeProvider clock";
 

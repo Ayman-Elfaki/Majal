@@ -1,8 +1,7 @@
 # Majal
 
 Typed-state aggregates and self-contained feature slices for .NET 11 and C# 15, written as an attribute DSL and completed
-by source generators. This is the 4.0 redesign; 2.x is on `main`, and nothing carries over from it. `docs/`, `Readme.md`
-and `samples/EShop.Web` still describe 2.x until the redesign is finished.
+by source generators. This is the 4.0 redesign; nothing carries over from 2.x.
 
 ## Commands
 
@@ -10,27 +9,37 @@ and `samples/EShop.Web` still describe 2.x until the redesign is finished.
 dotnet build Majal.slnx -warnaserror
 dotnet test tests/Majal.Tests              # generators, snapshots, programs that must not compile
 dotnet test tests/Majal.FunctionalTests    # the sample, Fit and Depot modules, on SQLite and PostgreSQL (needs Docker)
+dotnet test samples/EShop.Tests            # the sample's own tests, written with Majal.Testing
+./scripts/build.ps1                        # packs, then builds and tests the samples against the packages (or build.sh)
 ```
 
-Accept an intended change of generated code with `MAJAL_UPDATE_SNAPSHOTS=1 dotnet test tests/Majal.Tests`.
+Accept an intended change of generated code, or of the sample's OpenAPI document, by running the tests with
+`MAJAL_UPDATE_SNAPSHOTS=1`. After the latter, run `bun run typecheck` in `samples/EShop.Web`.
+
+After a change in `docs/content`, run `bun scripts/generate-llms.mjs`. `DocsTests` compiles every C# example there: a page is
+one program together with `tests/Majal.Tests/Docs/Shop.txt`, and a block labelled `[Does not compile]` names its error.
 
 ## Layout
 
 - `src/Majal.Abstractions`: attributes, `Decision<T>`, value types, ports. The BCL only.
 - `src/Majal`: the slice pipeline, `FieldReader`, modules, hosting and the in-memory runner for background work. Its
   package carries the generators, and Cronos.dll next to them for the check of cron expressions.
-- `src/Majal.SourceGeneration.Common/Model`: what generators read from the source. `src/Majal.Generators`: what they write.
+- `src/Majal.Generators.Sdk/Model`: what generators read from the source. `src/Majal.Generators`: what they write.
 - `src/Majal.Generators/Analyzers`: checks on declarations and on usage. `src/Majal.CodeFixes`: quick fixes, apart because the
   compiler loads analyzers without the editor libraries.
 - `src/Majal.EntityFrameworkCore`, `src/Majal.AspNetCore`: integrations, each an `IModuleVisitor` over the modules.
 - `src/Majal.Wolverine`: background work stored with the commit. It uses hand-written message handlers and an
   `IEnvelopeTransaction` of its own, so neither Wolverine's code generation nor its EF Core package is needed.
-- `samples/EShop`: the sample, which the functional tests run.
+- `src/Majal.Testing`: Given/When/Then and `TestApp<TContext>`, on SQLite and on a clock that the test turns.
+- `src/Majal.Generators.Sdk` is also a package, for generators of others. They add to a module with `context.Contribute`,
+  which writes an attribute that `MajalModules` reads at the start. `samples/Lookups` is the example.
+- `samples/EShop`: the sample, in the modules Catalog, Sales and Billing with a host. The functional tests run it.
+- `samples/EShop.Web`: its Nuxt application, typed from `schemas/eshop.json`, which `ShopDocumentTests` compares to the API.
 - `tests/Majal.FunctionalTests/Fit`: orders, stock and coupons of a real booking system in the DSL. A new domain feature
   has to be of use there first, and to survive a round trip on both databases.
 - `tests/Majal.FunctionalTests/Depot`: what background work and workflows promise, as one suite for every runner.
   `OnlinePayments.cs` is the payment of a real booking system, on a clock that the tests turn.
-- `samples/EShop/Sales/Checkouts`: the workflow to copy from: a gateway that may answer late, a time limit, compensation.
+- `samples/EShop/Billing/Checkouts`: the workflow to copy from: a gateway that may answer late, a time limit, compensation.
 
 ## Design rules
 

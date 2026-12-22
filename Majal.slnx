@@ -9,7 +9,9 @@
     <File Path="Readme.md" />
   </Folder>
   <Folder Name="/samples/">
+    <Project Path="samples/EShop.Tests/EShop.Tests.csproj" />
     <Project Path="samples/EShop/EShop.csproj" />
+    <Project Path="samples/Lookups/Lookups.csproj" />
   </Folder>
   <Folder Name="/src/">
     <Project Path="src/Majal.Abstractions/Majal.Abstractions.csproj" />
@@ -17,7 +19,8 @@
     <Project Path="src/Majal.CodeFixes/Majal.CodeFixes.csproj" />
     <Project Path="src/Majal.EntityFrameworkCore/Majal.EntityFrameworkCore.csproj" />
     <Project Path="src/Majal.Generators/Majal.Generators.csproj" />
-    <Project Path="src/Majal.SourceGeneration.Common/Majal.SourceGeneration.Common.csproj" />
+    <Project Path="src/Majal.Generators.Sdk/Majal.Generators.Sdk.csproj" />
+    <Project Path="src/Majal.Testing/Majal.Testing.csproj" />
     <Project Path="src/Majal.Wolverine/Majal.Wolverine.csproj" />
     <Project Path="src/Majal/Majal.csproj" />
   </Folder>

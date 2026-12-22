@@ -1,25 +1,23 @@
+# Packs everything, then builds and tests the samples against the packages, as an application would use them.
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 
 $repositoryRoot = Split-Path -Parent $PSScriptRoot
-$solutionPath = Join-Path $repositoryRoot 'Majal.slnx'
-$packageOutput = Join-Path $repositoryRoot '.artifacts'
-$isolatedCache = Join-Path $packageOutput 'nuget-cache'
-$sampleProject = Join-Path $repositoryRoot 'samples/EShop/EShop.csproj'
+$packageOutput = Join-Path $repositoryRoot '.artifacts/packages'
 
 if (Test-Path $packageOutput) {
     Remove-Item $packageOutput -Recurse -Force
 }
 New-Item -ItemType Directory -Force -Path $packageOutput | Out-Null
 
-# Single-source pack: every project with <IsPackable>true</IsPackable> is packed automatically.
-& dotnet pack $solutionPath -c Release -o $packageOutput --nologo
-if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+# Every project with <IsPackable>true</IsPackable> is packed.
+& dotnet pack (Join-Path $repositoryRoot 'Majal.slnx') -c Release -o $packageOutput --nologo
 
-# Restore and build EShop against the freshly packed .nupkg files using an isolated cache so
-# ~/.nuget/packages is never polluted during local alpha iteration.
-& dotnet restore $sampleProject --packages $isolatedCache -p:UsePackedMajal=true "-p:RestoreAdditionalProjectSources=$packageOutput" --nologo
-if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+# A cache of its own: ~/.nuget/packages would keep the first package it sees of a version.
+$packed = @('-c', 'Release', '-p:UsePackedMajal=true', '--no-restore', '--nologo')
+foreach ($sample in 'samples/EShop.Tests/EShop.Tests.csproj', 'samples/Lookups/Lookups.csproj') {
+    & dotnet restore (Join-Path $repositoryRoot $sample) --packages (Join-Path $packageOutput 'nuget-cache') -p:UsePackedMajal=true "-p:RestoreAdditionalProjectSources=$packageOutput" --nologo
+}
 
-& dotnet build $sampleProject -c Release -p:UsePackedMajal=true --no-restore --nologo
-if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+& dotnet test (Join-Path $repositoryRoot 'samples/EShop.Tests/EShop.Tests.csproj') @packed
+& dotnet build (Join-Path $repositoryRoot 'samples/Lookups/Lookups.csproj') @packed

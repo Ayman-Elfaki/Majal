@@ -21,10 +21,11 @@
     <None Include="..\..\THIRD-PARTY-NOTICES.txt" Pack="true" PackagePath="\" Visible="false" />
     <None Include="..\Majal.Generators\bin\$(Configuration)\netstandard2.0\Cronos.dll" Pack="true" PackagePath="analyzers/dotnet/cs" Visible="false" />
     <None Include="..\Majal.Generators\bin\$(Configuration)\netstandard2.0\Majal.Generators.dll" Pack="true" PackagePath="analyzers/dotnet/cs" Visible="false" />
-    <None Include="..\Majal.Generators\bin\$(Configuration)\netstandard2.0\Majal.SourceGeneration.Common.dll" Pack="true" PackagePath="analyzers/dotnet/cs" Visible="false" />
+    <None Include="..\Majal.Generators\bin\$(Configuration)\netstandard2.0\Majal.Generators.Sdk.dll" Pack="true" PackagePath="analyzers/dotnet/cs" Visible="false" />
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Majal.EntityFrameworkCore" />
+    <InternalsVisibleTo Include="Majal.Testing" />
     <InternalsVisibleTo Include="Majal.Wolverine" />
   </ItemGroup>
 </Project>

@@ -1,4 +1,4 @@
-using Majal.Common.Abstractions;
+using Majal.Generators.Sdk;
 using Microsoft.CodeAnalysis;
 
 namespace Majal.Generators;
@@ -11,7 +11,7 @@ public sealed class FeatureGenerator : IIncrementalGenerator
         context.Emit(context.Read("Majal.FeatureAttribute", FeatureModel.Extract), m => $"{m.Shape.HintName}.Slice", m => new FeatureTemplate(m).TransformText());
 }
 
-internal sealed class FeatureTemplate(FeatureModel model) : BaseTemplate
+internal sealed class FeatureTemplate(FeatureModel model) : SourceTemplate
 {
     private readonly string _feature = model.Shape.FullyQualifiedName;
 

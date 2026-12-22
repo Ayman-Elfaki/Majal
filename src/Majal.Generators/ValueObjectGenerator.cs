@@ -1,4 +1,4 @@
-using Majal.Common.Abstractions;
+using Majal.Generators.Sdk;
 using Microsoft.CodeAnalysis;
 
 namespace Majal.Generators;
@@ -34,7 +34,7 @@ public sealed class ValueObjectGenerator : IIncrementalGenerator
     }
 }
 
-internal sealed class ValueObjectTemplate(ValueObjectModel model) : BaseTemplate
+internal sealed class ValueObjectTemplate(ValueObjectModel model) : SourceTemplate
 {
     public override string TransformText()
     {

@@ -48,15 +48,11 @@ jobs:
       - name: Setup .NET SDK
         uses: actions/setup-dotnet@v5
         with:
-          dotnet-version: |
-            10.x
-            11.x
+          global-json-file: global.json
 
       - name: Pack NuGet packages
         run: |
-          rm -rf ./.artifacts
-          mkdir -p ./.artifacts
-          dotnet pack Majal.slnx -c Release -o ./.artifacts --nologo
+          dotnet pack Majal.slnx -c Release -o ./.artifacts/packages --nologo
 
       # Exchange this run's GitHub OIDC token for a short-lived NuGet API key (Trusted Publishing).
       # Requires a trusted publishing policy on nuget.org for this repository and workflow.
@@ -71,4 +67,4 @@ jobs:
         env:
           NUGET_API_KEY: ${{ steps.nuget-login.outputs.NUGET_API_KEY }}
         run: |
-          dotnet nuget push "./.artifacts/*.nupkg" --api-key $NUGET_API_KEY --source https://api.nuget.org/v3/index.json --skip-duplicate
+          dotnet nuget push "./.artifacts/packages/*.nupkg" --api-key $NUGET_API_KEY --source https://api.nuget.org/v3/index.json --skip-duplicate

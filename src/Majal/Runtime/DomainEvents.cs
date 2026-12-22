@@ -9,9 +9,17 @@ namespace Majal;
 [EditorBrowsable(EditorBrowsableState.Never)]
 public sealed class DomainEvents
 {
-    private readonly Queue<IDomainEvent> _raised = [];
+    private readonly List<IDomainEvent> _raised = [];
+    private int _taken;
 
-    public void Add(IDomainEvent domainEvent) => _raised.Enqueue(domainEvent);
+    /// <summary>Everything that was raised so far, also what is followed up already.</summary>
+    public IReadOnlyList<IDomainEvent> Raised => _raised;
 
-    internal bool TryTake([System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out IDomainEvent? domainEvent) => _raised.TryDequeue(out domainEvent);
+    public void Add(IDomainEvent domainEvent) => _raised.Add(domainEvent);
+
+    internal bool TryTake([System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out IDomainEvent? domainEvent)
+    {
+        domainEvent = _taken < _raised.Count ? _raised[_taken++] : null;
+        return domainEvent is not null;
+    }
 }

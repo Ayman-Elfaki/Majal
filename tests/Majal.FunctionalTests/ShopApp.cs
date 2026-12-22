@@ -1,11 +1,14 @@
+using EShop.Catalog;
+using EShop.Shared;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Data.Sqlite;
+using Microsoft.Extensions.DependencyInjection;
 using Testcontainers.PostgreSql;
 
 namespace Majal.FunctionalTests;
 
-/// <summary>The sample shop on a database of its own.</summary>
+/// <summary>The sample shop on a database of its own, with ABC-1 for 10 and ABC-2 for 5 on the shelf.</summary>
 public abstract class ShopApp : WebApplicationFactory<Program>, IAsyncLifetime
 {
     public abstract string ConnectionString { get; }
@@ -15,7 +18,34 @@ public abstract class ShopApp : WebApplicationFactory<Program>, IAsyncLifetime
 
     protected override void ConfigureWebHost(IWebHostBuilder builder) => builder.UseSetting("ConnectionStrings:Shop", ConnectionString);
 
-    public virtual ValueTask InitializeAsync() => ValueTask.CompletedTask;
+    public virtual async ValueTask InitializeAsync()
+    {
+        await using var scope = Services.CreateAsyncScope();
+        scope.ServiceProvider.ActAsSystem();
+        var (sku, other, many) = (Sku.Create("ABC-1"), Sku.Create("ABC-2"), Quantity.Create(999));
+        var product = Product.Create(ProductName.Create("Goods"))
+            .Then(p => p.AddVariant(sku, ProductName.Create("One"), Money.Create(10m)))
+            .Then(p => p.AddVariant(other, ProductName.Create("Two"), Money.Create(5m)))
+            .Then(p => p.Receive(sku, many, DateTimeOffset.UtcNow)).Then(p => p.Receive(other, many, DateTimeOffset.UtcNow));
+        scope.ServiceProvider.GetRequiredService<IRepository<Product, ProductId>>().Save(product).StateOrThrow();
+        Assert.Null(await scope.ServiceProvider.GetRequiredService<IUnitOfWork>().CommitAsync());
+    }
+}
+
+public static class ShopClients
+{
+    /// <summary>The customer that the tests order as.</summary>
+    public static readonly Guid Customer = Guid.Parse("0199a000-0000-7000-8000-000000000001");
+
+    /// <summary>A client that says who it is; nobody without a role.</summary>
+    public static HttpClient ClientOf(this WebApplicationFactory<Program> app, string? role, Guid? user = null)
+    {
+        var client = app.CreateClient();
+        if (role is null) return client;
+        client.DefaultRequestHeaders.Add("X-Demo-Role", role);
+        if (role == "customer" || user is not null) client.DefaultRequestHeaders.Add("X-Demo-User", (user ?? Customer).ToString());
+        return client;
+    }
 }
 
 public sealed class SqliteShop : ShopApp
@@ -43,7 +73,11 @@ public sealed class PostgresShop : ShopApp
 
     public override string OtherConnectionString => ConnectionString.Replace("Database=shop", "Database=other");
 
-    public override async ValueTask InitializeAsync() => await _container.StartAsync();
+    public override async ValueTask InitializeAsync()
+    {
+        await _container.StartAsync();
+        await base.InitializeAsync();
+    }
 
     public override async ValueTask DisposeAsync()
     {

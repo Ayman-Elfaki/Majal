@@ -1,4 +1,4 @@
-using Majal.Common.Abstractions;
+using Majal.Generators.Sdk;
 using Microsoft.CodeAnalysis;
 
 namespace Majal.Generators;

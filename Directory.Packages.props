@@ -10,6 +10,13 @@
     <DotNetVersion>11.0.1</DotNetVersion>
     <WolverineVersion>7.4.0</WolverineVersion>
   </PropertyGroup>
+  <ItemGroup Label="Majal, for the sample when it uses the packages">
+    <PackageVersion Include="Majal.AspNetCore" Version="$(PackageVersion)" />
+    <PackageVersion Include="Majal.EntityFrameworkCore" Version="$(PackageVersion)" />
+    <PackageVersion Include="Majal.Generators.Sdk" Version="$(PackageVersion)" />
+    <PackageVersion Include="Majal.Testing" Version="$(PackageVersion)" />
+    <PackageVersion Include="Majal.Wolverine" Version="$(PackageVersion)" />
+  </ItemGroup>
   <ItemGroup Label="Roslyn">
     <PackageVersion Include="Microsoft.CodeAnalysis.CSharp" Version="5.9.0" />
     <PackageVersion Include="Microsoft.CodeAnalysis.CSharp.Workspaces" Version="5.9.0" />

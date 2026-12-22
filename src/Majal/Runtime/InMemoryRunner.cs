@@ -31,6 +31,9 @@ namespace Majal
             foreach (var feature in features.All.Where(f => f.Schedule is not null)) AddNext(feature);
         }
 
+        /// <summary>Gets every attempt that failed, for tests, which would only find it in the log.</summary>
+        internal Action<BackgroundFeature, Exception>? Failed { get; set; }
+
         public void Add(BackgroundWork work) => Add(new Item(work.Feature, work.Input, 1, IsScheduled: false), work.DueAt ?? _clock.GetUtcNow());
 
         /// <summary>
@@ -150,6 +153,7 @@ namespace Majal
             }
             catch (Exception exception)
             {
+                Failed?.Invoke(item.Feature, exception);
                 if (item.Attempt <= _options.RetryDelays.Count)
                 {
                     var delay = _options.RetryDelays[item.Attempt - 1];

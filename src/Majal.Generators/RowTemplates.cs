@@ -1,9 +1,9 @@
-using Majal.Common.Abstractions;
+using Majal.Generators.Sdk;
 
 namespace Majal.Generators;
 
 /// <summary>What aggregates and entities have in common: how their data move to and from a row.</summary>
-internal abstract class StoredTemplate : BaseTemplate
+internal abstract class StoredTemplate : SourceTemplate
 {
     protected const string Accessor = "[global::System.Runtime.CompilerServices.UnsafeAccessor(global::System.Runtime.CompilerServices.UnsafeAccessorKind.";
 

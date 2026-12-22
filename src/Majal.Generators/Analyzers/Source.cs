@@ -28,7 +28,7 @@ internal static class Source
         && (SymbolEqualityComparer.Default.Equals(assembly, compilation.Assembly)
             || (!assembly.Name.StartsWith("Majal", StringComparison.Ordinal) && assembly.Modules.Any(m => m.ReferencedAssemblies.Any(r => r.Name == "Majal.Abstractions"))));
 
-    public static bool Implements(this ITypeSymbol type, string name) => type.AllInterfaces.Any(i => Common.Abstractions.Signatures.IsMajal(i, name));
+    public static bool Implements(this ITypeSymbol type, string name) => type.AllInterfaces.Any(i => Sdk.Signatures.IsMajal(i, name));
 
     public static IEnumerable<INamedTypeSymbol> AllTypes(INamespaceOrTypeSymbol parent)
     {

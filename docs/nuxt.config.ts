@@ -21,7 +21,7 @@ export default defineNuxtConfig({
         lang: 'en'
       },
       meta: [
-        { name: 'description', content: 'C# Roslyn source generators for Domain-Driven Design (DDD) patterns in .NET.' },
+        { name: 'description', content: 'Aggregates with one type per state, features in one file, modules and workflows for .NET 11.' },
         { property: 'og:site_name', content: 'Majal Documentation' },
         { property: 'og:type', content: 'website' }
       ],
@@ -61,9 +61,9 @@ export default defineNuxtConfig({
   },
 
   routeRules: {
-    '/domain-modeling': { redirect: '/domain-modeling/entities' },
-    '/entity-traits': { redirect: '/entity-traits/auditables' },
-    '/integrations': { redirect: '/integrations/ef-core' },
+    '/domain': { redirect: '/domain/aggregates' },
+    '/application': { redirect: '/application/modules' },
+    '/infrastructure': { redirect: '/infrastructure/ef-core' },
     '/reference': { redirect: '/reference/attributes' }
   },
 

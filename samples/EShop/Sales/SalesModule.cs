@@ -1,11 +1,7 @@
-using System.Security.Claims;
+using EShop.Catalog;
 
 namespace EShop.Sales;
 
-[Module("sales")]
+/// <summary>What customers want from the shop, up to the moment it is paid.</summary>
+[Module("sales"), DependsOn<CatalogModule>]
 public sealed partial class SalesModule;
-
-public sealed class IsCashier : IPolicy
-{
-    public bool Allows(ClaimsPrincipal user) => user.IsInRole("cashier");
-}

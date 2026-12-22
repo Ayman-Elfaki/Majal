@@ -311,6 +311,8 @@ public sealed class DeadlineTests(InMemoryServer server) : IClassFixture<InMemor
         return (await _app.Client.GetFromJsonAsync<JsonElement>($"/relays/{_relay}", Ct)).GetProperty("state").GetString()!;
     }
 
+    private async Task<long> VersionAsync() => (await _app.Client.GetFromJsonAsync<JsonElement>($"/relays/{_relay}", Ct)).GetProperty("version").GetInt64();
+
     [Theory]
     [InlineData("fine")]
     [InlineData("detour")]
@@ -334,13 +336,33 @@ public sealed class DeadlineTests(InMemoryServer server) : IClassFixture<InMemor
         Assert.Equal("first", await AfterAsync(11));
         await LimitAsync(null);
         Assert.Equal("first", await AfterAsync(11));
-        // The same moment again has two timers, and the first is enough.
-        var again = In(5);
-        foreach (var until in new[] { again, null, again })
-            (await _app.Client.PostAsJsonAsync($"/relays/{_relay}/limit", new { until }, Ct)).EnsureSuccessStatusCode();
+        await LimitAsync(5);
 
         Assert.Equal("third", await AfterAsync(5.1));
         Assert.Equal(1, _app.Trouble.Runs("finish"));
+    }
+
+    [Fact]
+    public async Task Two_timers_for_one_moment_finish_once()
+    {
+        await BeginAsync("fine", null);
+        // Setting the same moment again adds a timer, as the first cannot be called off.
+        var again = In(5);
+        foreach (var until in new[] { again, null, again })
+            (await _app.Client.PostAsJsonAsync($"/relays/{_relay}/limit", new { until }, Ct)).EnsureSuccessStatusCode();
+        // Neither commits before the other has come as far.
+        using var both = new Barrier(2);
+        _app.Trouble.OnRun = (_, _) =>
+        {
+            both.SignalAndWait(TimeSpan.FromSeconds(5), Ct);
+            return Task.CompletedTask;
+        };
+
+        Assert.Equal("third", await AfterAsync(5.1));
+
+        Assert.Equal(2, _app.Trouble.Runs("finish"));
+        // The start, three limits and two steps: whoever came second has left no trace.
+        Assert.Equal(6, await VersionAsync());
     }
 
     [Theory]
@@ -356,7 +378,7 @@ public sealed class DeadlineTests(InMemoryServer server) : IClassFixture<InMemor
 
         Assert.Equal(finishes, _app.Trouble.Runs("finish"));
         // Nothing was stored, or it would look as if the timeout had done its work.
-        Assert.Equal(version, (await _app.Client.GetFromJsonAsync<JsonElement>($"/relays/{_relay}", Ct)).GetProperty("version").GetInt64());
+        Assert.Equal(version, await VersionAsync());
     }
 }
 

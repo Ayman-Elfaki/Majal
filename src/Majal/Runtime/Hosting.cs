@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Reflection;
 using Majal;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -22,12 +23,19 @@ namespace Majal
             where TModule : IModule
         {
             if (!_names.TryAdd(typeof(TModule), TModule.Name)) return;
-            TModule.Describe(new Dependencies(this));
-            _describe.Add(static visitor =>
+            ContributesAttribute[] contributions = [.. typeof(TModule).GetCustomAttributes<ContributesAttribute>()];
+            Describe(new Dependencies(this));
+            _describe.Add(visitor =>
             {
                 visitor.Module<TModule>();
-                TModule.Describe(visitor);
+                Describe(visitor);
             });
+
+            void Describe(IModuleVisitor visitor)
+            {
+                TModule.Describe(visitor);
+                foreach (var contribution in contributions) contribution.Describe(visitor);
+            }
         }
 
         private sealed class Dependencies(MajalModules modules) : IModuleVisitor

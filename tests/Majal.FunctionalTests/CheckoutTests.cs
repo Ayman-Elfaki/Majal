@@ -2,8 +2,9 @@ using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
-using EShop.Sales.Checkouts;
+using EShop.Billing.Checkouts;
 using EShop.Sales.Orders;
+using EShop.Shared;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
@@ -61,15 +62,14 @@ public sealed class CheckoutShop(ShopApp shop, TimeProvider? clock = null) : IAs
 
     public async Task<HttpStatusCode> PostAsync(string url, object body)
     {
-        using var client = _app.CreateClient();
-        client.DefaultRequestHeaders.Add("X-Demo-Role", "cashier");
+        using var client = _app.ClientOf("cashier");
         return (await client.PostAsJsonAsync(url, body, Ct)).StatusCode;
     }
 
     public async Task<Guid> PlaceAsync()
     {
-        using var client = _app.CreateClient();
-        var answer = await client.PostAsJsonAsync("/api/orders", new { address = new { street = "1 Main St", city = "Khartoum" }, lines = new[] { new { sku = "ABC-1", quantity = 2, price = 10m } } }, Ct);
+        using var client = _app.ClientOf("customer");
+        var answer = await client.PostAsJsonAsync("/api/orders", new { address = new { street = "1 Main St", city = "Khartoum" }, lines = new[] { new { sku = "ABC-1", quantity = 2 } } }, Ct);
         answer.EnsureSuccessStatusCode();
         return (await answer.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("id").GetGuid();
     }
@@ -79,7 +79,7 @@ public sealed class CheckoutShop(ShopApp shop, TimeProvider? clock = null) : IAs
     /// <summary>The states of the order and of its checkout.</summary>
     public async Task<string> StatesAsync(Guid order)
     {
-        using var client = _app.CreateClient();
+        using var client = _app.ClientOf("customer");
         var states = await Task.WhenAll(new[] { $"/api/orders/{order}", $"/api/orders/{order}/checkout" }.Select(async url => (await client.GetFromJsonAsync<JsonElement>(url, Ct)).GetProperty("state").GetString()));
         return string.Join(' ', states);
     }

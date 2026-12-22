@@ -1,5 +1,8 @@
+using EShop.Shared;
+
 namespace EShop.Sales.Orders;
 
+/// <summary>Paid at the desk.</summary>
 [Feature]
 public static partial class PayOrder
 {

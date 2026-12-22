@@ -1,7 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
-using EShop.Sales.Receipts;
+using EShop.Billing.Receipts;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -71,24 +71,24 @@ public abstract class OrderApiTests(ShopApp shop)
         var answer = await PostAsync("/api/orders", new
         {
             address = new { street = "1 Main St" },
-            lines = new object[] { new { sku = "x", quantity = 1, price = 1 }, new { sku = "ABC", quantity = 0, price = "free" } },
-        });
+            lines = new object[] { new { sku = "x", quantity = 1 }, new { sku = "ABC", quantity = 0 }, new { sku = "ABD", quantity = "many" } },
+        }, "customer");
 
         AssertProblem(HttpStatusCode.BadRequest, "invalid", answer);
         var errors = answer.Body.GetProperty("errors").EnumerateArray()
             .Select(e => $"{e.GetProperty("field").GetString()} {e.GetProperty("code").GetString()}");
-        Assert.Equal(["address.city required", "lines[0].sku sku_length", "lines[1].quantity quantity_range", "lines[1].price malformed"], errors);
+        Assert.Equal(["address.city required", "lines[0].sku sku_length", "lines[1].quantity quantity_range", "lines[2].quantity malformed"], errors);
     }
 
     [Theory]
     [InlineData("""{ "address": { "street": "a", "city": "b" }, "lines": [] }""", "lines empty")]
-    [InlineData("""{ "address": { "street": "a", "city": "b" }, "lines": [{ "sku": "ABC", "quantity": 1, "price": -1 }] }""", "lines[0].price money_negative")]
-    [InlineData("""{ "address": { "street": "a", "city": "b" }, "lines": [{ "sku": "ABC", "quantity": 1, "price": 1 }, { "sku": "abc", "quantity": 1, "price": 1 }] }""", "lines sku_repeated")]
+    [InlineData("""{ "address": { "street": "a", "city": "b" }, "lines": [{ "sku": "ABC", "quantity": 1000 }] }""", "lines[0].quantity quantity_range")]
+    [InlineData("""{ "address": { "street": "a", "city": "b" }, "lines": [{ "sku": "ABC", "quantity": 1 }, { "sku": "abc", "quantity": 1 }] }""", "lines sku_repeated")]
     [InlineData("{ nonsense", " malformed")]
     [InlineData("[]", "address required")]
     public async Task A_bad_body_is_refused(string body, string expected)
     {
-        using var client = shop.CreateClient();
+        using var client = shop.ClientOf("customer");
         var response = await client.PostAsync("/api/orders", new StringContent(body, null, "application/json"), Ct);
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
@@ -119,7 +119,7 @@ public abstract class OrderApiTests(ShopApp shop)
     {
         AssertProblem(HttpStatusCode.NotFound, "order_not_found",
             await PostAsync($"/api/orders/{Guid.CreateVersion7()}/pay", new { payment = Guid.CreateVersion7(), amount = 25m }));
-        using var client = shop.CreateClient();
+        using var client = shop.ClientOf("cashier");
         Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"/api/orders/{Guid.CreateVersion7()}", Ct)).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await client.GetAsync("/api/orders/nonsense", Ct)).StatusCode);
     }
@@ -152,6 +152,7 @@ public abstract class OrderApiTests(ShopApp shop)
         for (var attempt = 0; ; attempt++)
         {
             await using var scope = shop.Services.CreateAsyncScope();
+            scope.ServiceProvider.ActAsSystem();
             var receipts = (await scope.ServiceProvider.GetRequiredService<IQueryable<ReceiptRow>>().ToListAsync(Ct)).Where(r => r.Order.Value == order).ToList();
             if (receipts.Count > 0 || attempt == 200) return receipts;
             await Task.Delay(50, Ct);
@@ -163,22 +164,21 @@ public abstract class OrderApiTests(ShopApp shop)
         var answer = await PostAsync("/api/orders", new
         {
             address = Address,
-            lines = new[] { new { sku = " abc-1 ", quantity = 2, price = 10m }, new { sku = "ABC-2", quantity = 1, price = 5m } },
-        }, role: null);
+            lines = new[] { new { sku = " abc-1 ", quantity = 2 }, new { sku = "ABC-2", quantity = 1 } },
+        }, "customer");
         Assert.Equal(HttpStatusCode.Created, answer.Status);
         return answer.Body.GetProperty("id").GetGuid();
     }
 
     private async Task<JsonElement> GetAsync(Guid id)
     {
-        using var client = shop.CreateClient();
+        using var client = shop.ClientOf("customer");
         return await client.GetFromJsonAsync<JsonElement>($"/api/orders/{id}", Ct);
     }
 
     private async Task<(HttpStatusCode Status, JsonElement Body)> PostAsync(string url, object body, string? role = "cashier")
     {
-        using var client = shop.CreateClient();
-        if (role is not null) client.DefaultRequestHeaders.Add("X-Demo-Role", role);
+        using var client = shop.ClientOf(role);
         var response = await client.PostAsJsonAsync(url, body, Ct);
         var json = response.Content.Headers.ContentLength is 0 || response.StatusCode == HttpStatusCode.NoContent
             ? default

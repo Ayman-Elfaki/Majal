@@ -13,14 +13,20 @@
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" />
     <PackageReference Include="WolverineFx.Postgresql" />
   </ItemGroup>
-  <ItemGroup>
+  <!-- What an application has; the build scripts and CI use it to check the packages. -->
+  <ItemGroup Condition="'$(UsePackedMajal)' == 'true'">
+    <PackageReference Include="Majal.AspNetCore" />
+    <PackageReference Include="Majal.EntityFrameworkCore" />
+    <PackageReference Include="Majal.Wolverine" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(UsePackedMajal)' != 'true'">
     <ProjectReference Include="..\..\src\Majal.AspNetCore\Majal.AspNetCore.csproj" />
     <ProjectReference Include="..\..\src\Majal.EntityFrameworkCore\Majal.EntityFrameworkCore.csproj" />
     <ProjectReference Include="..\..\src\Majal.Wolverine\Majal.Wolverine.csproj" />
     <!-- From the package this comes along by itself; from source it has to be named. -->
     <ProjectReference Include="..\..\src\Majal.Generators\Majal.Generators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
     <ProjectReference Include="..\..\src\Majal.CodeFixes\Majal.CodeFixes.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
-    <ProjectReference Include="..\..\src\Majal.SourceGeneration.Common\Majal.SourceGeneration.Common.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="..\..\src\Majal.Generators.Sdk\Majal.Generators.Sdk.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
     <Analyzer Include="..\..\src\Majal.Generators\bin\$(Configuration)\netstandard2.0\Cronos.dll" />
   </ItemGroup>
 </Project>

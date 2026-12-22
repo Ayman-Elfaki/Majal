@@ -20,9 +20,12 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\samples\EShop\EShop.csproj" />
+    <ProjectReference Include="..\..\src\Majal.Testing\Majal.Testing.csproj" />
     <ProjectReference Include="..\..\src\Majal.Wolverine\Majal.Wolverine.csproj" />
     <ProjectReference Include="..\..\src\Majal.Generators\Majal.Generators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
-    <ProjectReference Include="..\..\src\Majal.SourceGeneration.Common\Majal.SourceGeneration.Common.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="..\..\src\Majal.Generators.Sdk\Majal.Generators.Sdk.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+    <!-- A generator that is not Majal's own, in one compilation with those that are. -->
+    <ProjectReference Include="..\..\samples\Lookups\Lookups.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
     <Analyzer Include="..\..\src\Majal.Generators\bin\$(Configuration)\netstandard2.0\Cronos.dll" />
   </ItemGroup>
 </Project>

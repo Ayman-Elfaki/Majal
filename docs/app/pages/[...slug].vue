@@ -36,7 +36,7 @@ const breadcrumb = computed(() => {
 
   const raw = findPageBreadcrumb(navigation.value, page.value.path)
   return mapContentNavigation(raw).map((item, idx) => {
-    const isFolder = raw[idx]?.page === false || (raw[idx]?.children?.length && raw[idx]?.path !== page.value?.path && ['/domain-modeling', '/entity-traits', '/integrations', '/reference'].includes(raw[idx]?.path ?? ''))
+    const isFolder = raw[idx]?.page === false || (raw[idx]?.children?.length && raw[idx]?.path !== page.value?.path && ['/domain', '/application', '/infrastructure', '/reference'].includes(raw[idx]?.path ?? ''))
     return isFolder ? { ...item, to: undefined } : item
   })
 })
@@ -83,7 +83,7 @@ const communityLinks = computed(() => [
 
 useSeoMeta({
   title: () => page.value?.title ?? 'Documentation',
-  description: () => page.value?.description ?? 'Majal documentation and tutorials.'
+  description: () => page.value?.description ?? 'Majal documentation.'
 })
 </script>
 
