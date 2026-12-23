@@ -140,7 +140,7 @@ public static partial class VoidAll
     public sealed record Request(BranchId Branch);
 
     [Handle]
-    private static Refused? Handle(Request request, [Load<TabsAt>(Limit = 10)] IReadOnlyList<Tab.Open> tabs, IRepository<Tab, TabId> repository)
+    private static Refused? Handle(Request request, [Load<TabsAt>(Limit = 10)] IReadOnlyList<Tab.Open> tabs, IRepository<Tab> repository)
     {
         foreach (var tab in tabs)
         {
@@ -158,7 +158,7 @@ public static partial class StartOver
     public sealed record Request(TabId Id);
 
     [Handle]
-    private static Decision<Tab.Open> Handle(Request request, [Load] Tab.Open tab, IRepository<Tab, TabId> repository) =>
+    private static Decision<Tab.Open> Handle(Request request, [Load] Tab.Open tab, IRepository<Tab> repository) =>
         repository.Save(tab.Settle()).Then(_ => Tab.For(tab.Branch, tab.Guest));
 }
 
@@ -223,7 +223,7 @@ public static partial class SettleTabs
     public sealed partial record Input(BranchId Branch);
 
     [Handle]
-    private static Refused? Handle(Input input, [Load<TabsAt>(Limit = 2)] Batch<Tab.Open> tabs, IRepository<Tab, TabId> repository, IJobs jobs)
+    private static Refused? Handle(Input input, [Load<TabsAt>(Limit = 2)] Batch<Tab.Open> tabs, IRepository<Tab> repository, IJobs jobs)
     {
         if (tabs.HasMore) jobs.Enqueue(input);
         foreach (var tab in tabs)

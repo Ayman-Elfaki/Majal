@@ -166,7 +166,7 @@ public sealed record CouponWithCode(CouponCode Code) : ISpecification<CouponRow>
 public static partial class UseCoupon
 {
     [Handle]
-    private static Decision<Coupon.Enabled>? Handle(OrderPlaced placed, [Load] Coupon.Enabled? coupon, IRepository<Redemption, RedemptionId> redemptions, TimeProvider clock)
+    private static Decision<Coupon.Enabled>? Handle(OrderPlaced placed, [Load] Coupon.Enabled? coupon, IRepository<Redemption> redemptions, TimeProvider clock)
     {
         if (coupon is null) return null;
         // A reaction sees every branch, so this is not left to the scope.

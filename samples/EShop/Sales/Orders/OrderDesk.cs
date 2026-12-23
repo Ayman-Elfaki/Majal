@@ -7,7 +7,7 @@ namespace EShop.Sales.Orders;
 /// any more, is a refusal, and it takes the caller's commit with it.
 /// </summary>
 [Service, Exposed]
-public sealed class OrderDesk(IRepository<Order, OrderId> orders, TimeProvider clock)
+public sealed class OrderDesk(IRepository<Order> orders, TimeProvider clock)
 {
     public Task<Refused?> PayAsync(OrderId id, PaymentId payment, Money amount, CancellationToken cancellationToken) =>
         ChangeAsync(id, order => order.Pay(payment, amount, clock.GetUtcNow()), cancellationToken);

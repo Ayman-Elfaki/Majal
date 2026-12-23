@@ -64,7 +64,7 @@ public sealed class BreadthTests
 
         public interface IClockwork { int Tick(); }
         [Service<IClockwork>(Singleton = true)] public sealed class Clockwork : IClockwork { public int Tick() => 1; }
-        [DomainService] public sealed class Prices(IClockwork clockwork, TimeProvider clock, IRepository<Cart, CartId, CartRow> carts, IRepository<Order, OrderId> orders) { public object[] Of() => [clockwork, clock, carts, orders]; }
+        [DomainService] public sealed class Prices(IClockwork clockwork, TimeProvider clock, IRepository<Cart> carts, IRepository<Order> orders) { public object[] Of() => [clockwork, clock, carts, orders]; }
         [Service] public sealed class Mailer(Prices prices, IServiceProvider services) { public object[] Of() => [prices, services]; }
 
         public sealed class OwnsCart : IPolicy<Cart> { public bool Allows(System.Security.Claims.ClaimsPrincipal user, Cart cart) => true; }
@@ -246,7 +246,7 @@ public sealed class BreadthTests
     [InlineData("MJ404", Uses + "public static class Probe { public static object F(Stock.BinRow row) => row; }")]
     [InlineData("MJ404", "using Stock; " + Uses + "public static class Probe { public static int F() => 3.Twice(); }")]
     [InlineData("MJ404", "using static Stock.Hidden; " + Uses + "public static class Probe { public static int F() => Count; }")]
-    [InlineData("MJ404", Uses + "public sealed record Probe(IRepository<Stock.Bin, Stock.BinId> Bins);")]
+    [InlineData("MJ404", Uses + "public sealed record Probe(IRepository<Stock.Bin> Bins);")]
     [InlineData("MJ404", Uses + "public static class Probe { public static object F() => typeof(LoadAttribute<Stock.OnShelf>); }")]
     [InlineData("MJ404", Uses + "[Get<Anyone>(\"/f\")] public static partial class F { public sealed record Request(Stock.ShelfId Shelf); [Handle] static int Handle(Request r, [Load<Stock.OnShelf>] Stock.Bin bin) => 1; }")]
     [InlineData("MJ404", Uses + "public static class Probe { static int F([Load<Stock.OnShelf>] int x) => x; }")]

@@ -210,9 +210,9 @@ public abstract class PersistenceTests(ShopApp shop)
         await using var scope = shop.Services.CreateAsyncScope();
         var services = scope.ServiceProvider;
         services.ActAsSystem();
-        await run(new Work(services.GetRequiredService<ShopDb>(), services.GetRequiredService<IRepository<Order, OrderId>>(),
+        await run(new Work(services.GetRequiredService<ShopDb>(), services.GetRequiredService<IRepository<Order>>(),
             services.GetRequiredService<IQueryable<OrderRow>>(), services.GetRequiredService<IUnitOfWork>()));
     }
 
-    private sealed record Work(ShopDb Db, IRepository<Order, OrderId> Orders, IQueryable<OrderRow> Rows, IUnitOfWork Unit);
+    private sealed record Work(ShopDb Db, IRepository<Order> Orders, IQueryable<OrderRow> Rows, IUnitOfWork Unit);
 }

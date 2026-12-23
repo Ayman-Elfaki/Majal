@@ -21,7 +21,7 @@ public abstract class SpecificationTests(VenueApp venue)
     private Task<List<TabId>> GivenAsync<TState>(params Decision<TState>[] tabs)
         where TState : Tab => venue.AsSystem(async s =>
     {
-        var ids = tabs.Select(tab => s.GetRequiredService<IRepository<Tab, TabId>>().Save(tab).IsAccepted(out var saved, out _) ? saved.Id : throw new InvalidOperationException()).ToList();
+        var ids = tabs.Select(tab => s.GetRequiredService<IRepository<Tab>>().Save(tab).IsAccepted(out var saved, out _) ? saved.Id : throw new InvalidOperationException()).ToList();
         Assert.Null(await s.GetRequiredService<IUnitOfWork>().CommitAsync(Ct));
         return ids;
     });
@@ -55,7 +55,7 @@ public abstract class SpecificationTests(VenueApp venue)
     private Task<(HttpStatusCode Status, string? Code)> AddRoundAsync(HttpClient client, string guest, long? version = null) =>
         AnswerOf(client.PostAsJsonAsync("/tabs/rounds", Of(guest, version), Ct));
 
-    private Task<T> WithTabsAsync<T>(Func<IRepository<Tab, TabId, TabRow>, Task<T>> work) => venue.AsSystem(s => work(s.GetRequiredService<IRepository<Tab, TabId, TabRow>>()));
+    private Task<T> WithTabsAsync<T>(Func<IRepository<Tab>, Task<T>> work) => venue.AsSystem(s => work(s.GetRequiredService<IRepository<Tab>>()));
 
     private Task<Tab?> FindAsync(TabId id) => WithTabsAsync(tabs => tabs.FindAsync(id, Ct));
 
@@ -262,7 +262,7 @@ public abstract class SpecificationTests(VenueApp venue)
 
         await venue.AsSystem(async s =>
         {
-            var tabs = s.GetRequiredService<IRepository<Tab, TabId, TabRow>>();
+            var tabs = s.GetRequiredService<IRepository<Tab>>();
             Assert.Null(await tabs.FindAsync(gone, Ct));
             Assert.IsType<Tab.Voided>(await tabs.FindAsync(gone, includeHidden: true, Ct));
             Assert.Single(await tabs.ListAsync(all, 10, Ct));
@@ -296,7 +296,7 @@ public abstract class SpecificationTests(VenueApp venue)
 
         await venue.AsSystem(async s =>
         {
-            var tabs = s.GetRequiredService<IRepository<Tab, TabId, TabRow>>();
+            var tabs = s.GetRequiredService<IRepository<Tab>>();
             var (ann, all) = (new TabOf(_branch, GuestName.Create("Ann")), new TabsAt(_branch));
             _ = tabs.Save(((Tab.Open)(await tabs.FindAsync(ann, Ct))!).AddRound());
             _ = tabs.Save(((Tab.Open)(await tabs.FindAsync(ids[1], Ct))!).Void());
@@ -320,7 +320,7 @@ public abstract class SpecificationTests(VenueApp venue)
     [Fact]
     public async Task What_somebody_else_saved_in_this_unit_of_work_stays_out_of_scope() => await venue.AsSystem(async s =>
     {
-        var tabs = s.GetRequiredService<IRepository<Tab, TabId, TabRow>>();
+        var tabs = s.GetRequiredService<IRepository<Tab>>();
         _ = tabs.Save(Open("Ann"));
         Assert.Single(await tabs.ListAsync(new TabsAt(_branch), 10, Ct));
 
@@ -334,15 +334,15 @@ public abstract class SpecificationTests(VenueApp venue)
         where TRow : class, IRow;
 
     /// <summary>The same condition, before the commit and after it: the first is checked here, the second by the database.</summary>
-    private async Task SameAsync<TAggregate, TId, TRow>(Func<IRepository<TAggregate, TId, TRow>, Task> change, params Expression<Func<TRow, bool>>[] conditions)
-        where TAggregate : class, IAggregate<TId>
+    private async Task SameAsync<TAggregate, TId, TRow>(Func<IRepository<TAggregate>, Task> change, params Expression<Func<TRow, bool>>[] conditions)
+        where TAggregate : class, IAggregate<TId>, IStoredAs<TRow>
         where TId : notnull
         where TRow : class, IRow
     {
         var before = new List<string>();
         await venue.AsSystem(async s =>
         {
-            var repository = s.GetRequiredService<IRepository<TAggregate, TId, TRow>>();
+            var repository = s.GetRequiredService<IRepository<TAggregate>>();
             await change(repository);
             foreach (var condition in conditions) before.Add($"{condition}: {string.Join(", ", (await repository.ListAsync(new Such<TRow>(condition), 100, Ct)).Select(a => a.Id))}");
             Assert.Null(await s.GetRequiredService<IUnitOfWork>().CommitAsync(Ct));
@@ -351,7 +351,7 @@ public abstract class SpecificationTests(VenueApp venue)
         var after = new List<string>();
         await venue.AsSystem(async s =>
         {
-            var repository = s.GetRequiredService<IRepository<TAggregate, TId, TRow>>();
+            var repository = s.GetRequiredService<IRepository<TAggregate>>();
             foreach (var condition in conditions) after.Add($"{condition}: {string.Join(", ", (await repository.ListAsync(new Such<TRow>(condition), 100, Ct)).Select(a => a.Id))}");
             return true;
         });
@@ -444,7 +444,7 @@ public abstract class SpecificationTests(VenueApp venue)
         var (item, now) = (ItemId.New(), DateTimeOffset.UtcNow);
         await venue.AsSystem(async s =>
         {
-            _ = s.GetRequiredService<IRepository<Stock, StockId, StockRow>>().Save(Accept(Stock.Open(item, _branch)).Receive(10, Reason.Create("Delivery"), now));
+            _ = s.GetRequiredService<IRepository<Stock>>().Save(Accept(Stock.Open(item, _branch)).Receive(10, Reason.Create("Delivery"), now));
             return await s.GetRequiredService<IUnitOfWork>().CommitAsync(Ct);
         });
 

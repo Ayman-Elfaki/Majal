@@ -20,7 +20,7 @@ internal static class Seed
         services.ActAsSystem();
         if (await services.GetRequiredService<IQueryable<ProductRow>>().IncludeHidden().AnyAsync()) return;
 
-        var (products, now) = (services.GetRequiredService<IRepository<Product, ProductId>>(), services.GetRequiredService<TimeProvider>().GetUtcNow());
+        var (products, now) = (services.GetRequiredService<IRepository<Product>>(), services.GetRequiredService<TimeProvider>().GetUtcNow());
         foreach (var (name, variants) in Products)
         {
             var product = Product.Create(ProductName.Create(name));

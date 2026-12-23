@@ -243,10 +243,10 @@ internal sealed class Repository<TAggregate, TId, TRow> : Repository
 {
     public override Decision<TState> Save<TState>(IServiceProvider services, TState state)
         where TState : class =>
-        services.GetRequiredService<IRepository<TAggregate, TId>>().Save<TAggregate>(new Accepted<TAggregate>((TAggregate)(object)state, []))
+        services.GetRequiredService<IRepository<TAggregate>>().Save<TAggregate>(new Accepted<TAggregate>((TAggregate)(object)state, []))
             .Then(saved => (Decision<TState>)new Accepted<TState>((TState)(object)saved, []));
 
     public override async Task<object?> FindAsync(IServiceProvider services, object id) => id is TId own
-        ? await services.GetRequiredService<IRepository<TAggregate, TId>>().FindAsync(own)
+        ? await services.GetRequiredService<IRepository<TAggregate>>().FindAsync(own)
         : throw new ArgumentException($"{Expect.NameOf(typeof(TAggregate))} has an {typeof(TId).Name}, not {id}.", nameof(id));
 }

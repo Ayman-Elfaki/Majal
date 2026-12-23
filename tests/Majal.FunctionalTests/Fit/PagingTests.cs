@@ -20,7 +20,7 @@ public abstract class PagingTests(VenueApp venue)
                 // Every amount is there twice, so only the id tells them apart. As texts, 10 would come before 9.
                 var coupon = Coupon.Create(CouponCode.Create($"{prefix}-{i:00}"), new Discount(DiscountKind.Amount, 7.5m + i / 2, null), null,
                     new Sessions([], [], []), new Period(DateTimeOffset.UnixEpoch.AddDays(i), null), null);
-                Assert.True(s.GetRequiredService<IRepository<Coupon, CouponId, CouponRow>>().Save(coupon).IsAccepted(out _, out _));
+                Assert.True(s.GetRequiredService<IRepository<Coupon>>().Save(coupon).IsAccepted(out _, out _));
             }
 
             return await s.GetRequiredService<IUnitOfWork>().CommitAsync(Ct);
@@ -105,7 +105,7 @@ public abstract class PagingTests(VenueApp venue)
         await venue.AsSystem(async s =>
         {
             foreach (var at in new[] { branch, branch, branch, BranchId.New() })
-                s.GetRequiredService<IRepository<Order, OrderId>>().Save(Order.Place(at, null, InvoiceId.New(), null, [new OrderItem(ItemId.New(), "Tea", Money.Create(3), 1)])).IsAccepted(out _, out _);
+                s.GetRequiredService<IRepository<Order>>().Save(Order.Place(at, null, InvoiceId.New(), null, [new OrderItem(ItemId.New(), "Tea", Money.Create(3), 1)])).IsAccepted(out _, out _);
             return await s.GetRequiredService<IUnitOfWork>().CommitAsync(Ct);
         });
         var client = venue.As("nora", ("branch", $"{branch}"));

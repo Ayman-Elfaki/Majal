@@ -27,7 +27,7 @@ public abstract class ShopApp : WebApplicationFactory<Program>, IAsyncLifetime
             .Then(p => p.AddVariant(sku, ProductName.Create("One"), Money.Create(10m)))
             .Then(p => p.AddVariant(other, ProductName.Create("Two"), Money.Create(5m)))
             .Then(p => p.Receive(sku, many, DateTimeOffset.UtcNow)).Then(p => p.Receive(other, many, DateTimeOffset.UtcNow));
-        scope.ServiceProvider.GetRequiredService<IRepository<Product, ProductId>>().Save(product).StateOrThrow();
+        scope.ServiceProvider.GetRequiredService<IRepository<Product>>().Save(product).StateOrThrow();
         Assert.Null(await scope.ServiceProvider.GetRequiredService<IUnitOfWork>().CommitAsync());
     }
 }

@@ -16,7 +16,7 @@ public static class WorkflowSteps
         where TId : notnull
     {
         var (jobs, clock) = (context.Service<IJobs>(), context.Service<TimeProvider>());
-        var workflow = await context.Service<IRepository<TWorkflow, TId>>().FindAsync(id, cancellationToken);
+        var workflow = await context.Service<IRepository<TWorkflow>>().FindAsync(id, cancellationToken);
         if (workflow is null && start is null)
         {
             // It starts with what it is about, so there never was one, and the event goes on without it.
@@ -44,7 +44,7 @@ public abstract class WorkflowTimeoutSlice<TWorkflow, TId, TRow> : JobSlice<Work
 
     protected internal sealed override async Task<SliceResult> HandleAsync(WorkflowTimeout<TWorkflow, TId> input, SliceContext context, CancellationToken cancellationToken)
     {
-        var workflow = await context.Service<IRepository<TWorkflow, TId>>().FindAsync(input.Id, cancellationToken);
+        var workflow = await context.Service<IRepository<TWorkflow>>().FindAsync(input.Id, cancellationToken);
         // A timer cannot be called off, so most of them come for a workflow that has moved on.
         if (workflow is null || TWorkflow.DeadlineOf(workflow) != input.Deadline) return new Completed(null);
 

@@ -66,7 +66,7 @@ public sealed record StockOf(ItemId Item, BranchId Branch) : ISpecification<Stoc
 
 /// <summary>Moves stock for whole orders.</summary>
 [Service]
-public sealed class Warehouse(IRepository<Stock, StockId, StockRow> stocks, TimeProvider clock)
+public sealed class Warehouse(IRepository<Stock> stocks, TimeProvider clock)
 {
     public async Task<Refused?> MoveAsync(OrderId order, BranchId branch, EntityList<OrderItem> items, bool isReturn, CancellationToken cancellationToken)
     {

@@ -31,7 +31,7 @@ public abstract class UniqueTests(VenueApp venue)
     private static Task SaveAsync<TState>(IServiceProvider services, params Decision<TState>[] tabs)
         where TState : Tab
     {
-        foreach (var tab in tabs) Accept(services.GetRequiredService<IRepository<Tab, TabId>>().Save(tab));
+        foreach (var tab in tabs) Accept(services.GetRequiredService<IRepository<Tab>>().Save(tab));
         return Task.CompletedTask;
     }
 
@@ -44,10 +44,10 @@ public abstract class UniqueTests(VenueApp venue)
 
         Assert.Equal("tab_exists", await TryAsync(async second =>
         {
-            Assert.Null(await second.GetRequiredService<IRepository<Tab, TabId, TabRow>>().FindAsync(ann, Ct));
+            Assert.Null(await second.GetRequiredService<IRepository<Tab>>().FindAsync(ann, Ct));
             Assert.Null(await TryAsync(async first =>
             {
-                Assert.Null(await first.GetRequiredService<IRepository<Tab, TabId, TabRow>>().FindAsync(ann, Ct));
+                Assert.Null(await first.GetRequiredService<IRepository<Tab>>().FindAsync(ann, Ct));
                 await SaveAsync(first, Open("Ann"));
             }));
             await SaveAsync(second, Open("Ann"));
@@ -78,7 +78,7 @@ public abstract class UniqueTests(VenueApp venue)
         {
             for (var i = 0; i < ids.Length; i++)
             {
-                var tab = Accept(s.GetRequiredService<IRepository<Tab, TabId>>().Save(Open($"Guest {i}")));
+                var tab = Accept(s.GetRequiredService<IRepository<Tab>>().Save(Open($"Guest {i}")));
                 ids[i] = tab.Id;
             }
 
@@ -126,7 +126,7 @@ public abstract class UniqueTests(VenueApp venue)
         Assert.Null(await TryAsync(s => SaveAsync(s, Open("Ann"), Open("Ben"))));
         Assert.Null(await TryAsync(s =>
         {
-            var tallies = s.GetRequiredService<IRepository<Tally, TallyId>>();
+            var tallies = s.GetRequiredService<IRepository<Tally>>();
             foreach (var branch in new[] { BranchId.New(), BranchId.New() }) Accept(tallies.Save(Tally.First(branch)));
             return Task.CompletedTask;
         }));
@@ -144,7 +144,7 @@ public abstract class UniqueTests(VenueApp venue)
 
         Assert.Null(await TryAsync(async s =>
         {
-            var tabs = s.GetRequiredService<IRepository<Tab, TabId>>();
+            var tabs = s.GetRequiredService<IRepository<Tab>>();
             Accept(tabs.Save(((Tab.Voided)(await tabs.FindAsync(coming, Ct))!).Restore()));
             Accept(tabs.Save(((Tab.Open)(await tabs.FindAsync(leaving, Ct))!).Settle()));
         }));
@@ -152,7 +152,7 @@ public abstract class UniqueTests(VenueApp venue)
 
         Task AddAsync(bool isLeaving) => TryAsync(s =>
         {
-            var tabs = s.GetRequiredService<IRepository<Tab, TabId>>();
+            var tabs = s.GetRequiredService<IRepository<Tab>>();
             if (isLeaving) leaving = Accept(tabs.Save(Open("Ann"))).Id;
             else coming = Accept(tabs.Save(Accept(Open("Ann")).Void())).Id;
             return Task.CompletedTask;
@@ -170,7 +170,7 @@ public abstract class UniqueTests(VenueApp venue)
         Assert.Null(await TryAsync(async s =>
         {
             await SaveAsync(s, coming);
-            var tabs = s.GetRequiredService<IRepository<Tab, TabId, TabRow>>();
+            var tabs = s.GetRequiredService<IRepository<Tab>>();
             var leaving = (await tabs.ListAsync(new TabsAt(_branch), 10, Ct)).Single(t => t.Id != Accept(coming).Id);
             await SaveAsync(s, ((Tab.Open)leaving).Settle());
         }));
@@ -203,7 +203,7 @@ public abstract class UniqueTests(VenueApp venue)
     private static Task SaveCouponAsync<TState>(IServiceProvider services, Decision<TState> coupon)
         where TState : Coupon
     {
-        Accept(services.GetRequiredService<IRepository<Coupon, CouponId>>().Save(coupon));
+        Accept(services.GetRequiredService<IRepository<Coupon>>().Save(coupon));
         return Task.CompletedTask;
     }
 
@@ -218,7 +218,7 @@ public abstract class UniqueTests(VenueApp venue)
 
         Task HoldAsync(IServiceProvider services, params CustomerId?[] customers)
         {
-            foreach (var one in customers) Accept(services.GetRequiredService<IRepository<Redemption, RedemptionId>>().Save(Redemption.Hold(coupon, OrderId.New(), one)));
+            foreach (var one in customers) Accept(services.GetRequiredService<IRepository<Redemption>>().Save(Redemption.Hold(coupon, OrderId.New(), one)));
             return Task.CompletedTask;
         }
     }

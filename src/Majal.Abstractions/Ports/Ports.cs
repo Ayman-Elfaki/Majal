@@ -2,43 +2,6 @@ using System.Security.Claims;
 
 namespace Majal;
 
-/// <summary>Loads and saves whole aggregates. For lists and reports, query the rows instead.</summary>
-public interface IRepository<TAggregate, TId>
-    where TAggregate : class, IAggregate<TId>
-    where TId : notnull
-{
-    Task<TAggregate?> FindAsync(TId id, CancellationToken cancellationToken = default);
-
-    /// <summary>
-    /// Takes an accepted decision into the unit of work, with its events, and returns the state to go on from; a refusal
-    /// passes through. Saving a state that does not descend from the latest one throws <see cref="StaleSnapshotException"/>.
-    /// </summary>
-    Decision<TState> Save<TState>(Decision<TState> decision)
-        where TState : class, TAggregate;
-}
-
-/// <summary>
-/// Also finds aggregates by an <see cref="ISpecification{TRow}">specification</see> of what is in their rows, those that this
-/// unit of work has saved but not committed included.
-/// </summary>
-public interface IRepository<TAggregate, TId, TRow> : IRepository<TAggregate, TId>
-    where TAggregate : class, IAggregate<TId>
-    where TId : notnull
-    where TRow : class, IRow
-{
-    /// <summary>The only aggregate that matches; throws when several do.</summary>
-    Task<TAggregate?> FindAsync(ISpecification<TRow> specification, CancellationToken cancellationToken = default) => FindAsync(specification, false, cancellationToken);
-
-    /// <summary>The same, and <paramref name="includeHidden"/> also finds one in a hidden state, like a deleted one.</summary>
-    Task<TAggregate?> FindAsync(ISpecification<TRow> specification, bool includeHidden, CancellationToken cancellationToken = default);
-
-    /// <summary>The first <paramref name="limit"/> aggregates that match, oldest first, and whether there are more.</summary>
-    Task<Batch<TAggregate>> ListAsync(ISpecification<TRow> specification, int limit, CancellationToken cancellationToken = default) => ListAsync(specification, limit, false, cancellationToken);
-
-    /// <summary>The same, and <paramref name="includeHidden"/> also finds those in hidden states, like deleted ones.</summary>
-    Task<Batch<TAggregate>> ListAsync(ISpecification<TRow> specification, int limit, bool includeHidden, CancellationToken cancellationToken = default);
-}
-
 /// <summary>Who the current unit of work runs for.</summary>
 public interface ICaller
 {

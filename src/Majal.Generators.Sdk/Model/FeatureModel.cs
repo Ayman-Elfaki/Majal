@@ -194,8 +194,10 @@ internal sealed record FeatureModel(
     {
         return AggregatesIn(handler.ReturnType).FirstOrDefault() is { } result && handler.Parameters
             .Where(p => p.MajalAttribute("LoadAttribute") is null)
-            .SelectMany(p => p.Type.AllInterfaces.Prepend(p.Type)).SelectMany(t => t.GetMembers().OfType<IMethodSymbol>())
-            .Any(m => AggregatesIn(m.ReturnType).Contains(result, SymbolEqualityComparer.Default));
+            .SelectMany(p => p.Type.AllInterfaces.Prepend(p.Type))
+            // What a repository finds comes from extension methods, which are no members of it.
+            .SelectMany(t => Signatures.IsMajal(t, "IRepository") ? [t] : t.GetMembers().OfType<IMethodSymbol>().Select(m => m.ReturnType))
+            .Any(t => AggregatesIn(t).Contains(result, SymbolEqualityComparer.Default));
 
         static IEnumerable<INamedTypeSymbol> AggregatesIn(ITypeSymbol type) => type is not INamedTypeSymbol named ? []
             : named.TypeArguments.Length > 0 ? named.TypeArguments.SelectMany(AggregatesIn)

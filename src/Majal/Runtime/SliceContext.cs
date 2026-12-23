@@ -37,7 +37,7 @@ public sealed class SliceContext(IServiceProvider services, ClaimsPrincipal user
         where TId : notnull
         where TState : class, TAggregate
     {
-        var aggregate = await Service<IRepository<TAggregate, TId>>().FindAsync(id, cancellationToken);
+        var aggregate = await Service<IRepository<TAggregate>>().FindAsync(id, cancellationToken);
         return AnswerFor<TAggregate, TId, TState>(aggregate, expectedVersion, name, state, allows);
     }
 
@@ -47,12 +47,12 @@ public sealed class SliceContext(IServiceProvider services, ClaimsPrincipal user
     /// </summary>
     public async Task<Decision<TState>> LoadAsync<TAggregate, TId, TRow, TState>(ISpecification<TRow> specification, long? expectedVersion, string name, string? state, bool isHidden,
         Func<TAggregate, bool>? allows, CancellationToken cancellationToken)
-        where TAggregate : class, IAggregate<TId>
+        where TAggregate : class, IAggregate<TId>, IStoredAs<TRow>
         where TId : notnull
         where TRow : class, IRow
         where TState : class, TAggregate
     {
-        var repository = Service<IRepository<TAggregate, TId, TRow>>();
+        var repository = Service<IRepository<TAggregate>>();
         var aggregate = await repository.FindAsync(InState(specification, state), isHidden, cancellationToken);
         if (aggregate is null && state is not null) aggregate = (await repository.ListAsync(specification, 1, cancellationToken)).FirstOrDefault();
         return AnswerFor<TAggregate, TId, TState>(aggregate, expectedVersion, name, state, allows);
@@ -61,11 +61,11 @@ public sealed class SliceContext(IServiceProvider services, ClaimsPrincipal user
     /// <summary>The same, and <see langword="null"/> when the specification means none in this state.</summary>
     public async Task<Decision<TState>?> LoadIfAnyAsync<TAggregate, TId, TRow, TState>(ISpecification<TRow> specification, long? expectedVersion, string name, string? state, bool isHidden,
         Func<TAggregate, bool>? allows, CancellationToken cancellationToken)
-        where TAggregate : class, IAggregate<TId>
+        where TAggregate : class, IAggregate<TId>, IStoredAs<TRow>
         where TId : notnull
         where TRow : class, IRow
         where TState : class, TAggregate =>
-        await Service<IRepository<TAggregate, TId, TRow>>().FindAsync(InState(specification, state), isHidden, cancellationToken) is { } found
+        await Service<IRepository<TAggregate>>().FindAsync(InState(specification, state), isHidden, cancellationToken) is { } found
             ? AnswerFor<TAggregate, TId, TState>(found, expectedVersion, name, state, allows)
             : default(Decision<TState>?);
 
@@ -75,19 +75,19 @@ public sealed class SliceContext(IServiceProvider services, ClaimsPrincipal user
     /// </summary>
     public async Task<(Batch<TState> Loaded, Refused? Refusal)> LoadBatchAsync<TAggregate, TId, TRow, TState>(ISpecification<TRow> specification, int limit, string? state, bool isHidden,
         Func<TAggregate, bool>? allows, CancellationToken cancellationToken)
-        where TAggregate : class, IAggregate<TId>
+        where TAggregate : class, IAggregate<TId>, IStoredAs<TRow>
         where TId : notnull
         where TRow : class, IRow
         where TState : class, TAggregate
     {
-        var found = await Service<IRepository<TAggregate, TId, TRow>>().ListAsync(InState(specification, state), limit, isHidden, cancellationToken);
+        var found = await Service<IRepository<TAggregate>>().ListAsync(InState(specification, state), limit, isHidden, cancellationToken);
         return (new Batch<TState>([.. found.Cast<TState>()], found.HasMore), allows is null || found.All(allows) ? null : Forbidden);
     }
 
     /// <summary>All of them: a handler that asks for a list would not notice what is missing, so more than the limit are refused.</summary>
     public async Task<(IReadOnlyList<TState> Loaded, Refused? Refusal)> LoadAllAsync<TAggregate, TId, TRow, TState>(ISpecification<TRow> specification, int limit, string name, string? state, bool isHidden,
         Func<TAggregate, bool>? allows, CancellationToken cancellationToken)
-        where TAggregate : class, IAggregate<TId>
+        where TAggregate : class, IAggregate<TId>, IStoredAs<TRow>
         where TId : notnull
         where TRow : class, IRow
         where TState : class, TAggregate
@@ -126,7 +126,7 @@ public sealed class SliceContext(IServiceProvider services, ClaimsPrincipal user
         where TAggregate : class, IAggregate<TId>
         where TId : notnull
         where TState : class, TAggregate =>
-        Service<IRepository<TAggregate, TId>>().Save(decision);
+        Service<IRepository<TAggregate>>().Save(decision);
 
     /// <summary>What the slice answers for the aggregate it saved: the id of a new one, and nothing for one that was there.</summary>
     /// <remarks>However often this unit of work saves a new one, its first commit is version 1.</remarks>

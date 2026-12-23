@@ -41,6 +41,28 @@ public sealed class IllegalProgramTests
     [InlineData("CS1729", "static NonEmptyList<int> F() => [];")]
     public void Using_an_aggregate_wrongly(string error, string code) => AssertError(error, $"namespace Shop; public static class Probe {{ {code} }}");
 
+    [Theory]
+    [InlineData("CS0311", "Task F(IRepository<Order> orders, NoteId id) => orders.FindAsync(id);")]
+    [InlineData("CS0311", "Task F(IRepository<Order> orders, OrderId? id) => orders.FindAsync(id);")]
+    [InlineData("CS0311", "Task F(IRepository<Order> orders, Guid id) => orders.FindAsync(id);")]
+    [InlineData("CS0311", "Task F(IRepository<Order> orders) => orders.FindAsync(new AllNotes());")]
+    [InlineData("CS0311", "Task F(IRepository<Order> orders) => orders.ListAsync(new AllNotes(), 10);")]
+    [InlineData("CS0311", "object F(IRepository<Order> orders, Decision<Note> note) => orders.Save(note);")]
+    [InlineData("CS0311", "object? F(IRepository<OrderRow>? rows) => rows;")]
+    [InlineData("", "async Task<Note?> F(IRepository<Note> notes, NoteId id) => await notes.FindAsync(id) ?? await notes.FindAsync(new AllNotes(), includeHidden: true) ?? (await notes.ListAsync(new AllNotes(), 1))[0];")]
+    public void Finding_by_what_belongs_to_another_aggregate(string error, string code)
+    {
+        var program = $$"""
+            namespace Shop;
+            [Id] public readonly partial record struct NoteId;
+            [Aggregate] public sealed partial record Note { public NoteId Id { get; private init; } }
+            public sealed record AllNotes : ISpecification<NoteRow> { public System.Linq.Expressions.Expression<Func<NoteRow, bool>> Where => row => true; }
+            public static class Probe { public static {{code}} }
+            """;
+        if (error.Length > 0) AssertError(error, program);
+        else GeneratorHarness.Run(Shop.Domain, program).AssertClean();
+    }
+
     [Fact]
     public void Moving_to_a_state_without_its_data() => AssertError("CS7036", """
         namespace Shop;

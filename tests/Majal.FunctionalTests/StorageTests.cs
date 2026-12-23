@@ -205,10 +205,10 @@ namespace Majal.FunctionalTests
                 Assert.Equal(0, await db.Set<PartRow>().CountAsync(p => parts.Contains(p.Id), Ct));
             });
 
-            async Task InScopeAsync(Func<StorageDb, IRepository<Box, BoxId>, IUnitOfWork, Task> run)
+            async Task InScopeAsync(Func<StorageDb, IRepository<Box>, IUnitOfWork, Task> run)
             {
                 await using var scope = services.CreateAsyncScope();
-                await run(scope.ServiceProvider.GetRequiredService<StorageDb>(), scope.ServiceProvider.GetRequiredService<IRepository<Box, BoxId>>(),
+                await run(scope.ServiceProvider.GetRequiredService<StorageDb>(), scope.ServiceProvider.GetRequiredService<IRepository<Box>>(),
                     scope.ServiceProvider.GetRequiredService<IUnitOfWork>());
             }
         }
@@ -284,16 +284,16 @@ namespace Majal.FunctionalTests
 
             await using (var first = services.CreateAsyncScope()) await first.ServiceProvider.GetRequiredService<StorageDb>().Database.EnsureCreatedAsync(Ct);
             await using var scope = services.CreateAsyncScope();
-            var boxes = scope.ServiceProvider.GetRequiredService<IRepository<Box, BoxId, BoxRow>>();
+            var boxes = scope.ServiceProvider.GetRequiredService<IRepository<Box>>();
             _ = boxes.Save(Box.Full.Fill(simple, Size.Large, deep, new Route([]), [part]));
             _ = boxes.Save(boxes.Save(Box.Full.Fill(simple, Size.Large, deep, new Route([]), [part with { Id = PartId.New() }])).StateOrThrow().Clear());
             var before = await AnswersAsync(boxes);
             Assert.Null(await scope.ServiceProvider.GetRequiredService<IUnitOfWork>().CommitAsync(Ct));
             await using var next = services.CreateAsyncScope();
 
-            Assert.Equal(await AnswersAsync(next.ServiceProvider.GetRequiredService<IRepository<Box, BoxId, BoxRow>>()), before);
+            Assert.Equal(await AnswersAsync(next.ServiceProvider.GetRequiredService<IRepository<Box>>()), before);
 
-            async Task<string> AnswersAsync(IRepository<Box, BoxId, BoxRow> repository)
+            async Task<string> AnswersAsync(IRepository<Box> repository)
             {
                 var answers = new List<string>();
                 foreach (var condition in conditions)

@@ -102,7 +102,7 @@ public abstract class BackgroundTests(DepotServer server)
     private static async Task StampAsync(DepotApp app)
     {
         await using var scope = app.Services.CreateAsyncScope();
-        _ = scope.ServiceProvider.GetRequiredService<IRepository<Stamp, StampId>>().Save(Stamp.First(Label.Create("a")));
+        _ = scope.ServiceProvider.GetRequiredService<IRepository<Stamp>>().Save(Stamp.First(Label.Create("a")));
         Assert.Null(await scope.ServiceProvider.GetRequiredService<IUnitOfWork>().CommitAsync(Ct));
     }
 
@@ -141,7 +141,7 @@ public abstract class BackgroundTests(DepotServer server)
             if (name != "send a" || app.Trouble.Runs(name) > 1) return;
             await using var scope = services.GetRequiredService<IServiceScopeFactory>().CreateAsyncScope();
             scope.ServiceProvider.ActAsSystem();
-            var parcels = scope.ServiceProvider.GetRequiredService<IRepository<Parcel, ParcelId>>();
+            var parcels = scope.ServiceProvider.GetRequiredService<IRepository<Parcel>>();
             var id = await scope.ServiceProvider.GetRequiredService<IQueryable<ParcelRow>>().Select(p => p.Id).SingleAsync(Ct);
             _ = parcels.Save(((Parcel.Packed)(await parcels.FindAsync(id, Ct))!).Relabel(Label.Create("changed")));
             Assert.Null(await scope.ServiceProvider.GetRequiredService<IUnitOfWork>().CommitAsync(Ct));

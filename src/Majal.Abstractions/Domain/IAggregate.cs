@@ -2,8 +2,11 @@ using System.ComponentModel;
 
 namespace Majal;
 
+/// <summary>An aggregate, whatever its identity is.</summary>
+public interface IAggregate;
+
 /// <summary>An aggregate with its identity and the version it was loaded at (0 until it is first saved).</summary>
-public interface IAggregate<TId>
+public interface IAggregate<TId> : IAggregate
     where TId : notnull
 {
     TId Id { get; }
@@ -44,9 +47,14 @@ public interface IAuditedRow : IRow
     string? UpdatedBy { get; }
 }
 
+/// <summary>Says which rows an aggregate is stored in, so that only a specification of those finds it.</summary>
+[EditorBrowsable(EditorBrowsableState.Never)]
+public interface IStoredAs<TRow>
+    where TRow : class, IRow;
+
 /// <summary>How an aggregate moves to and from its row. Generated for every <c>[Aggregate]</c>.</summary>
 [EditorBrowsable(EditorBrowsableState.Never)]
-public interface IAggregate<TSelf, TId, TRow> : IAggregate<TId>
+public interface IAggregate<TSelf, TId, TRow> : IAggregate<TId>, IStoredAs<TRow>
     where TSelf : class, IAggregate<TSelf, TId, TRow>
     where TId : notnull
     where TRow : class, IRow

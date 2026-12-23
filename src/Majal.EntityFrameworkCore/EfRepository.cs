@@ -9,7 +9,8 @@ namespace Majal;
 /// saving copies a snapshot onto the row it came from. EF Core then updates only the columns that changed, also when the
 /// aggregate is now of another state type.
 /// </summary>
-internal sealed class EfRepository<TAggregate, TId, TRow>(MajalDbContext db, DomainEvents events, WorkflowTimers timers, TimeProvider clock) : IRepository<TAggregate, TId, TRow>
+internal sealed class EfRepository<TAggregate, TId, TRow>(MajalDbContext db, DomainEvents events, WorkflowTimers timers, TimeProvider clock)
+    : IFindById<TAggregate, TId>, IFindBySpecification<TAggregate, TRow>
     where TAggregate : class, IAggregate<TAggregate, TId, TRow>
     where TId : notnull
     where TRow : class, IRow
@@ -20,7 +21,7 @@ internal sealed class EfRepository<TAggregate, TId, TRow>(MajalDbContext db, Dom
 
     private readonly Dictionary<TId, Tracked> _tracked = [];
 
-    public async Task<TAggregate?> FindAsync(TId id, CancellationToken cancellationToken = default)
+    public async Task<TAggregate?> FindByIdAsync(TId id, CancellationToken cancellationToken)
     {
         if (_tracked.TryGetValue(id, out var tracked)) return tracked.Current;
         // An aggregate asked for by its id is found in any state; the feature decides what a hidden one means.
@@ -28,7 +29,7 @@ internal sealed class EfRepository<TAggregate, TId, TRow>(MajalDbContext db, Dom
         return row is null ? null : CurrentOf(id, row);
     }
 
-    public async Task<TAggregate?> FindAsync(ISpecification<TRow> specification, bool includeHidden, CancellationToken cancellationToken = default) =>
+    public async Task<TAggregate?> FindOnlyAsync(ISpecification<TRow> specification, bool includeHidden, CancellationToken cancellationToken) =>
         await MatchingAsync(specification, 2, includeHidden, cancellationToken) switch
         {
             [] => null,
@@ -36,7 +37,7 @@ internal sealed class EfRepository<TAggregate, TId, TRow>(MajalDbContext db, Dom
             _ => throw new InvalidOperationException($"{NameOf(specification)} has to mean one {TAggregate.Name}, but several match."),
         };
 
-    public async Task<Batch<TAggregate>> ListAsync(ISpecification<TRow> specification, int limit, bool includeHidden, CancellationToken cancellationToken = default)
+    public async Task<Batch<TAggregate>> FindFirstAsync(ISpecification<TRow> specification, int limit, bool includeHidden, CancellationToken cancellationToken)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(limit);
         // One more than asked for, to know whether there are more.

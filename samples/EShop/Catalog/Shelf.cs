@@ -13,7 +13,7 @@ public sealed record Goods(ProductId Product, Sku Sku, Quantity Quantity);
 
 /// <summary>What other modules can do with the catalog. They never see a product, so it can change without them.</summary>
 [Service, Exposed]
-public sealed class Shelf(IRepository<Product, ProductId> products, IQueryable<ProductRow> rows, TimeProvider clock)
+public sealed class Shelf(IRepository<Product> products, IQueryable<ProductRow> rows, TimeProvider clock)
 {
     public async Task<IReadOnlyDictionary<Sku, Offer>> OffersAsync(IEnumerable<Sku> skus, CancellationToken cancellationToken)
     {
