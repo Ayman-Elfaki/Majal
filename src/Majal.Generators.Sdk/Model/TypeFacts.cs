@@ -1,4 +1,5 @@
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace Majal.Generators.Sdk;
@@ -108,11 +109,15 @@ internal sealed record TypeFacts(
         .OrderByDescending(c => c.Parameters.Length)
         .FirstOrDefault();
 
-    private static string? DefaultOf(IParameterSymbol parameter) =>
-        parameter.HasExplicitDefaultValue
-        && parameter.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax() is ParameterSyntax { Default.Value: var value }
-            ? value.ToString()
-            : null;
+    private static string? DefaultOf(IParameterSymbol parameter)
+    {
+        if (!parameter.HasExplicitDefaultValue) return null;
+        if (parameter.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax() is ParameterSyntax { Default.Value: var value }) return value.ToString();
+        // A record from another assembly has no source, only the value.
+        return parameter.ExplicitDefaultValue is { } constant
+            ? $"({parameter.Type.ToFullyQualifiedName()})({SymbolDisplay.FormatPrimitive(constant, quoteStrings: true, useHexadecimalNumbers: false)}{(constant is decimal ? "m" : "")})"
+            : "default";
+    }
 
     /// <summary>The value inside an <c>[Id]</c> or <c>[ValueObject&lt;T&gt;]</c> type.</summary>
     public static string? PrimitiveOf(INamedTypeSymbol type)

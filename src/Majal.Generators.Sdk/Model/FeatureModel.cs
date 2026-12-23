@@ -4,7 +4,7 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace Majal.Generators.Sdk;
 
-internal sealed record EndpointModel(string Method, string Route, bool IsPublic, EquatableList<string> Policies, EquatableList<MemberFacts> Fields, EquatableList<ResourcePolicyModel> ResourcePolicies);
+internal sealed record EndpointModel(string Method, string Route, bool IsPublic, EquatableList<string> Policies, EquatableList<MemberFacts> Fields, bool IsPaged, EquatableList<ResourcePolicyModel> ResourcePolicies);
 
 /// <summary>The input record of a job, and when the job runs by itself.</summary>
 /// <param name="Name">The record's name inside the feature.</param>
@@ -234,17 +234,21 @@ internal sealed record FeatureModel(
         var resources = rules.SelectMany(rule => ResourcesOf(rule).Select(r => new ResourcePolicyModel(rule.ToFullyQualifiedName(), r.ToFullyQualifiedName()))).ToList();
         var policies = rules.Where(r => !ResourcesOf(r).Any() || r.AllInterfaces.Any(i => Signatures.IsMajal(i, "IPolicy") && !i.IsGenericType))
             .Select(r => r.ToFullyQualifiedName()).ToList();
-        var fields = TypeFacts.MembersOf(request).ToList();
+        var isPaged = IsPaged(request);
+        var fields = TypeFacts.MembersOf(request).Concat(isPaged ? TypeFacts.MembersOf(request.BaseType!) : []).ToList();
         foreach (var unreadable in Unreadable(request, []))
             diagnostics.Add(MajalDiagnostics.RequestShape, unreadable.DeclaringSyntaxReferences.Length > 0 ? unreadable : request, unreadable.Name);
 
         return new EndpointModel(NameOf(attribute).ToUpperInvariant(),
-            attribute.ConstructorArguments.FirstOrDefault().Value as string ?? "/", isPublic, new(policies), new(fields), new(resources));
+            attribute.ConstructorArguments.FirstOrDefault().Value as string ?? "/", isPublic, new(policies), new(fields), isPaged, new(resources));
     }
 
     /// <summary>What a policy has to be asked about.</summary>
     public static IEnumerable<ITypeSymbol> ResourcesOf(ITypeSymbol policy) =>
         policy.AllInterfaces.Where(i => i.IsGenericType && Signatures.IsMajal(i, "IPolicy")).Select(i => i.TypeArguments[0]);
+
+    /// <summary>Whether a request takes the fields of a page too, by deriving from it.</summary>
+    private static bool IsPaged(INamedTypeSymbol request) => Signatures.IsMajal(request.BaseType, "PageRequest");
 
     /// <summary>The records of a request with data that the generated reader would leave out, the nested ones included.</summary>
     private static IEnumerable<INamedTypeSymbol> Unreadable(ITypeSymbol type, List<ITypeSymbol> seen)
@@ -255,10 +259,14 @@ internal sealed record FeatureModel(
         if (type is not INamedTypeSymbol record || TypeFacts.PrimitiveOf(record) is not null || seen.Contains(record, SymbolEqualityComparer.Default)) return [];
         if (!record.IsRecord) return seen.Count == 0 ? [record] : [];
 
+        // Only the request itself can ask for a page.
+        var page = seen.Count == 0 && IsPaged(record) ? record.BaseType : null;
         seen.Add(record);
-        var parameters = TypeFacts.PrimaryConstructor(record)?.Parameters ?? [];
-        var isWhole = record.IsReferenceType && record.GetMembers().OfType<IPropertySymbol>().Where(AggregateModel.IsStored)
-            .All(p => parameters.Any(q => q.Name == p.Name));
+        var constructor = TypeFacts.PrimaryConstructor(record);
+        var parameters = constructor?.Parameters ?? [];
+        var isWhole = record.IsReferenceType
+            && (constructor is not null || record.InstanceConstructors.Any(c => c.Parameters.Length == 0 && c.DeclaredAccessibility == Accessibility.Public))
+            && TypeFacts.StoredOf(record).All(p => SymbolEqualityComparer.Default.Equals(p.ContainingType, page) || parameters.Any(q => q.Name == p.Name));
         return (isWhole ? Enumerable.Empty<INamedTypeSymbol>() : [record]).Concat(parameters.SelectMany(p => Unreadable(p.Type, seen)));
     }
 

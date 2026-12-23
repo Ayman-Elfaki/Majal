@@ -115,6 +115,16 @@ public abstract class PagingTests(VenueApp venue)
         page = await client.GetFromJsonAsync<JsonElement>($"/orders?size=2&after={page.GetProperty("end").GetString()}", Ct);
         Assert.Equal(1, page.GetProperty("items").GetArrayLength());
         Assert.Equal(1, page.GetProperty("items")[0].GetProperty("items").GetInt32());
-        Assert.Equal(HttpStatusCode.BadRequest, (await client.GetAsync("/orders?size=0", Ct)).StatusCode);
+        page = await client.GetFromJsonAsync<JsonElement>($"/orders?size=1&before={page.GetProperty("start").GetString()}", Ct);
+        Assert.Equal(1, page.GetProperty("items").GetArrayLength());
+        Assert.Equal(3, (await client.GetFromJsonAsync<JsonElement>("/orders", Ct)).GetProperty("items").GetArrayLength());
+        foreach (var wrong in new[] { "size=0", "size=many", "size=", "after=x", "before=x" })
+            Assert.Equal((HttpStatusCode.BadRequest, wrong[..wrong.IndexOf('=')]), await WrongFieldAsync($"/orders?{wrong}"));
+
+        async Task<(HttpStatusCode, string)> WrongFieldAsync(string address)
+        {
+            using var response = await client.GetAsync(address, Ct);
+            return (response.StatusCode, (await response.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("errors")[0].GetProperty("field").GetString()!);
+        }
     }
 }

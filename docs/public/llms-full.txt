@@ -2185,16 +2185,19 @@ using Microsoft.EntityFrameworkCore;
 [Get<IsSignedIn>("/orders")]
 public static partial class ListOrders
 {
-    public sealed record Request(string? State = null, string? After = null, string? Before = null, int Size = 20);
+    public sealed record Request(string? State = null) : PageRequest;
 
     public sealed record Item(OrderId Id, string State, string City);
 
     [Handle]
     private static Task<Answer<Page<Item>>> Handle(Request request, IQueryable<OrderRow> orders, CancellationToken ct) => orders
         .Where(o => request.State == null || o.State == request.State)
-        .ToPageAsync(new PageRequest(request.After, request.Before, request.Size), o => new Item(o.Id, o.State, o.Address.City), ct);
+        .ToPageAsync(request, o => new Item(o.Id, o.State, o.Address.City), ct);
 }
 ```
+
+A request that derives from `PageRequest` also takes `after`, `before` and `size`, which is 20 when it is not given. For another
+size, write `: PageRequest(Size: 50)`.
 
 A page has its `items`, and a cursor for each end: send `end` as `after` for the next page, and `start` as `before` for the
 previous one. Either is `null` when there is nothing further.
@@ -2727,7 +2730,7 @@ For maintenance that really has to write rows in bulk, suppress `MJ116` at that 
 | `MJ300` | Feature has no single handler | It does one thing |
 | `MJ302` | `[Load]` needs an aggregate | Nothing else can be loaded |
 | `MJ303` | Cannot tell which id to load | There is none, or several |
-| `MJ304` | Request must be a positional record | Its parameters are the fields |
+| `MJ304` | Request must be a positional record | Its parameters are the fields, with those of `PageRequest` when it derives from that |
 | `MJ305` | GET changes something | Nothing would be saved |
 | `MJ306` | Two endpoints answer the same request | Only one can |
 | `MJ307` | Route parameter is not read | It is misspelled, most likely |

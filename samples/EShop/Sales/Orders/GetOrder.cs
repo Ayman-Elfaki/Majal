@@ -20,12 +20,12 @@ public static partial class GetOrder
 [Get<IsSignedIn>("/orders")]
 public static partial class ListOrders
 {
-    public sealed record Request(string? State = null, string? After = null, string? Before = null, int Size = 20);
+    public sealed record Request(string? State = null) : PageRequest;
 
     public sealed record Item(OrderId Id, string State, DateTimeOffset PlacedAt, string City);
 
     [Handle]
     private static Task<Answer<Page<Item>>> Handle(Request request, IQueryable<OrderRow> orders, CancellationToken ct) => orders
         .Where(o => request.State == null || o.State == request.State)
-        .ToPageAsync(new PageRequest(request.After, request.Before, request.Size), o => new Item(o.Id, o.State, o.CreatedAt, o.Address.City), ct);
+        .ToPageAsync(request, o => new Item(o.Id, o.State, o.CreatedAt, o.Address.City), ct);
 }

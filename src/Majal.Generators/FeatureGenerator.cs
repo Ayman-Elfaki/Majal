@@ -75,7 +75,7 @@ internal sealed class FeatureTemplate(FeatureModel model) : SourceTemplate
             WriteLine("");
         }
 
-        WriteReader($"protected override {model.InputType}? Read(global::Majal.FieldReader input)", model.InputType, endpoint.Fields);
+        WriteReader($"protected override {model.InputType}? Read(global::Majal.FieldReader input)", model.InputType, endpoint.Fields, endpoint.IsPaged ? 3 : 0);
         foreach (var composite in endpoint.Fields.SelectMany(f => f.Type.Flatten()).Where(t => t.Kind == ValueKind.Composite)
                      .Select(t => t with { IsNullable = false }).Distinct())
         {
@@ -137,14 +137,23 @@ internal sealed class FeatureTemplate(FeatureModel model) : SourceTemplate
         return endpoint.Policies.Count == 0 ? "true" : string.Join(" && ", endpoint.Policies.Select(p => $"context.Allows<{p}>()"));
     }
 
-    private void WriteReader(string signature, string type, EquatableList<MemberFacts> fields)
+    /// <param name="inherited">How many of the fields, the last ones, are properties of a base that has defaults for them.</param>
+    private void WriteReader(string signature, string type, EquatableList<MemberFacts> fields, int inherited = 0)
     {
         using (Block(signature))
         {
             foreach (var field in fields) WriteLine($"var f{field.Name} = {Read(field)};");
-            var required = fields.Where(f => f.IsRequired).Select(f => $"f{f.Name}.HasValue").ToList();
-            var arguments = fields.Select(f => f.IsRequired ? $"f{f.Name}.Value" : $"f{f.Name}.HasValue ? f{f.Name}.Value : {f.Default ?? "null"}");
-            WriteLine($"return {(required.Count == 0 ? "" : string.Join(" && ", required) + " ? ")}new {type}({string.Join(", ", arguments)}){(required.Count == 0 ? "" : " : null")};");
+            var own = fields.Take(fields.Count - inherited).ToList();
+            var required = own.Where(f => f.IsRequired).Select(f => $"f{f.Name}.HasValue").ToList();
+            var arguments = own.Select(f => f.IsRequired ? $"f{f.Name}.Value" : $"f{f.Name}.HasValue ? f{f.Name}.Value : {f.Default ?? "null"}");
+            var made = $"new {type}({string.Join(", ", arguments)})";
+            if (inherited == 0) WriteLine($"return {(required.Count == 0 ? "" : string.Join(" && ", required) + " ? ")}{made}{(required.Count == 0 ? "" : " : null")};");
+            else
+            {
+                if (required.Count > 0) WriteLine($"if (!({string.Join(" && ", required)})) return null;");
+                WriteLine($"var request = {made};");
+                WriteLine($"return request with {{ {string.Join(", ", fields.Skip(own.Count).Select(f => $"{f.Name} = f{f.Name}.HasValue ? f{f.Name}.Value : request.{f.Name}"))} }};");
+            }
         }
 
         WriteLine("");

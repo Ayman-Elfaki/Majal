@@ -14,6 +14,48 @@ public sealed class GeneratorTests
         Snapshot.Match(result);
     }
 
+    /// <summary>What a record of another project has by default is known only as a value, not as source.</summary>
+    [Fact]
+    public void A_request_with_a_record_of_another_assembly_keeps_its_defaults()
+    {
+        using var image = new MemoryStream();
+        Assert.True(GeneratorHarness.Compile("""
+            namespace Common;
+            public sealed record Window(string Name, int Size = 20, decimal Rate = -1.5m, DayOfWeek Day = DayOfWeek.Friday, string Text = "a\"b", char Mark = '\'', long Far = 5000000000, bool IsOpen = true, Guid At = default, string? Note = null);
+            """).Emit(image, cancellationToken: TestContext.Current.CancellationToken).Success);
+        var result = GeneratorHarness.Run([Microsoft.CodeAnalysis.MetadataReference.CreateFromImage(image.ToArray())], Shop.Domain, """
+            namespace Shop;
+            [Post<Anyone>("/x")] public static partial class Look { public sealed record Request(Common.Window Window); [Handle] static string Handle(Request request) => request.Window.Text; }
+            """);
+
+        result.AssertClean();
+        var slice = result.GeneratedTrees.Single(t => t.FilePath.EndsWith("Shop.Look.Slice.g.cs", StringComparison.Ordinal)).ToString();
+        foreach (var value in new[] { "(int)(20)", "(decimal)(-1.5m)", "(global::System.DayOfWeek)(5)", "(string)(\"a\\\"b\")", "(char)('\\'')", "(long)(5000000000)", "(bool)(true)" })
+            Assert.Contains($".Value : {value}", slice);
+        Assert.Equal(1, slice.Split("required: true").Length - 1 - 1);
+    }
+
+    [Fact]
+    public void A_request_for_a_page_matches_its_snapshot()
+    {
+        var result = GeneratorHarness.Run(Shop.Domain, """
+            namespace Shop;
+            [Get<Anyone>("/customers/{city}/orders")] public static partial class ListOrders
+            {
+                public sealed record Request(string City, OrderId? From = null) : PageRequest(Size: 50);
+                [Handle] static Page<string> Handle(Request request) => new([], request.After, request.Before);
+            }
+            [Get<Anyone>("/orders")] public static partial class ListAll
+            {
+                public sealed record Request : PageRequest;
+                [Handle] static int Handle(Request request) => request.Size;
+            }
+            """);
+
+        result.AssertClean();
+        Snapshot.Match(result);
+    }
+
     [Theory]
     [InlineData("[Aggregate] public sealed partial record Note { public NoteId Id { get; private init; } }")]
     [InlineData("[Aggregate] public sealed partial record Note { public NoteId Id { get; private init; } public string @class { get; private init; } public int? Count { get; private init; } public DayOfWeek Day { get; private init; } }")]

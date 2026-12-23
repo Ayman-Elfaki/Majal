@@ -121,7 +121,7 @@ internal static class MajalDiagnostics
         "'{0}' needs exactly one property of type '{1}' to load '{2}', or [Load(Id = nameof(...))]");
 
     public static readonly DiagnosticDescriptor RequestShape = Error("MJ304", "Request must be a positional record",
-        "'{0}' is read from a request, so it must be a record class whose data are all constructor parameters");
+        "'{0}' is read from a request, so it must be a record class whose data are all constructor parameters of its own; besides them, a request can derive from PageRequest");
 
     public static readonly DiagnosticDescriptor GetDecides = Error("MJ305", "GET changes something",
         "'{0}' answers GET, which only reads, so its decision would never be saved; use another method or return the data");

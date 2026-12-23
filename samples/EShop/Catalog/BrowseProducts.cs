@@ -10,42 +10,42 @@ public sealed record ProductView(ProductId Id, ProductName Name, IReadOnlyList<V
 [Get<Anyone>("/products")]
 public static partial class ListProducts
 {
-    public sealed record Request(string? Search = null, string? After = null, string? Before = null, int Size = 20);
+    public sealed record Request(string? Search = null) : PageRequest;
 
     [Handle]
     private static Task<Answer<Page<ProductView>>> Handle(Request request, IQueryable<ProductRow> products, CancellationToken ct)
     {
         if (request.Search?.ToLowerInvariant() is { Length: > 0 } search) products = products.Where(p => p.Name.Value.ToLower().Contains(search) || p.Variants.Any(v => v.Sku.Value.ToLower().Contains(search)));
-        return products.ToPageAsync(new PageRequest(request.After, request.Before, request.Size), order => order.Ascending(p => p.Name),
+        return products.ToPageAsync(request, order => order.Ascending(p => p.Name),
             p => new ProductView(p.Id, p.Name, p.Variants.OrderBy(v => v.Position).Select(v => new VariantView(v.Sku, v.Name, v.Price, v.InStock)).ToList()), ct);
     }
 }
 
-/// <summary>Who discontinued what comes from <c>[Auditable]</c>.</summary>
+/// <summary>Who discontinued what comes from <c>[Aggregate(Auditable = true)]</c>.</summary>
 [Get<IsManager>("/products/discontinued")]
 public static partial class ListDiscontinuedProducts
 {
-    public sealed record Request(string? After = null, string? Before = null, int Size = 20);
+    public sealed record Request : PageRequest;
 
     public sealed record Item(ProductId Id, ProductName Name, DateTimeOffset At, string? By);
 
     [Handle]
     private static Task<Answer<Page<Item>>> Handle(Request request, IQueryable<ProductRow> products, CancellationToken ct) =>
-        products.IncludeHidden().InState<Product.Discontinued>().ToPageAsync(new PageRequest(request.After, request.Before, request.Size),
+        products.IncludeHidden().InState<Product.Discontinued>().ToPageAsync(request,
             p => new Item(p.Id, p.Name, p.UpdatedAt, p.UpdatedBy), ct);
 }
 
 [Get<IsManager>("/products/{id}/movements")]
 public static partial class ListMovements
 {
-    public sealed record Request(ProductId Id, string? After = null, string? Before = null, int Size = 20);
+    public sealed record Request(ProductId Id) : PageRequest;
 
     public sealed record Item(Sku Sku, MovementKind Kind, int Change, int InStock, DateTimeOffset At);
 
     [Handle]
     private static Task<Answer<Page<Item>>> Handle(Request request, IQueryable<ProductRow> products, CancellationToken ct) =>
         products.IncludeHidden().Where(p => p.Id == request.Id).SelectMany(p => p.Movements)
-            .ToPageAsync(new PageRequest(request.After, request.Before, request.Size), m => new Item(m.Sku, m.Kind, m.Change, m.InStock, m.At), ct);
+            .ToPageAsync(request, m => new Item(m.Sku, m.Kind, m.Change, m.InStock, m.At), ct);
 }
 
 /// <summary>Every morning at six.</summary>

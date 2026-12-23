@@ -8,6 +8,16 @@ namespace Majal.Tests;
 /// </summary>
 public sealed class IllegalProgramTests
 {
+    /// <summary>What is not read from the request would be lost in silence.</summary>
+    [Theory]
+    [InlineData("public abstract record Sorted { public string? By { get; init; } } public sealed record Request(int A) : Sorted;")]
+    [InlineData("public abstract record Of(int A); public sealed record Request(int A) : Of(A);")]
+    [InlineData("public abstract record Mine : PageRequest; public sealed record Request(int A) : Mine;")]
+    [InlineData("public sealed record Request(int Size) : PageRequest;")]
+    [InlineData("public sealed record Part(int X) : PageRequest; public sealed record Request(Part A);")]
+    public void A_request_with_data_in_another_base(string request) =>
+        AssertError("MJ304", $"namespace Shop; [Post<Anyone>(\"/x\")] public static partial class Bad {{ {request} [Handle] static int Handle(Request r) => 1; }}");
+
     [Theory]
     [InlineData("CS1061", "static object F(Order.Paid order, PaymentId payment) => order.Pay(payment);")]
     [InlineData("CS0122", "static object F() => new Order.Open(OrderId.New(), null, null!);")]

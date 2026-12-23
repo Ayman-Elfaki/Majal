@@ -131,10 +131,10 @@ public sealed record OrderView(OrderId Id, string State, int Items, DateTimeOffs
 [Get<IsStaff>("/orders")]
 public static partial class ListOrders
 {
-    public sealed record Request(string? After, string? Before, int Size = 20);
+    public sealed record Request : PageRequest;
 
     [Handle]
     private static Task<Answer<Page<OrderView>>> Handle(Request request, IQueryable<OrderRow> orders, CancellationToken ct) =>
-        orders.ToPageAsync(new PageRequest(request.After, request.Before, request.Size), o => o.Ascending(row => row.CreatedAt),
+        orders.ToPageAsync(request, o => o.Ascending(row => row.CreatedAt),
             row => new OrderView(row.Id, row.State, row.Items.Count, row.CreatedAt), ct);
 }

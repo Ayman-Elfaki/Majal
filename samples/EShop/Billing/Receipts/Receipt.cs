@@ -39,11 +39,11 @@ public static partial class IssueReceipt
 [Get<IsSignedIn>("/receipts")]
 public static partial class ListReceipts
 {
-    public sealed record Request(string? After = null, string? Before = null, int Size = 20);
+    public sealed record Request : PageRequest;
 
     public sealed record Item(ReceiptId Id, OrderId Order, Money Amount, DateTimeOffset At);
 
     [Handle]
     private static Task<Answer<Page<Item>>> Handle(Request request, IQueryable<ReceiptRow> receipts, CancellationToken ct) =>
-        receipts.ToPageAsync(new PageRequest(request.After, request.Before, request.Size), r => new Item(r.Id, r.Order, r.Amount, r.CreatedAt), ct);
+        receipts.ToPageAsync(request, r => new Item(r.Id, r.Order, r.Amount, r.CreatedAt), ct);
 }

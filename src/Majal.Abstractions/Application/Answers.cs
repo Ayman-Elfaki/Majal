@@ -4,10 +4,13 @@ namespace Majal;
 public union Answer<T>(T, Refused, Invalid)
     where T : class;
 
-/// <summary>Asks for up to <paramref name="Size"/> rows after or before a cursor of another page.</summary>
+/// <summary>
+/// Asks for up to <paramref name="Size"/> rows after or before a cursor of another page. A request derives from it to take
+/// these three as well, like <c>record Request(string? City = null) : PageRequest</c>.
+/// </summary>
 /// <param name="After">The <see cref="Page{T}.End"/> of the previous page.</param>
 /// <param name="Before">The <see cref="Page{T}.Start"/> of the following page.</param>
-public sealed record PageRequest(string? After = null, string? Before = null, int Size = 20)
+public record PageRequest(string? After = null, string? Before = null, int Size = 20)
 {
     public const int MaxSize = 200;
 }
