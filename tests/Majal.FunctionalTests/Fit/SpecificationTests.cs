@@ -360,6 +360,40 @@ public abstract class SpecificationTests(VenueApp venue)
         Assert.True(before.Select(b => b[(b.LastIndexOf(':') + 1)..]).Distinct().Count() > 1);
     }
 
+    /// <summary>A feature may ask a service to do what it would do itself, so the caller must not be able to tell.</summary>
+    [Fact]
+    public async Task A_service_that_changes_an_aggregate_is_refused_as_a_feature_is()
+    {
+        var elsewhere = BranchId.New();
+        var ids = await GivenAsync(Open("Ann"), Open("Ben"), Open("Cid"), Tab.For(elsewhere, GuestName.Create("Dan")));
+        Assert.Null(await ChangeAsync(ids[1], (Tab.Open tab) => tab.Settle()));
+        Assert.Null(await ChangeAsync(ids[2], (Tab.Open tab) => tab.Void()));
+        var waiter = venue.As("nora", ("branch", _branch.ToString()));
+
+        foreach (var (id, status, code) in new[]
+                 {
+                     (TabId.New(), HttpStatusCode.NotFound, "tab_not_found"), (ids[1], HttpStatusCode.Conflict, "tab_not_open"),
+                     (ids[2], HttpStatusCode.NotFound, "tab_not_found"), (ids[3], HttpStatusCode.NotFound, "tab_not_found"),
+                 })
+        {
+            var refusal = await ChangeAsync(id, (Tab.Open tab) => tab.Void());
+            Assert.Equal((status, code), await AnswerOf(waiter.PostAsync($"/tabs/{id}/void", null, Ct)));
+            Assert.Equal((code, status == HttpStatusCode.NotFound ? RefusalKind.NotFound : RefusalKind.Conflict), (refusal!.Code, refusal.Kind));
+        }
+
+        // A hidden one is there for who asks for its very state, and any state will do when it is the aggregate that is asked for.
+        Assert.Null(await ChangeAsync(ids[2], (Tab.Voided tab) => tab.Restore()));
+        Assert.Null(await ChangeAsync(ids[0], (Tab tab) => tab is Tab.Open open ? open.AddRound() : new Refused("no", "No.")));
+        Assert.Equal("no", (await ChangeAsync(ids[1], (Tab tab) => tab is Tab.Open open ? open.AddRound() : new Refused("no", "No.")))!.Code);
+        Assert.IsType<Tab.Open>(await FindAsync(ids[2]));
+        Assert.Equal(2, (await FindAsync(ids[0]))!.Rounds);
+
+        Task<Refused?> ChangeAsync<TState, TNext>(TabId id, Func<TState, Decision<TNext>> change)
+            where TState : Tab
+            where TNext : Tab => venue.AsUser($"nora;branch={_branch}", async s =>
+                await s.GetRequiredService<IRepository<Tab>>().ChangeAsync(id, change, Ct) ?? await s.GetRequiredService<IUnitOfWork>().CommitAsync(Ct));
+    }
+
     [Fact]
     public async Task A_condition_means_the_same_before_the_commit_as_in_the_database()
     {
@@ -442,11 +476,11 @@ public abstract class SpecificationTests(VenueApp venue)
     public async Task A_history_is_read_when_the_condition_is_about_it()
     {
         var (item, now) = (ItemId.New(), DateTimeOffset.UtcNow);
-        await venue.AsSystem(async s =>
+        Assert.Null(await venue.AsSystem(async s =>
         {
             _ = s.GetRequiredService<IRepository<Stock>>().Save(Accept(Stock.Open(item, _branch)).Receive(10, Reason.Create("Delivery"), now));
             return await s.GetRequiredService<IUnitOfWork>().CommitAsync(Ct);
-        });
+        }));
 
         await SameAsync<Stock, StockId, StockRow>(async stocks =>
         {

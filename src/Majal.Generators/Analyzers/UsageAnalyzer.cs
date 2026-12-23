@@ -69,7 +69,19 @@ public sealed class UsageAnalyzer : DiagnosticAnalyzer
     private static void CheckStatement(OperationAnalysisContext context)
     {
         var value = ((IExpressionStatementOperation)context.Operation).Operation;
-        if (value is not IAssignmentOperation && Signatures.IsMajal(value.Type, "Decision")) Report(context, MajalDiagnostics.DecisionDropped);
+        if (value is not IAssignmentOperation && (Signatures.IsMajal(value.Type, "Decision") || MayBeRefusal(value))) Report(context, MajalDiagnostics.DecisionDropped);
+    }
+
+    /// <summary>Whether it is a call that returns <c>Refused?</c>, awaited or not. What is a refusal for sure was asked for.</summary>
+    private static bool MayBeRefusal(IOperation value)
+    {
+        if (!Signatures.IsMajal(value.Type, "Refused")) return false;
+        var call = value is IAwaitOperation awaited ? awaited.Operation : value;
+        // ConfigureAwait has its result from the task.
+        if (call is IInvocationOperation { TargetMethod.Name: "ConfigureAwait", Instance: { } task }) call = task;
+        var returned = (call as IInvocationOperation)?.TargetMethod.ReturnType;
+        if (value is IAwaitOperation) returned = returned is INamedTypeSymbol { TypeArguments.Length: 1 } promise ? promise.TypeArguments[0] : null;
+        return returned?.NullableAnnotation == NullableAnnotation.Annotated;
     }
 
     private static void CheckSwitchExpression(OperationAnalysisContext context)

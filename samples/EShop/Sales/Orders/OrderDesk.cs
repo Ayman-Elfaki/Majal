@@ -10,17 +10,8 @@ namespace EShop.Sales.Orders;
 public sealed class OrderDesk(IRepository<Order> orders, TimeProvider clock)
 {
     public Task<Refused?> PayAsync(OrderId id, PaymentId payment, Money amount, CancellationToken cancellationToken) =>
-        ChangeAsync(id, order => order.Pay(payment, amount, clock.GetUtcNow()), cancellationToken);
+        orders.ChangeAsync(id, (Order.Open order) => order.Pay(payment, amount, clock.GetUtcNow()), cancellationToken);
 
     public Task<Refused?> CancelAsync(OrderId id, string reason, CancellationToken cancellationToken) =>
-        ChangeAsync(id, order => order.Cancel(reason), cancellationToken);
-
-    private async Task<Refused?> ChangeAsync<TState>(OrderId id, Func<Order.Open, Decision<TState>> change, CancellationToken cancellationToken)
-        where TState : Order =>
-        await orders.FindAsync(id, cancellationToken) switch
-        {
-            null => new Refused("order_not_found", "There is no such order.", RefusalKind.NotFound),
-            Order.Open open => orders.Save(change(open)).IsAccepted(out _, out var refusal) ? null : refusal,
-            _ => new Refused("order_not_open", "The order is not open.", RefusalKind.Conflict),
-        };
+        orders.ChangeAsync(id, (Order.Open order) => order.Cancel(reason), cancellationToken);
 }

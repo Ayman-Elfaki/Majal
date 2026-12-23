@@ -26,7 +26,7 @@ public static class WorkflowSteps
 
         var decision = workflow is null ? start!(jobs, clock) : answer(workflow, jobs, clock);
         if (!decision.HasValue) return new Completed(null);
-        return context.Save<TWorkflow, TId, TWorkflow>(decision.Value).IsAccepted(out _, out var refusal) ? new Completed(null) : refusal;
+        return context.Save<TWorkflow, TId, TWorkflow>(decision.Value).Refusal is { } refusal ? refusal : new Completed(null);
     }
 }
 
@@ -51,7 +51,7 @@ public abstract class WorkflowTimeoutSlice<TWorkflow, TId, TRow> : JobSlice<Work
         context.Service<WorkflowTimers>().Fired(typeof(TWorkflow), input.Id, input.Deadline, workflow.GetType());
         // Without its deadline a duration starts over, should the workflow stay.
         var decision = TimeOut(TWorkflow.WithDeadline(workflow, null), context.Service<IJobs>(), context.Service<TimeProvider>());
-        return context.Save<TWorkflow, TId, TWorkflow>(decision).IsAccepted(out _, out var refusal) ? new Completed(null) : refusal;
+        return context.Save<TWorkflow, TId, TWorkflow>(decision).Refusal is { } refusal ? refusal : new Completed(null);
     }
 }
 

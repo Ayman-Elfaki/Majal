@@ -13,7 +13,7 @@ public abstract class PagingTests(VenueApp venue)
     private async Task<string> SeedAsync(int count)
     {
         var prefix = $"P{Guid.NewGuid():N}"[..8].ToUpperInvariant();
-        await venue.AsSystem(async s =>
+        Assert.Null(await venue.AsSystem(async s =>
         {
             for (var i = 0; i < count; i++)
             {
@@ -24,7 +24,7 @@ public abstract class PagingTests(VenueApp venue)
             }
 
             return await s.GetRequiredService<IUnitOfWork>().CommitAsync(Ct);
-        });
+        }));
         return prefix;
     }
 
@@ -102,12 +102,12 @@ public abstract class PagingTests(VenueApp venue)
     public async Task An_endpoint_pages_what_the_caller_may_see()
     {
         var branch = BranchId.New();
-        await venue.AsSystem(async s =>
+        Assert.Null(await venue.AsSystem(async s =>
         {
             foreach (var at in new[] { branch, branch, branch, BranchId.New() })
                 s.GetRequiredService<IRepository<Order>>().Save(Order.Place(at, null, InvoiceId.New(), null, [new OrderItem(ItemId.New(), "Tea", Money.Create(3), 1)])).IsAccepted(out _, out _);
             return await s.GetRequiredService<IUnitOfWork>().CommitAsync(Ct);
-        });
+        }));
         var client = venue.As("nora", ("branch", $"{branch}"));
 
         var page = await client.GetFromJsonAsync<JsonElement>("/orders?size=2", Ct);

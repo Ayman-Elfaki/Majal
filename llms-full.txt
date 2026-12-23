@@ -734,7 +734,7 @@ public static class Reading
         Refused refused => refused.Message,
     };
 
-    public static bool Works(Decision<Order.Paid> decision) => decision.IsAccepted(out _, out _);
+    public static string? CodeOf(Decision<Order.Paid> decision) => decision.Refusal?.Code;
 
     // For seeds and the like, where a refusal would be a bug.
     public static Order.Paid Certainly(Decision<Order.Paid> decision) => decision.StateOrThrow();
@@ -1373,7 +1373,7 @@ public static partial class WithdrawCoupons
     {
         foreach (var coupon in coupons)
         {
-            if (!repository.Save(coupon.Withdraw()).IsAccepted(out _, out var refusal)) return refusal;
+            if (repository.Save(coupon.Withdraw()).Refusal is { } refusal) return refusal;
         }
 
         return null;
@@ -1405,7 +1405,7 @@ public static partial class WithdrawAllCoupons
     {
         foreach (var coupon in coupons)
         {
-            if (!repository.Save(coupon.Withdraw()).IsAccepted(out _, out var refusal)) return refusal;
+            if (repository.Save(coupon.Withdraw()).Refusal is { } refusal) return refusal;
         }
 
         if (coupons.HasMore) jobs.Enqueue(input);
@@ -1684,12 +1684,8 @@ public sealed class Discounts(TimeProvider clock)
 [Service]
 public sealed class Desk(IRepository<Order> orders)
 {
-    public async Task<Refused?> CancelAsync(OrderId id, string reason, CancellationToken cancellationToken) =>
-        await orders.FindAsync(id, cancellationToken) switch
-        {
-            Order.Open open => orders.Save(open.Cancel(reason)).IsAccepted(out _, out var refusal) ? null : refusal,
-            _ => new Refused("order_not_open", "The order is not open.", RefusalKind.Conflict),
-        };
+    public Task<Refused?> CancelAsync(OrderId id, string reason, CancellationToken cancellationToken) =>
+        orders.ChangeAsync(id, (Order.Open order) => order.Cancel(reason), cancellationToken);
 }
 
 /// <summary>A port: what the module needs from the outside, in its own words.</summary>
@@ -1726,6 +1722,27 @@ that called it does.
 Every aggregate has an `IRepository<TAggregate>`, without a line from you. It saves decisions, and finds by id, in any
 state, or by a [specification](https://ayman-elfaki.github.io/Majal/application/specifications#in-services-and-queries). The id or specification of another aggregate
 does not compile.
+
+`ChangeAsync` loads, decides and saves in one go, as a feature does. The state in the lambda is the one that the aggregate has to be
+in, and the refusals are those of a feature too: `order_not_found`, `order_not_open`, or what the transition says.
+
+When you save by yourself, go on only if there is no refusal:
+
+```csharp [Voiding.cs]
+[Service]
+public sealed class Voiding(IRepository<Order> orders)
+{
+    public async Task<Refused?> CancelAllAsync(IEnumerable<Order.Open> open, string reason)
+    {
+        foreach (var order in open)
+        {
+            if (orders.Save(order.Cancel(reason)).Refusal is { } refusal) return refusal;
+        }
+
+        return null;
+    }
+}
+```
 
 Repositories are for finding what you want to change. To show data, [query the rows](https://ayman-elfaki.github.io/Majal/infrastructure/queries).
 
@@ -2673,7 +2690,7 @@ generated code relies on them.
 | `MJ111` | Aggregate field is not stored | Only properties are |
 | `MJ112` | Decision made without checking invariants | `new Accepted<T>(...)` skips them |
 | `MJ113` | Identity of an aggregate changed | It would be saved as another one |
-| `MJ114` | Decision is ignored | Nothing would change, as the aggregate is immutable |
+| `MJ114` | Decision is ignored | Nothing would change, as the aggregate is immutable. Also a `Refused?` that a service returns: the refusal would go unnoticed |
 | `MJ115` | Switch forgets a case | It would throw once somebody gets there |
 | `MJ116` | Row is written behind the aggregate's back | No rule would be checked |
 | `MJ117` | Marked method has the wrong signature | The generated code has to be able to call it |

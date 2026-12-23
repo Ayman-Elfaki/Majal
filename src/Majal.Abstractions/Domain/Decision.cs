@@ -76,6 +76,9 @@ public union Decision<T>(Accepted<T>, Refused)
         return refusal is null;
     }
 
+    /// <summary>Why it was refused; <see langword="null"/> when it was accepted.</summary>
+    public Refused? Refusal => IsAccepted(out _, out var refusal) ? null : refusal;
+
     /// <summary>The new state; throws when refused. For tests and seed data, where a refusal is a bug.</summary>
     public T StateOrThrow() => IsAccepted(out var state, out var refusal)
         ? state

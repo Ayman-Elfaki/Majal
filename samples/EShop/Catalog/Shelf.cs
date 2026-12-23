@@ -29,7 +29,7 @@ public sealed class Shelf(IRepository<Product> products, IQueryable<ProductRow> 
         foreach (var (id, sku, quantity) in goods)
         {
             if (await products.FindAsync(id, cancellationToken) is not Product.Listed product) return new Refused("sku_unknown", $"We do not sell {sku} any more.");
-            if (!products.Save(product.Take(sku, quantity, clock.GetUtcNow())).IsAccepted(out _, out var refusal)) return refusal;
+            if (products.Save(product.Take(sku, quantity, clock.GetUtcNow())).Refusal is { } refusal) return refusal;
         }
 
         return null;
@@ -41,7 +41,7 @@ public sealed class Shelf(IRepository<Product> products, IQueryable<ProductRow> 
         foreach (var (id, sku, quantity) in goods)
         {
             if (await products.FindAsync(id, cancellationToken) is not { } product) return new Refused("sku_unknown", $"There is no {sku}.");
-            if (!products.Save(product.PutBack(sku, quantity, clock.GetUtcNow())).IsAccepted(out _, out var refusal)) return refusal;
+            if (products.Save(product.PutBack(sku, quantity, clock.GetUtcNow())).Refusal is { } refusal) return refusal;
         }
 
         return null;

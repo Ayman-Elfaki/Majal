@@ -56,7 +56,7 @@ internal static class MajalDiagnostics
         "'{0}' cannot change on an existing '{1}': Majal finds, guards and wakes it by its id, version and deadline");
 
     public static readonly DiagnosticDescriptor DecisionDropped = Error("MJ114", "Decision is ignored",
-        "This decision is ignored, so nothing changes and a refusal goes unnoticed; use it, or assign it to '_'");
+        "What was decided is ignored, so a refusal goes unnoticed, and a decision that nobody saves changes nothing; use it, or assign it to '_'");
 
     public static readonly DiagnosticDescriptor StateForgotten = Error("MJ115", "Switch forgets a case",
         "This switch over '{0}' does not handle {1}");

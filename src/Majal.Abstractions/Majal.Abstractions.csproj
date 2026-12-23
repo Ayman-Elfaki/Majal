@@ -12,6 +12,7 @@
     <IsPackable>true</IsPackable>
   </PropertyGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="Majal" />
     <InternalsVisibleTo Include="Majal.EntityFrameworkCore" />
   </ItemGroup>
 </Project>

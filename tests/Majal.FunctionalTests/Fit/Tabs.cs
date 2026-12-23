@@ -144,7 +144,7 @@ public static partial class VoidAll
     {
         foreach (var tab in tabs)
         {
-            if (!repository.Save(tab.Void()).IsAccepted(out _, out var refusal)) return refusal;
+            if (repository.Save(tab.Void()).Refusal is { } refusal) return refusal;
         }
 
         return null;
@@ -228,7 +228,7 @@ public static partial class SettleTabs
         if (tabs.HasMore) jobs.Enqueue(input);
         foreach (var tab in tabs)
         {
-            if (!repository.Save(tab.Settle()).IsAccepted(out _, out var refusal)) return refusal;
+            if (repository.Save(tab.Settle()).Refusal is { } refusal) return refusal;
         }
 
         return null;

@@ -24,6 +24,9 @@ public interface IFindById<TAggregate, TId> : IRepository<TAggregate>
     where TAggregate : class, IAggregate<TId>
     where TId : notnull
 {
+    /// <summary>What the aggregate is called in the codes of refusals, like <c>order</c>.</summary>
+    string Name { get; }
+
     Task<TAggregate?> FindByIdAsync(TId id, CancellationToken cancellationToken);
 }
 
@@ -73,7 +76,7 @@ public static class RepositoryExtensions
         where TRow : class, IRow =>
         repository.As<TAggregate, IFindBySpecification<TAggregate, TRow>>().FindFirstAsync(specification, limit, includeHidden, cancellationToken);
 
-    private static TFind As<TAggregate, TFind>(this IRepository<TAggregate> repository)
+    internal static TFind As<TAggregate, TFind>(this IRepository<TAggregate> repository)
         where TAggregate : class, IAggregate =>
         repository is TFind find ? find : throw new NotSupportedException($"{repository.GetType().Name} cannot find a {typeof(TAggregate).Name} like this. A repository of your own implements {nameof(IFindById<,>)} and {nameof(IFindBySpecification<,>)} too.");
 }

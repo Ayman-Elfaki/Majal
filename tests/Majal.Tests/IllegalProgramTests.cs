@@ -23,6 +23,11 @@ public sealed class IllegalProgramTests
     [InlineData("MJ112", "static Accepted<Order.Open> F(Accepted<Order.Open> accepted, Order.Open order) => accepted with { State = order };")]
     [InlineData("MJ114", "static void F(Order.Open order, PaymentId payment) { order.Pay(payment); }")]
     [InlineData("MJ114", "static async Task F(Task<Decision<Order.Open>> decision) { await decision; }")]
+    [InlineData("MJ114", "static async Task F(IRepository<Order> orders, OrderId id, PaymentId payment) { await orders.ChangeAsync(id, (Order.Open o) => o.Pay(payment)); }")]
+    [InlineData("MJ114", "static async Task F(IUnitOfWork unit) { await unit.CommitAsync(); }")]
+    [InlineData("MJ114", "static async Task F(IUnitOfWork unit) { await unit.CommitAsync().ConfigureAwait(false); }")]
+    [InlineData("MJ114", "static Refused? Check() => null; static void F() { Check(); }")]
+    [InlineData("CS0311", "static Task F(IRepository<Order> orders, Guid id, PaymentId payment) => orders.ChangeAsync(id, (Order.Open o) => o.Pay(payment));")]
     [InlineData("MJ115", "static int F(Order order) => order switch { Order.Open => 1 };")]
     [InlineData("MJ115", "static int F(Order order) => order switch { Order.Open => 1, Order.Paid p when p.Lines.Count > 1 => 2 };")]
     [InlineData("MJ115", "static int F(Decision<Order.Open> decision) => decision switch { Accepted<Order.Open> => 1 };")]
@@ -62,6 +67,12 @@ public sealed class IllegalProgramTests
         if (error.Length > 0) AssertError(error, program);
         else GeneratorHarness.Run(Shop.Domain, program).AssertClean();
     }
+
+    [Theory]
+    [InlineData("static Refused Tell() => new(\"no\", \"No.\"); static void F() { Tell(); }")]
+    [InlineData("static Refused? Check() => null; static void F() { _ = Check(); }")]
+    [InlineData("static Refused? F(IRepository<Order> orders, Order.Open order, PaymentId payment) => orders.Save(order.Pay(payment)).Refusal;")]
+    public void A_refusal_that_is_no_surprise_can_be_left(string code) => GeneratorHarness.Run(Shop.Domain, $"namespace Shop; public static class Probe {{ {code} }}").AssertClean();
 
     [Fact]
     public void Moving_to_a_state_without_its_data() => AssertError("CS7036", """

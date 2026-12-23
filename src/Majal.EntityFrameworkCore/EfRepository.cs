@@ -21,6 +21,8 @@ internal sealed class EfRepository<TAggregate, TId, TRow>(MajalDbContext db, Dom
 
     private readonly Dictionary<TId, Tracked> _tracked = [];
 
+    public string Name => TAggregate.Name;
+
     public async Task<TAggregate?> FindByIdAsync(TId id, CancellationToken cancellationToken)
     {
         if (_tracked.TryGetValue(id, out var tracked)) return tracked.Current;

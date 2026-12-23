@@ -103,7 +103,7 @@ public sealed class SliceContext(IServiceProvider services, ClaimsPrincipal user
         where TState : class, TAggregate =>
         !aggregate.IsHidden || (aggregate is TState && typeof(TState) != typeof(TAggregate));
 
-    private static Decision<TState> AnswerFor<TAggregate, TId, TState>(TAggregate? aggregate, long? expectedVersion, string name, string? state, Func<TAggregate, bool>? allows)
+    internal static Decision<TState> AnswerFor<TAggregate, TId, TState>(TAggregate? aggregate, long? expectedVersion, string name, string? state, Func<TAggregate, bool>? allows)
         where TAggregate : class, IAggregate<TId>
         where TId : notnull
         where TState : class, TAggregate => aggregate switch

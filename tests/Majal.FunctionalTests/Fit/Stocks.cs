@@ -74,7 +74,7 @@ public sealed class Warehouse(IRepository<Stock> stocks, TimeProvider clock)
         {
             if (await stocks.FindAsync(new StockOf(item.Id, branch), cancellationToken) is not { } stock) return new Refused("out_of_stock", $"There is no {item.Name} at this branch.");
             var moved = isReturn ? stock.Restore(item.Quantity, order, clock.GetUtcNow()) : stock.Take(item.Quantity, order, clock.GetUtcNow());
-            if (!stocks.Save(moved).IsAccepted(out _, out var refusal)) return refusal;
+            if (stocks.Save(moved).Refusal is { } refusal) return refusal;
         }
 
         return null;
