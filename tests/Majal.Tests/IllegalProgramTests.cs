@@ -78,6 +78,37 @@ public sealed class IllegalProgramTests
         else GeneratorHarness.Run(Shop.Domain, program).AssertClean();
     }
 
+    /// <summary>A task of a refusal is a task as well, so C# lets it pass as one that has nothing to say.</summary>
+    [Theory]
+    [InlineData("[On<Went>] public static partial class Follow { private static Task Handle(Went went, Desk desk) => desk.CancelAsync(went.Id); }")]
+    [InlineData("[On<Went>] public static partial class Follow { private static Task Handle(Went went, Desk desk) { return desk.CancelAsync(went.Id); } }")]
+    [InlineData("[On<Went>] public static partial class Follow { private static Task Handle(Went went, Desk desk) => desk.DecideAsync(went.Id); }")]
+    [InlineData("[On<Went>] public static partial class Follow { private static void Handle(Went went, Desk desk) { desk.CancelAsync(went.Id); } }")]
+    [InlineData("[On<Went>] public static partial class Follow { private static void Handle(Went went, Desk desk) { desk.DecideAsync(went.Id); } }")]
+    [InlineData("[On<Went>] public static partial class Follow { private static void Handle(Went went, Desk desk) => desk.CancelAsync(went.Id); }")]
+    [InlineData("[Service] public sealed class Office(Desk desk) { public Task CloseAsync(OrderId id) => desk.CancelAsync(id); }")]
+    [InlineData("[On<Went>] public static partial class Follow { private static Task<Refused?> Handle(Went went, Desk desk) => desk.CancelAsync(went.Id); }", false)]
+    [InlineData("[On<Went>] public static partial class Follow { private static Task Handle(Went went, Desk desk) => desk.TellAsync(went.Id); }", false)]
+    [InlineData("[On<Went>] public static partial class Follow { private static void Handle(Went went, Desk desk) { _ = desk.CancelAsync(went.Id); } }", false)]
+    [InlineData("[On<Went>] public static partial class Follow { private static async Task<Refused?> Handle(Went went, Desk desk) { var both = new[] { desk.CancelAsync(went.Id), desk.CancelAsync(went.Id) }; await Task.WhenAll(both); return await both[0] ?? await both[1]; } }", false)]
+    [InlineData("public static class Probe { static Task ThrowsAsync(Func<Task> act) => act(); public static Task F(Desk desk, OrderId id) => ThrowsAsync(() => desk.CancelAsync(id)); }", false)]
+    public void A_refusal_inside_a_task_counts_too(string code, bool isLost = true)
+    {
+        const string desk = """
+            namespace Shop;
+            [Exposed] public sealed record Went(OrderId Id) : IDomainEvent;
+            [Service] public sealed class Desk
+            {
+                public Task<Refused?> CancelAsync(OrderId id) => Task.FromResult<Refused?>(null);
+                public Task<Decision<Order.Open>> DecideAsync(OrderId id) => throw new NotSupportedException();
+                public Task<string> TellAsync(OrderId id) => Task.FromResult("");
+            }
+
+            """;
+        if (isLost) Assert.Equal("MJ114", Assert.Single(GeneratorHarness.Run(Shop.Domain, desk + code).Problems).Id);
+        else GeneratorHarness.Run(Shop.Domain, desk + code).AssertClean();
+    }
+
     [Theory]
     [InlineData("static Refused Tell() => new(\"no\", \"No.\"); static void F() { Tell(); }")]
     [InlineData("static Refused? Check() => null; static void F() { _ = Check(); }")]

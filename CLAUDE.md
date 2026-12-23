@@ -60,9 +60,10 @@ one program together with `tests/Majal.Tests/Docs/Shop.txt`, and a block labelle
   aggregate that it takes is loaded (`IsLoaded`), so ask those two and never look for an attribute. A bare `[Load]` is MJ118.
   `[Validate]` and `[Respond]` stay, as nobody would notice a misspelled name of something optional. A forgotten trigger is
   told by its shape (`LooksLikeFeature`); a public `Handle` for an event may belong to Wolverine.
-- **The `DbContext` names the modules**, and `AddMajal` takes them from there. A host that names some runs only those.
+- **The `DbContext` names the modules**, and `AddMajal` takes them from there. A host that names some runs only those. An
+  aggregate that nothing stores stops the start, with or without a context (`StoreCheck`).
 - **Business refusals are values** (`Refused` with a stable code); exceptions are for bugs and corrupt data. A call that returns
-  `Refused?` cannot be ignored (MJ114).
+  `Refused?` cannot be ignored, nor returned as a plain `Task` (MJ114).
 - **Generated code is thin.** Behavior belongs in the runtime, where it can be read and debugged.
 - **Generators cannot see each other's output**, so each reads the user's source through the shared model. Models are
   equatable records of strings and other models, never symbols.

@@ -30,6 +30,7 @@ public sealed class UsageAnalyzer : DiagnosticAnalyzer
         context.RegisterOperationAction(CheckDefault, OperationKind.DefaultValue);
         context.RegisterOperationAction(CheckWith, OperationKind.With);
         context.RegisterOperationAction(CheckStatement, OperationKind.ExpressionStatement);
+        context.RegisterOperationAction(CheckReturn, OperationKind.Return);
         context.RegisterOperationAction(CheckSwitchExpression, OperationKind.SwitchExpression);
         context.RegisterOperationAction(CheckSwitch, OperationKind.Switch);
         context.RegisterOperationAction(CheckInvocation, OperationKind.Invocation);
@@ -69,8 +70,29 @@ public sealed class UsageAnalyzer : DiagnosticAnalyzer
     private static void CheckStatement(OperationAnalysisContext context)
     {
         var value = ((IExpressionStatementOperation)context.Operation).Operation;
-        if (value is not IAssignmentOperation && (Signatures.IsMajal(value.Type, "Decision") || MayBeRefusal(value))) Report(context, MajalDiagnostics.DecisionDropped);
+        if (value is not IAssignmentOperation && (Signatures.IsMajal(value.Type, "Decision") || MayBeRefusal(value) || PromisesAnswer(value.Type))) Report(context, MajalDiagnostics.DecisionDropped);
     }
+
+    /// <summary>
+    /// A method that says <c>Task</c> can return a <c>Task&lt;Refused?&gt;</c>, and its caller never hears of the refusal. A lambda
+    /// is left alone, as a test hands one over to see it throw.
+    /// </summary>
+    private static void CheckReturn(OperationAnalysisContext context)
+    {
+        if (((IReturnOperation)context.Operation).ReturnedValue is not IConversionOperation { Type: INamedTypeSymbol { IsGenericType: false } } returned) return;
+        for (var outer = returned.Parent; outer is not null; outer = outer.Parent)
+        {
+            if (outer is IAnonymousFunctionOperation) return;
+        }
+
+        if (PromisesAnswer(returned.Operand.Type))
+            context.ReportDiagnostic(Diagnostic.Create(MajalDiagnostics.DecisionDropped, returned.Syntax.GetLocation()));
+    }
+
+    /// <summary>Whether it is a task of a decision or of a <c>Refused?</c>.</summary>
+    private static bool PromisesAnswer(ITypeSymbol? type) =>
+        type is INamedTypeSymbol { Name: "Task" or "ValueTask", TypeArguments: { Length: 1 } results }
+        && (Signatures.IsMajal(results[0], "Decision") || (Signatures.IsMajal(results[0], "Refused") && results[0].NullableAnnotation == NullableAnnotation.Annotated));
 
     /// <summary>Whether it is a call that returns <c>Refused?</c>, awaited or not. What is a refusal for sure was asked for.</summary>
     private static bool MayBeRefusal(IOperation value)

@@ -142,7 +142,8 @@ namespace Majal.FunctionalTests
         public void A_module_that_nothing_stores_stops_the_start()
         {
             var error = Assert.Throws<InvalidOperationException>(() => ModulesOf(m => Use<TwoDb>(m).Module<ThreeModule>()));
-            Assert.Equal("Nothing stores the ThreeThing of ThreeModule. Put [Include<ThreeModule>] on the DbContext.", error.Message);
+            Assert.Equal("Nothing stores the ThreeThing of ThreeModule. Put [Include<ThreeModule>] on the DbContext of UseEntityFrameworkCore, or register an IRepository<ThreeThing> before AddMajal.", error.Message);
+            Assert.StartsWith("Nothing stores the OneThing of OneModule.", Assert.Throws<InvalidOperationException>(() => ModulesOf(m => m.Module<OneModule>())).Message, StringComparison.Ordinal);
             Assert.Contains("no modules", Assert.Throws<InvalidOperationException>(() => ModulesOf(m => Use<NoDb>(m))).Message);
 
             // Unless the application stores it itself.
@@ -153,7 +154,7 @@ namespace Majal.FunctionalTests
         [Fact]
         public async Task A_service_is_one_object_behind_all_its_ports()
         {
-            await using var services = new ServiceCollection().AddMajal(majal => majal.Module<OneModule>()).BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
+            await using var services = new ServiceCollection().AddMajal(m => Use<OneDb>(m)).BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
             await using var scope = services.CreateAsyncScope();
 
             var clockwork = services.GetRequiredService<Clockwork>();

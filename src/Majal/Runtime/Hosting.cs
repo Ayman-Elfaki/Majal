@@ -132,7 +132,7 @@ namespace Majal
         void IModuleVisitor.Aggregate<TAggregate, TId, TRow>()
         {
             if (services.All(s => s.ServiceType != typeof(IRepository<TAggregate>) && s.ServiceType != typeof(IRepository<>)))
-                throw new InvalidOperationException($"Nothing stores the {typeof(TAggregate).Name} of {_module}. Put [Include<{_module}>] on the DbContext.");
+                throw new InvalidOperationException($"Nothing stores the {typeof(TAggregate).Name} of {_module}. Put [Include<{_module}>] on the DbContext of UseEntityFrameworkCore, or register an IRepository<{typeof(TAggregate).Name}> before AddMajal.");
         }
     }
 
@@ -166,9 +166,9 @@ namespace Microsoft.Extensions.DependencyInjection
             {
                 if (modules.Names.Count == 0) modules.AddAll(stored);
                 if (modules.Names.Count == 0) throw new InvalidOperationException("The application has no modules. Name them on the DbContext, like [Include<SalesModule>].");
-                modules.Accept(new StoreCheck(services));
             }
 
+            modules.Accept(new StoreCheck(services));
             var background = new BackgroundFeatures();
             modules.Accept(background);
             var reactions = new EventReactions();
