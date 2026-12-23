@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.1.0-alpha.1](https://github.com/Ayman-Elfaki/Majal/compare/v4.0.0-alpha.1...v0.1.0-alpha.1) (2026-12-23)
+
+
+### Features
+
+* start again at 0.1.0, and name every alpha after its time ([1be6843](https://github.com/Ayman-Elfaki/Majal/commit/1be6843bff0a41cae2cd4f8aeead3b6021098e61))
+* start again at 0.1.0, and name every alpha after its time ([342f95e](https://github.com/Ayman-Elfaki/Majal/commit/342f95e7c0fd02b6dc8dbd286b6f54308daee04e))
+
 ## [4.0.0-alpha.1](https://github.com/Ayman-Elfaki/Majal/compare/v2.0.0-alpha.78...v4.0.0-alpha.1) (2026-12-23)
 
 

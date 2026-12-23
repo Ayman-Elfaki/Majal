@@ -1,6 +1,6 @@
 <Project>
     <PropertyGroup>
-        <PackageVersion>4.0.0-alpha.1</PackageVersion>
+        <PackageVersion>0.1.0-alpha.1</PackageVersion>
         <!-- Release-please writes the one above; the assemblies follow it. -->
         <Version>$(PackageVersion)</Version>
         <IsPackable Condition="'$(IsPackable)' == ''">false</IsPackable>
