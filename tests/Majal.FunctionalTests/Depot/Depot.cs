@@ -102,7 +102,6 @@ public static partial class UseStamp
 {
     public sealed record Request(Label Label, bool Looks);
 
-    [Handle]
     private static void Handle(Request request, IJobs jobs) => jobs.Enqueue(new CountStamp.Input(request.Label, request.Looks));
 }
 
@@ -112,7 +111,6 @@ public static partial class CountStamp
 {
     public sealed partial record Input(Label Label, bool Looks);
 
-    [Handle]
     private static async Task<Decision<Stamp>> Handle(Input input, [Load<StampOf>] Stamp? stamp, Trouble trouble, IServiceProvider services)
     {
         await trouble.RunAsync($"stamp {input.Label.Value}", services);
@@ -153,7 +151,6 @@ public static partial class PackParcel
 {
     public sealed record Request(Label Label, bool Refuse = false);
 
-    [Handle]
     private static async Task<Decision<Parcel.Packed>> Handle(Request request, IJobs jobs, Trouble trouble, IServiceProvider services)
     {
         jobs.Enqueue(new WriteNote.Input($"asked {request.Label.Value}"));
@@ -168,8 +165,7 @@ public static partial class RelabelParcel
 {
     public sealed record Request(ParcelId Parcel, Label Label);
 
-    [Handle]
-    private static async Task<Decision<Parcel.Packed>> Handle(Request request, [Load] Parcel.Packed parcel, IJobs jobs, Trouble trouble, IServiceProvider services)
+    private static async Task<Decision<Parcel.Packed>> Handle(Request request, Parcel.Packed parcel, IJobs jobs, Trouble trouble, IServiceProvider services)
     {
         jobs.Enqueue(new WriteNote.Input($"relabeled {request.Label.Value}"));
         await trouble.RunAsync($"relabel {request.Label.Value}", services);
@@ -182,14 +178,12 @@ public static partial class RemindLater
 {
     public sealed record Request(string Text, int Milliseconds);
 
-    [Handle]
     private static void Handle(Request request, IJobs jobs) => jobs.Schedule(new WriteNote.Input(request.Text), TimeSpan.FromMilliseconds(request.Milliseconds));
 }
 
 [On<ParcelPacked>]
 public static partial class ListParcel
 {
-    [Handle]
     private static async Task<Decision<Note>> Handle(ParcelPacked packed, Trouble trouble, IServiceProvider services)
     {
         await trouble.RunAsync($"list {packed.Label.Value}", services);
@@ -201,7 +195,6 @@ public static partial class ListParcel
 [On<ParcelPacked>]
 public static partial class SendParcel
 {
-    [Handle]
     private static async Task<Decision<Parcel.Sent>> Handle(ParcelPacked packed, [Load(Id = "Parcel")] Parcel.Packed parcel, IJobs jobs, Trouble trouble, IServiceProvider services)
     {
         jobs.Enqueue(new WriteNote.Input($"asked by sending {packed.Label.Value}"));
@@ -213,7 +206,6 @@ public static partial class SendParcel
 [On<ParcelSent>]
 public static partial class NoteSent
 {
-    [Handle]
     private static async Task<Decision<Note>> Handle(ParcelSent sent, Trouble trouble, IServiceProvider services)
     {
         await trouble.RunAsync("note sent", services);
@@ -226,7 +218,6 @@ public static partial class WriteNote
 {
     public sealed partial record Input(string Text);
 
-    [Handle]
     private static async Task<Decision<Note>> Handle(Input input, Trouble trouble, IServiceProvider services)
     {
         await trouble.RunAsync(input.Text, services);
@@ -239,7 +230,6 @@ public static partial class Tick
 {
     public sealed partial record Input;
 
-    [Handle]
     private static Decision<Note> Handle(Input input) => Note.Write("tick");
 }
 

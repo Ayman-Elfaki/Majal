@@ -35,7 +35,7 @@ MJ150 | Majal | Hidden | Type can be made partial
 MJ200 | Majal | Error | Value type has the wrong shape
 MJ201 | Majal | Error | Id without a value
 MJ300 | Majal | Error | Feature has no single handler
-MJ302 | Majal | Error | [Load] needs an aggregate
+MJ302 | Majal | Error | This cannot be loaded
 MJ303 | Majal | Error | Cannot tell which id to load
 MJ304 | Majal | Error | Request must be a positional record
 MJ305 | Majal | Error | GET changes something

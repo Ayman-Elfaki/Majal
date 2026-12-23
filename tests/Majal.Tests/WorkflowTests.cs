@@ -165,7 +165,7 @@ public sealed class WorkflowTests
     [InlineData("MJ118", "[Aggregate] public closed partial record Bad { public OrderId Id { get; private init; } [State(\"a\"), Ignores<Settled>] public sealed partial record A : Bad; }")]
     [InlineData("MJ118", "[Aggregate] public closed partial record Bad { public OrderId Id { get; private init; } [State(\"a\")] public sealed partial record A : Bad { [On<Settled>] private Decision<A> Go() => Stay(this); } }")]
     [InlineData("MJ118", "[Aggregate] public closed partial record Bad { public OrderId Id { get; private init; } [State(\"a\")] public sealed partial record A : Bad { [Timeout(Hours = 1)] private Decision<A> Go() => Stay(this); } }")]
-    [InlineData("MJ118", "[On<Settled>(Id = \"Order\")] public static partial class Bad { [Handle] private static void Handle(Settled s) { } }")]
+    [InlineData("MJ118", "[On<Settled>(Id = \"Order\")] public static partial class Bad { private static void Handle(Settled s) { } }")]
     [InlineData("MJ118", "[Workflow, Aggregate] public closed partial record Bad { public OrderId Id { get; private init; } [State(\"a\")] public sealed partial record A : Bad; }")]
     public void Using_workflow_attributes_elsewhere(string error, string code) => AssertError(error, Events + code);
 

@@ -112,13 +112,13 @@ internal static class MajalDiagnostics
         "This makes a '{0}' that identifies nothing; use '{0}.New()', or '{0}?' when there may be none");
 
     public static readonly DiagnosticDescriptor NoHandler = Error("MJ300", "Feature has no single handler",
-        "Feature '{0}' needs exactly one static method marked [Handle]");
+        "Feature '{0}' needs exactly one static method named Handle");
 
-    public static readonly DiagnosticDescriptor LoadType = Error("MJ302", "[Load] needs an aggregate",
+    public static readonly DiagnosticDescriptor LoadType = Error("MJ302", "This cannot be loaded",
         "Parameter '{0}' must be an aggregate or one of its states, or with a specification an IReadOnlyList or Batch of them");
 
     public static readonly DiagnosticDescriptor LoadId = Error("MJ303", "Cannot tell which id to load",
-        "'{0}' needs exactly one property of type '{1}' to load '{2}', or [Load(Id = nameof(...))]");
+        "'{0}' needs exactly one property of type '{1}' to load '{2}', or a [Load(Id = nameof(...))] or [Load<TSpecification>] on it");
 
     public static readonly DiagnosticDescriptor RequestShape = Error("MJ304", "Request must be a positional record",
         "'{0}' is read from a request, so it must be a record class whose data are all constructor parameters of its own; besides them, a request can derive from PageRequest");

@@ -25,7 +25,7 @@ public sealed class GeneratorTests
             """).Emit(image, cancellationToken: TestContext.Current.CancellationToken).Success);
         var result = GeneratorHarness.Run([Microsoft.CodeAnalysis.MetadataReference.CreateFromImage(image.ToArray())], Shop.Domain, """
             namespace Shop;
-            [Post<Anyone>("/x")] public static partial class Look { public sealed record Request(Common.Window Window); [Handle] static string Handle(Request request) => request.Window.Text; }
+            [Post<Anyone>("/x")] public static partial class Look { public sealed record Request(Common.Window Window); static string Handle(Request request) => request.Window.Text; }
             """);
 
         result.AssertClean();
@@ -43,12 +43,12 @@ public sealed class GeneratorTests
             [Get<Anyone>("/customers/{city}/orders")] public static partial class ListOrders
             {
                 public sealed record Request(string City, OrderId? From = null) : PageRequest(Size: 50);
-                [Handle] static Page<string> Handle(Request request) => new([], request.After, request.Before);
+                static Page<string> Handle(Request request) => new([], request.After, request.Before);
             }
             [Get<Anyone>("/orders")] public static partial class ListAll
             {
                 public sealed record Request : PageRequest;
-                [Handle] static int Handle(Request request) => request.Size;
+                static int Handle(Request request) => request.Size;
             }
             """);
 
@@ -73,13 +73,13 @@ public sealed class GeneratorTests
         GeneratorHarness.Run("namespace Shop; [Module(\"shop\")] public sealed partial class ShopModule; [Id] public readonly partial record struct NoteId; " + aggregate).AssertClean();
 
     [Theory]
-    [InlineData("Get<Anyone>(\"/x\")", "public sealed record Request; [Handle] static int Handle(Request request) => 1;")]
-    [InlineData("Get<Anyone>(\"/x\")", "public sealed record Request(int Page = 1, string? Search = null); [Handle] static Task<string?> Handle(Request request, CancellationToken ct) => Task.FromResult<string?>(null);")]
-    [InlineData("Delete<Anyone>(\"/x\")", "public sealed record Request(Sku Sku); [Handle] static void Handle(Request request) { }")]
-    [InlineData("Put<Anyone>(\"/x\")", "public sealed record Request(ValueList<Line> Lines, Line? One); [Handle] static Task Handle(Request request, IQueryable<OrderRow> orders) => Task.CompletedTask;")]
-    [InlineData("Post<Anyone>(\"/x\")", "public sealed record Request(NonEmptyList<Line> Lines); [Handle] static async Task<Decision<Order.Open>> Handle(Request request) { await Task.Yield(); return Order.Place(request.Lines); }")]
-    [InlineData("Post<Anyone>(\"/x\")", "public sealed record Request(OrderId Id); [Handle] static Decision<Order> Handle(Request request, [Load] Order order) => order switch { Order.Open open => open.Add(new Line(Sku.Create(\"a\"), 1)).Then(o => (Decision<Order>)new Refused(\"no\", \"No.\")), Order.Paid => new Refused(\"paid\", \"Paid.\") };")]
-    [InlineData("On<Probe.Happened>", "public sealed record Happened(OrderId Id) : IDomainEvent; [Handle] static void Handle(Happened happened) { }")]
+    [InlineData("Get<Anyone>(\"/x\")", "public sealed record Request; static int Handle(Request request) => 1;")]
+    [InlineData("Get<Anyone>(\"/x\")", "public sealed record Request(int Page = 1, string? Search = null); static Task<string?> Handle(Request request, CancellationToken ct) => Task.FromResult<string?>(null);")]
+    [InlineData("Delete<Anyone>(\"/x\")", "public sealed record Request(Sku Sku); static void Handle(Request request) { }")]
+    [InlineData("Put<Anyone>(\"/x\")", "public sealed record Request(ValueList<Line> Lines, Line? One); static Task Handle(Request request, IQueryable<OrderRow> orders) => Task.CompletedTask;")]
+    [InlineData("Post<Anyone>(\"/x\")", "public sealed record Request(NonEmptyList<Line> Lines); static async Task<Decision<Order.Open>> Handle(Request request) { await Task.Yield(); return Order.Place(request.Lines); }")]
+    [InlineData("Post<Anyone>(\"/x\")", "public sealed record Request(OrderId Id); static Decision<Order> Handle(Request request, Order order) => order switch { Order.Open open => open.Add(new Line(Sku.Create(\"a\"), 1)).Then(o => (Decision<Order>)new Refused(\"no\", \"No.\")), Order.Paid => new Refused(\"paid\", \"Paid.\") };")]
+    [InlineData("On<Probe.Happened>", "public sealed record Happened(OrderId Id) : IDomainEvent; static void Handle(Happened happened) { }")]
     public void Features_of_every_shape_compile(string trigger, string members) =>
         GeneratorHarness.Run(Shop.Domain, $"namespace Shop; [{trigger}] public static partial class Probe {{ {members} }}").AssertClean();
 
@@ -146,11 +146,11 @@ public sealed class GeneratorTests
         const string wentAway = "public sealed record Went(OrderId Id) : IDomainEvent; ";
         string[] features =
         [
-            "[Get<Anyone>(\"/a\")] public static partial class A { public sealed record Request(int X); [Handle] static int Handle(Request r) => 1; }",
-            "[Post<Somebody>(\"/b\")] public static partial class B { public sealed record Request(int X); [Handle] static int Handle(Request r) => 1; }",
-            "[Job] public static partial class C { public sealed partial record Input(int X); [Handle] static void Handle(Input i) { } }",
-            wentAway + "[On<Went>] public static partial class D { [Handle] static void Handle(Went went) { } }",
-            "[Reacts<Went>] public static partial class E { [Handle] static void Handle(Went went) { } }",
+            "[Get<Anyone>(\"/a\")] public static partial class A { public sealed record Request(int X); static int Handle(Request r) => 1; }",
+            "[Post<Somebody>(\"/b\")] public static partial class B { public sealed record Request(int X); static int Handle(Request r) => 1; }",
+            "[Job] public static partial class C { public sealed partial record Input(int X); static void Handle(Input i) { } }",
+            wentAway + "[On<Went>] public static partial class D { static void Handle(Went went) { } }",
+            "[Reacts<Went>] public static partial class E { static void Handle(Went went) { } }",
         ];
         var sources = features.Select(f => "namespace Shop; " + f).Prepend(Shop.Domain).ToArray();
         var compilation = GeneratorHarness.Compile(sources);
@@ -169,7 +169,7 @@ public sealed class GeneratorTests
     public void A_specification_is_read_again_only_where_it_loads_something()
     {
         const string specification = "namespace Shop; public sealed record Seen(long Version) : ISpecification<OrderRow> { public System.Linq.Expressions.Expression<Func<OrderRow, bool>> Where => row => row.Version == Version; }";
-        const string feature = "namespace Shop; [Get<Anyone>(\"/find\")] public static partial class Find { public sealed record Request(long Version, OrderId Id); [Handle] static int Handle(Request r, [Load<Seen>] Order.Open x) => 1; }";
+        const string feature = "namespace Shop; [Get<Anyone>(\"/find\")] public static partial class Find { public sealed record Request(long Version, OrderId Id); static int Handle(Request r, [Load<Seen>] Order.Open x) => 1; }";
         var compilation = GeneratorHarness.Compile(Shop.Domain, Shop.PayOrder, feature, specification);
         var driver = GeneratorHarness.CreateDriver().RunGenerators(compilation, TestContext.Current.CancellationToken);
 
@@ -188,15 +188,15 @@ public sealed class GeneratorTests
     /// <summary>What documentation says; at run time the aggregate itself says whether it is new.</summary>
     [Theory]
     [InlineData("Request r", "Order.Place([])", true, true)]
-    [InlineData("Request r, [Load] Note note", "Order.Place([])", true, true)]
+    [InlineData("Request r, Note note", "Order.Place([])", true, true)]
     [InlineData("Request r, [Load<All>] Order.Paid? order", "Order.Place([])", true, false)]
     [InlineData("Request r, [Load<All>(Limit = 5)] IReadOnlyList<Order.Paid> orders", "Order.Place([])", true, false)]
     [InlineData("Request r, IRepository<Order> orders", "Order.Place([])", true, false)]
     [InlineData("Request r, IRepository<Note> notes", "Order.Place([])", true, true)]
-    [InlineData("Request r, [Load] Order.Open order", "Order.Place([])", true, false)]
-    [InlineData("Request r, [Load] Order.Open order", "Shop.Order.Place([])", true, false)]
-    [InlineData("Request r, [Load] Order.Open order", "order", false, false)]
-    [InlineData("Request r, [Load] Order.Open order", "New()", true, false)]
+    [InlineData("Request r, Order.Open order", "Order.Place([])", true, false)]
+    [InlineData("Request r, Order.Open order", "Shop.Order.Place([])", true, false)]
+    [InlineData("Request r, Order.Open order", "order", false, false)]
+    [InlineData("Request r, Order.Open order", "New()", true, false)]
     [InlineData("Request r, Orders orders", "Order.Place([])", true, false)]
     [InlineData("Request r, Notes notes, TimeProvider clock", "Order.Place([])", true, true)]
     public void Documentation_says_when_an_answer_can_be_a_new_aggregate(string parameters, string body, bool mayCreate, bool onlyCreates)
@@ -210,7 +210,7 @@ public sealed class GeneratorTests
             public sealed class Notes { public Task<Note?> FindAsync() => throw new NotSupportedException(); public OrderId Last() => throw new NotSupportedException(); }
             """;
 
-        var slice = GeneratorHarness.Run(Shop.Domain, more, $"namespace Shop; [Post<Anyone>(\"/make\")] public static partial class Make {{ public sealed record Request(OrderId Id, NoteId Note); [Handle] static Decision<Order.Open> Handle({parameters}) => {body}; {(body == "New()" ? "static Decision<Order.Open> New() => Order.Place([]);" : "")} }}")
+        var slice = GeneratorHarness.Run(Shop.Domain, more, $"namespace Shop; [Post<Anyone>(\"/make\")] public static partial class Make {{ public sealed record Request(OrderId Id, NoteId Note); static Decision<Order.Open> Handle({parameters}) => {body}; {(body == "New()" ? "static Decision<Order.Open> New() => Order.Place([]);" : "")} }}")
             .GeneratedTrees.Single(t => t.FilePath.EndsWith("Shop.Make.Slice.g.cs")).ToString();
 
         Assert.Equal(mayCreate, slice.Contains("CreatedType => typeof(global::Majal.CreatedId<global::Shop.OrderId>)"));

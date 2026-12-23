@@ -56,7 +56,13 @@ one program together with `tests/Majal.Tests/Docs/Shop.txt`, and a block labelle
   no route exists without a policy, so forgetting it is C#'s error CS0305. Several events, policies or modules go into one
   attribute as well, so read all type arguments (`TypesInMajal`, `FeatureModel.EventsOf`), never the first. A feature is found
   by any of `Targets.FeatureAttributes`, and `Majal.Anyone` by its symbol, never by its name.
-- **Business refusals are values** (`Refused` with a stable code); exceptions are for bugs and corrupt data.
+- **What can only mean one thing is not said.** The handler is the static method named `Handle` (`FeatureModel.IsHandler`), and an
+  aggregate that it takes is loaded (`IsLoaded`), so ask those two and never look for an attribute. A bare `[Load]` is MJ118.
+  `[Validate]` and `[Respond]` stay, as nobody would notice a misspelled name of something optional. A forgotten trigger is
+  told by its shape (`LooksLikeFeature`); a public `Handle` for an event may belong to Wolverine.
+- **The `DbContext` names the modules**, and `AddMajal` takes them from there. A host that names some runs only those.
+- **Business refusals are values** (`Refused` with a stable code); exceptions are for bugs and corrupt data. A call that returns
+  `Refused?` cannot be ignored (MJ114).
 - **Generated code is thin.** Behavior belongs in the runtime, where it can be read and debugged.
 - **Generators cannot see each other's output**, so each reads the user's source through the shared model. Models are
   equatable records of strings and other models, never symbols.
@@ -64,6 +70,9 @@ one program together with `tests/Majal.Tests/Docs/Shop.txt`, and a block labelle
   id. `[Load<T>]` fills it from the input by name and type (MJ318); the runtime adds the state, so it never says one itself. A
   list has a `Limit` (MJ319) and does not count for a policy, as an empty one would not ask it. An `IReadOnlyList<T>` is all or
   refused (`{name}_too_many`), a `Batch<T>` says whether there are more; nothing is cut off in silence.
+- **`IRepository<TAggregate>` has one type.** Finding is in extension methods, where C# takes the id's type from
+  `IAggregate<TId>` and the row's from `IStoredAs<TRow>`; a member could not tell. `ChangeAsync` refuses through
+  `SliceContext.AnswerFor` like every load.
 - **A repository finds what its unit of work has saved**, committed or not. `EfRepository` asks the database about the rest and
   checks changed rows itself with `RowCondition`, which has to mean what EF Core's SQL means, null included. A new kind of
   condition needs a line in `SpecificationTests.A_condition_means_the_same_before_the_commit_as_in_the_database`.

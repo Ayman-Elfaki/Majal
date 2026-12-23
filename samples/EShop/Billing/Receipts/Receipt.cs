@@ -32,7 +32,6 @@ public sealed partial record Receipt
 [On<OrderPaid>]
 public static partial class IssueReceipt
 {
-    [Handle]
     private static Decision<Receipt> Handle(OrderPaid paid) => Receipt.Issue(paid.Order, paid.Customer, paid.Amount);
 }
 
@@ -43,7 +42,6 @@ public static partial class ListReceipts
 
     public sealed record Item(ReceiptId Id, OrderId Order, Money Amount, DateTimeOffset At);
 
-    [Handle]
     private static Task<Answer<Page<Item>>> Handle(Request request, IQueryable<ReceiptRow> receipts, CancellationToken ct) =>
         receipts.ToPageAsync(request, r => new Item(r.Id, r.Order, r.Amount, r.CreatedAt), ct);
 }

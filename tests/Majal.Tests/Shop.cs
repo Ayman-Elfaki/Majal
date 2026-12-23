@@ -59,7 +59,7 @@ internal static class Shop
         {
             public sealed record Request(OrderId Id, PaymentId Payment);
 
-            [Handle] private static Decision<Order.Paid> Handle(Request request, [Load] Order.Open order) => order.Pay(request.Payment);
+            private static Decision<Order.Paid> Handle(Request request, Order.Open order) => order.Pay(request.Payment);
         }
         """;
 }

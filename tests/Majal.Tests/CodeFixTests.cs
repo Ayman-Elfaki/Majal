@@ -27,7 +27,7 @@ public sealed class CodeFixTests
     [Theory]
     [InlineData("[Aggregate] public sealed WORDrecord Note { public OrderId Id { get; private init; } }")]
     [InlineData("[Id] public readonly WORDrecord struct NoteId;")]
-    [InlineData("[Get<Anyone>(\"/x\")] public static WORDclass List { public sealed record Request; [Handle] static int Handle(Request request) => 1; }")]
+    [InlineData("[Get<Anyone>(\"/x\")] public static WORDclass List { public sealed record Request; static int Handle(Request request) => 1; }")]
     public async Task Types_are_made_partial(string type) =>
         Assert.Equal("namespace Shop; " + type.Replace("WORD", "partial "), await FixAsync("MJ150", "namespace Shop; " + type.Replace("WORD", "")));
 

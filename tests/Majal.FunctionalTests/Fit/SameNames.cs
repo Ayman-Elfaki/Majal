@@ -11,7 +11,6 @@ namespace Majal.FunctionalTests.Left
 
         public sealed record Item(int One);
 
-        [Handle]
         private static Page<Item> Handle(Request request) => new([], null, null);
     }
 
@@ -22,7 +21,6 @@ namespace Majal.FunctionalTests.Left
 
         public sealed record Item(int Two);
 
-        [Handle]
         private static Page<Item> Handle(Request request) => new([], null, null);
     }
 }
@@ -39,7 +37,6 @@ namespace Majal.FunctionalTests.Right
 
         public sealed record Item(int Three);
 
-        [Handle]
         private static Page<Item> Handle(Request request) => new([], null, null);
     }
 }

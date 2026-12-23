@@ -71,14 +71,12 @@ public sealed partial record Note
 [Reacts<BookLent>]
 public static partial class NoteLent
 {
-    [Handle]
     private static Decision<Note> Handle(BookLent lent) => Note.Write($"lent {lent.Loan.Value}");
 }
 
 [On<BookLate>]
 public static partial class NoteLate
 {
-    [Handle]
     private static Decision<Note> Handle(BookLate late) => Note.Write("late");
 }
 
@@ -87,7 +85,6 @@ public static partial class TakeNote
 {
     public sealed partial record Input(string Text);
 
-    [Handle]
     private static Decision<Note> Handle(Input input) => Note.Write(input.Text);
 }
 
@@ -107,7 +104,6 @@ public static partial class LendBook
         if (request.Weeks is < 1) yield return new Invalid("weeks", "weeks_range", "At least one.");
     }
 
-    [Handle]
     private static Decision<Loan.Out> Handle(Request request) => Loan.Lend(request.Title);
 }
 

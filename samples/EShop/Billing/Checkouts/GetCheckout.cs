@@ -11,7 +11,6 @@ public static partial class GetCheckout
 
     public sealed record Response(string State, Money Amount, DateTimeOffset PayBy);
 
-    [Handle]
     private static Task<Response?> Handle(Request request, IQueryable<CheckoutRow> checkouts, CancellationToken ct) => checkouts
         .Where(c => c.Id == request.Id)
         .Select(c => new Response(c.State, c.Amount, c.PayBy))

@@ -85,7 +85,6 @@ public sealed class Warehouse(IRepository<Stock> stocks, TimeProvider clock)
 [Reacts<OrderPlaced>]
 public static partial class TakeStock
 {
-    [Handle]
     private static Task<Refused?> Handle(OrderPlaced placed, Warehouse warehouse, CancellationToken ct) =>
         warehouse.MoveAsync(placed.Order, placed.Branch, placed.Items, isReturn: false, ct);
 }
@@ -93,7 +92,6 @@ public static partial class TakeStock
 [Reacts<OrderCanceled>]
 public static partial class ReturnStock
 {
-    [Handle]
     private static Task<Refused?> Handle(OrderCanceled canceled, Warehouse warehouse, CancellationToken ct) =>
         warehouse.MoveAsync(canceled.Order, canceled.Branch, canceled.Items, isReturn: true, ct);
 }

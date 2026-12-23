@@ -12,7 +12,6 @@ public static partial class ListProducts
 {
     public sealed record Request(string? Search = null) : PageRequest;
 
-    [Handle]
     private static Task<Answer<Page<ProductView>>> Handle(Request request, IQueryable<ProductRow> products, CancellationToken ct)
     {
         if (request.Search?.ToLowerInvariant() is { Length: > 0 } search) products = products.Where(p => p.Name.Value.ToLower().Contains(search) || p.Variants.Any(v => v.Sku.Value.ToLower().Contains(search)));
@@ -29,7 +28,6 @@ public static partial class ListDiscontinuedProducts
 
     public sealed record Item(ProductId Id, ProductName Name, DateTimeOffset At, string? By);
 
-    [Handle]
     private static Task<Answer<Page<Item>>> Handle(Request request, IQueryable<ProductRow> products, CancellationToken ct) =>
         products.IncludeHidden().InState<Product.Discontinued>().ToPageAsync(request,
             p => new Item(p.Id, p.Name, p.UpdatedAt, p.UpdatedBy), ct);
@@ -42,7 +40,6 @@ public static partial class ListMovements
 
     public sealed record Item(Sku Sku, MovementKind Kind, int Change, int InStock, DateTimeOffset At);
 
-    [Handle]
     private static Task<Answer<Page<Item>>> Handle(Request request, IQueryable<ProductRow> products, CancellationToken ct) =>
         products.IncludeHidden().Where(p => p.Id == request.Id).SelectMany(p => p.Movements)
             .ToPageAsync(request, m => new Item(m.Sku, m.Kind, m.Change, m.InStock, m.At), ct);
@@ -56,7 +53,6 @@ public static partial class ReportLowStock
 
     public sealed partial record Input;
 
-    [Handle]
     private static async Task Handle(Input input, IQueryable<ProductRow> products, ILogger<CatalogModule> logger, CancellationToken ct)
     {
         foreach (var sku in await products.SelectMany(p => p.Variants).Where(v => v.InStock < Low).OrderBy(v => v.Sku).Select(v => v.Sku).Take(100).ToListAsync(ct))

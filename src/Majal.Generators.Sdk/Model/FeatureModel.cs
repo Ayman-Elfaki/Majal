@@ -82,7 +82,7 @@ internal sealed record ResultModel(ResultKind Kind, bool IsAsync, string? State 
 /// <param name="Starts">Whether it calls a factory of an aggregate that it loads.</param>
 /// <param name="Finds">Whether a service can hand it an aggregate of the kind it answers with.</param>
 internal sealed record FeatureModel(
-    TypeShape Shape, TriggerKind Trigger, EquatableList<string> Usings, string InputType, EndpointModel? Endpoint, JobModel? Job, string Handler,
+    TypeShape Shape, TriggerKind Trigger, EquatableList<string> Usings, string InputType, EndpointModel? Endpoint, JobModel? Job,
     EquatableList<ArgumentModel> Arguments, ResultModel Result, string? Validator, string? Responder, string? ResponderType, bool Starts, bool Finds)
 {
     /// <summary>
@@ -117,6 +117,9 @@ internal sealed record FeatureModel(
         TriggerKind.Job => type.GetTypeMembers("Input").FirstOrDefault(),
         _ => trigger.AttributeClass!.TypeArguments[0] as INamedTypeSymbol,
     };
+
+    /// <summary>The method that does the work of a feature, found by its name.</summary>
+    public static bool IsHandler(IMethodSymbol method) => method is { Name: "Handle", IsStatic: true, MethodKind: MethodKind.Ordinary };
 
     /// <summary>What is wrong with a trigger on something that can be no feature.</summary>
     public static string? ProblemOfPlace(INamedTypeSymbol type) => IsFeature(type) && !type.IsStatic
@@ -153,7 +156,7 @@ internal sealed record FeatureModel(
             if (diagnostics.HasErrors) return null;
         }
 
-        var handlers = methods.Where(m => m.HasMajalAttribute("HandleAttribute")).ToList();
+        var handlers = methods.Where(IsHandler).ToList();
         if (handlers.Count != 1)
         {
             diagnostics.Add(MajalDiagnostics.NoHandler, symbol, symbol.Name);
@@ -174,7 +177,7 @@ internal sealed record FeatureModel(
             .OfType<UsingDirectiveSyntax>().Where(u => u.GlobalKeyword.IsKind(SyntaxKind.None)).Select(u => u.WithoutTrivia().NormalizeWhitespace().ToString()).Distinct();
 
         var responder = methods.FirstOrDefault(m => m.HasMajalAttribute("RespondAttribute") && Signatures.IsResponder(m, handler));
-        return new FeatureModel(TypeShape.From(symbol), trigger, new(usings), input.ToFullyQualifiedName(), endpoint, job, handler.Name, new(arguments),
+        return new FeatureModel(TypeShape.From(symbol), trigger, new(usings), input.ToFullyQualifiedName(), endpoint, job, new(arguments),
             ResultOf(handler.ReturnType),
             methods.FirstOrDefault(m => m.HasMajalAttribute("ValidateAttribute") && Signatures.IsValidator(m, input))?.Name,
             responder?.Name, responder is null ? null : NameOf(responder.ReturnType), CallsFactoryOfLoaded(symbol, handler, ct), HandsOverResult(handler));
@@ -183,7 +186,7 @@ internal sealed record FeatureModel(
     /// <summary>Whether the feature makes a new aggregate of a kind that it loads, going by the names in its source.</summary>
     private static bool CallsFactoryOfLoaded(INamedTypeSymbol feature, IMethodSymbol handler, CancellationToken ct)
     {
-        var factories = handler.Parameters.Select(p => p.MajalAttribute("LoadAttribute") is { } load ? AggregateOf(LoadedOf(p, load)) : null).OfType<INamedTypeSymbol>()
+        var factories = handler.Parameters.Where(IsLoaded).Select(p => AggregateOf(LoadedOf(p))).OfType<INamedTypeSymbol>()
             .SelectMany(a => a.GetMembers().OfType<IMethodSymbol>().Where(m => m.HasMajalAttribute("FactoryAttribute")).Select(m => (Aggregate: a.Name, m.Name))).ToList();
         return factories.Count > 0 && feature.DeclaringSyntaxReferences.SelectMany(r => r.GetSyntax(ct).DescendantNodes()).OfType<MemberAccessExpressionSyntax>()
             .Any(call => factories.Contains((call.Expression is MemberAccessExpressionSyntax inner ? inner.Name.Identifier.Text : call.Expression.ToString(), call.Name.Identifier.Text)));
@@ -193,7 +196,7 @@ internal sealed record FeatureModel(
     private static bool HandsOverResult(IMethodSymbol handler)
     {
         return AggregatesIn(handler.ReturnType).FirstOrDefault() is { } result && handler.Parameters
-            .Where(p => p.MajalAttribute("LoadAttribute") is null)
+            .Where(p => !IsLoaded(p))
             .SelectMany(p => p.Type.AllInterfaces.Prepend(p.Type))
             // What a repository finds comes from extension methods, which are no members of it.
             .SelectMany(t => Signatures.IsMajal(t, "IRepository") ? [t] : t.GetMembers().OfType<IMethodSymbol>().Select(m => m.ReturnType))
@@ -272,8 +275,8 @@ internal sealed record FeatureModel(
 
     private static ArgumentModel ArgumentOf(IParameterSymbol parameter, INamedTypeSymbol input, Diagnostics diagnostics, CancellationToken ct)
     {
-        if (parameter.MajalAttribute("LoadAttribute") is { } load)
-            return new ArgumentModel(ArgumentKind.Load, parameter.Name, LoadedOf(parameter, load).ToFullyQualifiedName(), LoadOf(parameter, load, input, diagnostics));
+        if (IsLoaded(parameter))
+            return new ArgumentModel(ArgumentKind.Load, parameter.Name, LoadedOf(parameter).ToFullyQualifiedName(), LoadOf(parameter, input, diagnostics));
         if (SymbolEqualityComparer.Default.Equals(parameter.Type, input))
             return new ArgumentModel(ArgumentKind.Input, parameter.Name, parameter.Type.ToFullyQualifiedName(), null);
         if (parameter.Type.ToDisplayString() == "System.Threading.CancellationToken")
@@ -282,29 +285,40 @@ internal sealed record FeatureModel(
         return new ArgumentModel(ArgumentKind.Service, parameter.Name, written ?? parameter.Type.ToFullyQualifiedName(), null);
     }
 
-    private static bool IsList(IParameterSymbol parameter, AttributeData load) =>
-        load.AttributeClass!.IsGenericType && (parameter.Type.OriginalDefinition.SpecialType == SpecialType.System_Collections_Generic_IReadOnlyList_T || Signatures.IsMajal(parameter.Type, "Batch"));
+    /// <summary>
+    /// Whether a handler gets this parameter by loading it. An aggregate can come from nowhere else, nor can several, which need a
+    /// specification: the container would have none, or give an empty list.
+    /// </summary>
+    private static bool IsLoaded(IParameterSymbol parameter) => parameter.HasMajalAttribute("LoadAttribute") || AggregateOf(parameter.Type) is not null
+        || parameter.Type.AllInterfaces.Concat([parameter.Type]).OfType<INamedTypeSymbol>()
+            .Any(i => i.OriginalDefinition.SpecialType == SpecialType.System_Collections_Generic_IEnumerable_T && AggregateOf(i.TypeArguments[0]) is not null);
+
+    private static bool IsBySpecification(AttributeData? load) => load?.AttributeClass is { IsGenericType: true };
+
+    private static bool IsList(IParameterSymbol parameter) =>
+        IsBySpecification(parameter.MajalAttribute("LoadAttribute")) && (parameter.Type.OriginalDefinition.SpecialType == SpecialType.System_Collections_Generic_IReadOnlyList_T || Signatures.IsMajal(parameter.Type, "Batch"));
 
     /// <summary>The aggregate or state that is loaded, also when it is a list of them.</summary>
-    private static ITypeSymbol LoadedOf(IParameterSymbol parameter, AttributeData load) =>
-        IsList(parameter, load) ? ((INamedTypeSymbol)parameter.Type).TypeArguments[0] : parameter.Type;
+    private static ITypeSymbol LoadedOf(IParameterSymbol parameter) =>
+        IsList(parameter) ? ((INamedTypeSymbol)parameter.Type).TypeArguments[0] : parameter.Type;
 
-    private static LoadModel? LoadOf(IParameterSymbol parameter, AttributeData load, INamedTypeSymbol input, Diagnostics diagnostics)
+    private static LoadModel? LoadOf(IParameterSymbol parameter, INamedTypeSymbol input, Diagnostics diagnostics)
     {
+        var load = parameter.MajalAttribute("LoadAttribute");
         if (parameter.GetAttributes().Count(a => Signatures.IsMajal(a.AttributeClass, "LoadAttribute")) > 1)
         {
             diagnostics.Add(MajalDiagnostics.UselessAttribute, parameter, "Load", parameter.Name, "once on a parameter");
             return null;
         }
 
-        var loaded = LoadedOf(parameter, load);
+        var loaded = LoadedOf(parameter);
         if (AggregateOf(loaded) is not { } aggregate || IdOf(aggregate) is not { } id)
         {
             diagnostics.Add(MajalDiagnostics.LoadType, parameter, parameter.Name);
             return null;
         }
 
-        string? Named(string name) => load.NamedArguments.FirstOrDefault(a => a.Key == name).Value.Value as string;
+        string? Named(string name) => load?.NamedArguments.FirstOrDefault(a => a.Key == name).Value.Value as string;
         var members = TypeFacts.StoredOf(input).ToList();
         var version = Named("Version");
         if (version is not null && !members.Any(p => p.Name == version && p.Type.WithNullableAnnotation(NullableAnnotation.NotAnnotated).ToDisplayString() is "long" or "long?"))
@@ -318,10 +332,10 @@ internal sealed record FeatureModel(
         LoadModel Model(bool isOptional, string? idMember, SpecificationModel? specification) =>
             new(aggregate.ToFullyQualifiedName(), id.ToFullyQualifiedName(), Names.Snake(aggregate.Name), state, version, isOptional, idMember, specification);
 
-        if (load.AttributeClass!.IsGenericType)
+        if (IsBySpecification(load))
         {
-            var limit = load.NamedArguments.FirstOrDefault(a => a.Key == "Limit").Value.Value as int?;
-            var isList = IsList(parameter, load);
+            var limit = load!.NamedArguments.FirstOrDefault(a => a.Key == "Limit").Value.Value as int?;
+            var isList = IsList(parameter);
             var problem = isList switch
             {
                 true when limit is null or < 1 => "a list needs a Limit of 1 or more, or it could be the whole table",

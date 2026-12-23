@@ -4,7 +4,7 @@ namespace Majal;
 
 /// <summary>
 /// A feature that runs in the background, on a <c>static partial class</c>: when <see cref="IJobs"/> is asked to, or on a schedule. A
-/// <c>partial record</c> named <c>Input</c> says what the job needs, and the <see cref="HandleAttribute"/> method does the work.
+/// <c>partial record</c> named <c>Input</c> says what the job needs, and the static <c>Handle</c> method does the work.
 /// </summary>
 /// <remarks>
 /// <para>A job runs as the application itself, in a unit of work of its own. It runs at least once, and in no particular

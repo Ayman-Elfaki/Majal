@@ -94,7 +94,6 @@ public static partial class BeginPayment
 {
     public sealed record Request(OnlinePaymentId Payment, int Minutes);
 
-    [Handle]
     private static Decision<OnlinePayment.Waiting> Handle(Request request, TimeProvider clock) =>
         OnlinePayment.Begin(request.Payment, clock.GetUtcNow().AddMinutes(request.Minutes), clock.GetUtcNow());
 }
@@ -106,7 +105,6 @@ public static partial class GetOnlinePayment
 
     public sealed record Response(string State, DateTimeOffset? Deadline);
 
-    [Handle]
     private static Response? Handle(Request request, IQueryable<OnlinePaymentRow> payments) =>
         payments.Where(p => p.Id == request.Payment).Select(p => new Response(p.State, p.Deadline)).FirstOrDefault();
 }
@@ -115,7 +113,6 @@ public static partial class GetOnlinePayment
 [On<GatewayCheckDue>]
 public static partial class AskGateway
 {
-    [Handle]
     private static async Task Handle(GatewayCheckDue due, IJobs jobs, Trouble trouble, IServiceProvider services)
     {
         await trouble.RunAsync("ask gateway", services);
@@ -128,8 +125,7 @@ public static partial class RecordAnswer
 {
     public sealed partial record Input(OnlinePaymentId Payment, GatewayAnswer Answer);
 
-    [Handle]
-    private static Decision<OnlinePayment> Handle(Input input, [Load] OnlinePayment payment) => payment.Record(input.Answer);
+    private static Decision<OnlinePayment> Handle(Input input, OnlinePayment payment) => payment.Record(input.Answer);
 }
 
 /// <summary>The gateway's own message.</summary>
@@ -138,6 +134,5 @@ public static partial class HearFromGateway
 {
     public sealed record Request(OnlinePaymentId Payment);
 
-    [Handle]
-    private static Decision<OnlinePayment> Handle(Request request, [Load] OnlinePayment payment) => payment.Record(GatewayAnswer.Paid);
+    private static Decision<OnlinePayment> Handle(Request request, OnlinePayment payment) => payment.Record(GatewayAnswer.Paid);
 }

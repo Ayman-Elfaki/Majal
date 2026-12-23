@@ -249,7 +249,7 @@ internal sealed class FeatureTemplate(FeatureModel model) : SourceTemplate
                 ArgumentKind.Cancellation => "cancellationToken",
                 _ => $"context.Service<{a.Type}>()",
             }));
-            var call = $"{(model.Result.IsAsync ? "await " : "")}{_feature}.{model.Handler}({arguments})";
+            var call = $"{(model.Result.IsAsync ? "await " : "")}{_feature}.Handle({arguments})";
             string Return(string value) => isAsync ? $"return {value};" : $"return global::System.Threading.Tasks.Task.FromResult<global::Majal.SliceResult>({value});";
             switch (model.Result.Kind)
             {

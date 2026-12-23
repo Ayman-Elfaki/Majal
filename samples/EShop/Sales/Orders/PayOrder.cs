@@ -8,7 +8,6 @@ public static partial class PayOrder
 {
     public sealed record Request(OrderId Id, PaymentId Payment, Money Amount, long? Version = null);
 
-    [Handle]
     private static Decision<Order.Paid> Handle(Request request, [Load(Version = nameof(Request.Version))] Order.Open order, TimeProvider clock) =>
         order.Pay(request.Payment, request.Amount, clock.GetUtcNow());
 

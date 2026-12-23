@@ -165,8 +165,7 @@ public sealed record CouponWithCode(CouponCode Code) : ISpecification<CouponRow>
 [Reacts<OrderPlaced>]
 public static partial class UseCoupon
 {
-    [Handle]
-    private static Decision<Coupon.Enabled>? Handle(OrderPlaced placed, [Load] Coupon.Enabled? coupon, IRepository<Redemption> redemptions, TimeProvider clock)
+    private static Decision<Coupon.Enabled>? Handle(OrderPlaced placed, Coupon.Enabled? coupon, IRepository<Redemption> redemptions, TimeProvider clock)
     {
         if (coupon is null) return null;
         // A reaction sees every branch, so this is not left to the scope.
@@ -195,7 +194,6 @@ public static partial class QuoteCoupon
 {
     public sealed record Request(CouponCode Code, Money Total);
 
-    [Handle]
     private static Quote Handle(Request request, [Load<CouponWithCode>] Coupon.Enabled coupon, Discounts discounts) =>
         new(discounts.Of(coupon, request.Total), coupon.Discount.Kind, null, coupon.Discount.AtMost);
 }
@@ -205,8 +203,7 @@ public static partial class DeleteCoupon
 {
     public sealed record Request(CouponId Id);
 
-    [Handle]
-    private static Decision<Coupon.Deleted> Handle(Request request, [Load] Coupon coupon) => coupon switch
+    private static Decision<Coupon.Deleted> Handle(Request request, Coupon coupon) => coupon switch
     {
         Coupon.Enabled enabled => enabled.Delete(),
         Coupon.Disabled disabled => disabled.Delete(),
@@ -219,6 +216,5 @@ public static partial class RestoreCoupon
 {
     public sealed record Request(CouponId Id);
 
-    [Handle]
-    private static Decision<Coupon.Disabled> Handle(Request request, [Load] Coupon.Deleted coupon) => coupon.Restore();
+    private static Decision<Coupon.Disabled> Handle(Request request, Coupon.Deleted coupon) => coupon.Restore();
 }

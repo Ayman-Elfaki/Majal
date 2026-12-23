@@ -8,7 +8,6 @@ public static partial class AddProduct
 {
     public sealed record Request(ProductName Name);
 
-    [Handle]
     private static Decision<Product.Listed> Handle(Request request) => Product.Create(request.Name);
 }
 
@@ -23,8 +22,7 @@ public static partial class AddVariant
 {
     public sealed record Request(ProductId Id, Sku Sku, ProductName Name, Money Price);
 
-    [Handle]
-    private static Decision<Product.Listed> Handle(Request request, [Load] Product.Listed product, [Load<OtherWithSku>] Product? other) =>
+    private static Decision<Product.Listed> Handle(Request request, Product.Listed product, [Load<OtherWithSku>] Product? other) =>
         other is null
             ? product.AddVariant(request.Sku, request.Name, request.Price)
             : new Refused("sku_taken", $"Another product has the SKU {request.Sku}.", RefusalKind.Conflict);
@@ -35,8 +33,7 @@ public static partial class ReceiveStock
 {
     public sealed record Request(ProductId Id, Sku Sku, Quantity Quantity);
 
-    [Handle]
-    private static Decision<Product.Listed> Handle(Request request, [Load] Product.Listed product, TimeProvider clock) =>
+    private static Decision<Product.Listed> Handle(Request request, Product.Listed product, TimeProvider clock) =>
         product.Receive(request.Sku, request.Quantity, clock.GetUtcNow());
 }
 
@@ -46,8 +43,7 @@ public static partial class DiscontinueProduct
 {
     public sealed record Request(ProductId Id);
 
-    [Handle]
-    private static Decision<Product.Discontinued> Handle(Request request, [Load] Product.Listed product) => product.Discontinue();
+    private static Decision<Product.Discontinued> Handle(Request request, Product.Listed product) => product.Discontinue();
 }
 
 [Post<IsManager>("/products/{id}/relist")]
@@ -55,6 +51,5 @@ public static partial class RelistProduct
 {
     public sealed record Request(ProductId Id);
 
-    [Handle]
-    private static Decision<Product.Listed> Handle(Request request, [Load] Product.Discontinued product) => product.Relist();
+    private static Decision<Product.Listed> Handle(Request request, Product.Discontinued product) => product.Relist();
 }

@@ -19,7 +19,7 @@ public sealed class StateAttribute(string name) : Attribute
     public string Name { get; } = name;
 
     /// <summary>
-    /// Leaves aggregates in this state out of queries, like deleted ones. Only a <c>[Load]</c> of exactly this state, a
+    /// Leaves aggregates in this state out of queries, like deleted ones. Only a feature that takes exactly this state, a
     /// repository and queries that say <c>IncludeHidden()</c> find them.
     /// </summary>
     public bool Hidden { get; set; }

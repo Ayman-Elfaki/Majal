@@ -108,7 +108,6 @@ public static partial class OrderRound
 {
     public sealed record Request(BranchId Branch, GuestName Guest);
 
-    [Handle]
     private static Decision<Tab.Open> Handle(Request request, [Load<TabOf>] Tab.Open? tab) => tab is null ? Tab.For(request.Branch, request.Guest) : tab.AddRound();
 
     [Respond]
@@ -120,7 +119,6 @@ public static partial class AddRound
 {
     public sealed record Request(BranchId Branch, GuestName Guest, long? Version = null);
 
-    [Handle]
     private static Decision<Tab.Open> Handle(Request request, [Load<TabOf>(Version = nameof(Request.Version))] Tab.Open tab) => tab.AddRound();
 }
 
@@ -129,8 +127,7 @@ public static partial class VoidTab
 {
     public sealed record Request(TabId Id);
 
-    [Handle]
-    private static Decision<Tab.Voided> Handle(Request request, [Load] Tab.Open tab) => tab.Void();
+    private static Decision<Tab.Voided> Handle(Request request, Tab.Open tab) => tab.Void();
 }
 
 /// <summary>As many events in one commit as there are tabs.</summary>
@@ -139,7 +136,6 @@ public static partial class VoidAll
 {
     public sealed record Request(BranchId Branch);
 
-    [Handle]
     private static Refused? Handle(Request request, [Load<TabsAt>(Limit = 10)] IReadOnlyList<Tab.Open> tabs, IRepository<Tab> repository)
     {
         foreach (var tab in tabs)
@@ -157,15 +153,13 @@ public static partial class StartOver
 {
     public sealed record Request(TabId Id);
 
-    [Handle]
-    private static Decision<Tab.Open> Handle(Request request, [Load] Tab.Open tab, IRepository<Tab> repository) =>
+    private static Decision<Tab.Open> Handle(Request request, Tab.Open tab, IRepository<Tab> repository) =>
         repository.Save(tab.Settle()).Then(_ => Tab.For(tab.Branch, tab.Guest));
 }
 
 [Reacts<TabVoided>]
 public static partial class CountVoided
 {
-    [Handle]
     private static Decision<Tally> Handle(TabVoided voided, [Load<TallyOf>] Tally? tally) => tally is null ? Tally.First(voided.Branch) : tally.Count();
 }
 
@@ -174,7 +168,6 @@ public static partial class RestoreTab
 {
     public sealed record Request(BranchId Branch, GuestName Guest);
 
-    [Handle]
     private static Decision<Tab.Open> Handle(Request request, [Load<TabOf>] Tab.Voided tab) => tab.Restore();
 }
 
@@ -184,7 +177,6 @@ public static partial class ShowTab
 {
     public sealed record Request(BranchId Branch, GuestName Guest);
 
-    [Handle]
     private static TabView Handle(Request request, [Load<TabOf>] Tab tab) => new(tab.Id, tab.Rounds);
 }
 
@@ -193,7 +185,6 @@ public static partial class ShowOwnTab
 {
     public sealed record Request;
 
-    [Handle]
     private static TabView Handle([Load<OwnTab>] Tab.Open tab) => new(tab.Id, tab.Rounds);
 }
 
@@ -203,8 +194,7 @@ public static partial class ListNextTo
 {
     public sealed record Request(TabId Id, BranchId Branch);
 
-    [Handle]
-    private static List<TabId> Handle(Request request, [Load] Tab.Open tab, [Load<TabsAt>(Limit = 3)] IReadOnlyList<Tab.Open> tabs) => [.. tabs.Where(t => t.Id != tab.Id).Select(t => t.Id)];
+    private static List<TabId> Handle(Request request, Tab.Open tab, [Load<TabsAt>(Limit = 3)] IReadOnlyList<Tab.Open> tabs) => [.. tabs.Where(t => t.Id != tab.Id).Select(t => t.Id)];
 }
 
 [Post<IsStaff>("/tabs/settle")]
@@ -212,7 +202,6 @@ public static partial class CloseBar
 {
     public sealed record Request(BranchId Branch);
 
-    [Handle]
     private static void Handle(Request request, IJobs jobs) => jobs.Enqueue(new SettleTabs.Input(request.Branch));
 }
 
@@ -222,7 +211,6 @@ public static partial class SettleTabs
 {
     public sealed partial record Input(BranchId Branch);
 
-    [Handle]
     private static Refused? Handle(Input input, [Load<TabsAt>(Limit = 2)] Batch<Tab.Open> tabs, IRepository<Tab> repository, IJobs jobs)
     {
         if (tabs.HasMore) jobs.Enqueue(input);

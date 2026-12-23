@@ -18,7 +18,6 @@ public static partial class PlaceOrder
             yield return new Invalid("lines", "sku_repeated", "Put each SKU on one line only.");
     }
 
-    [Handle]
     private static async Task<Decision<Order.Open>> Handle(Request request, Shelf shelf, ClaimsPrincipal user, CancellationToken ct)
     {
         var offers = await shelf.OffersAsync(request.Lines.Select(line => line.Sku), ct);

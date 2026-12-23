@@ -32,8 +32,7 @@ public static partial class PayOrder
 {
     public sealed record Request(OrderId Id, PaymentId Payment, Money Amount);
 
-    [Handle]
-    private static Decision<Order.Paid> Handle(Request request, [Load] Order.Open order) => order.Pay(request.Payment, request.Amount);
+    private static Decision<Order.Paid> Handle(Request request, Order.Open order) => order.Pay(request.Payment, request.Amount);
 }
 ```
 
@@ -242,7 +241,6 @@ public static partial class BuyBook
 {
     public sealed record Request(Title Title);
 
-    [Handle]
     private static Decision<Book.OnShelf> Handle(Request request) => Book.Buy(request.Title);
 }
 
@@ -251,8 +249,7 @@ public static partial class LendBook
 {
     public sealed record Request(BookId Id, string Reader);
 
-    [Handle]
-    private static Decision<Book.Lent> Handle(Request request, [Load] Book.OnShelf book, TimeProvider clock) =>
+    private static Decision<Book.Lent> Handle(Request request, Book.OnShelf book, TimeProvider clock) =>
         book.LendTo(request.Reader, DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime).AddDays(14));
 }
 
@@ -263,7 +260,6 @@ public static partial class ListBooks
 
     public sealed record Item(BookId Id, Title Title, string? Reader);
 
-    [Handle]
     private static async Task<IReadOnlyList<Item>> Handle(Request request, IQueryable<BookRow> books, CancellationToken ct) =>
         await books.OrderBy(b => b.Title).Select(b => new Item(b.Id, b.Title, b.Reader)).ToListAsync(ct);
 }
@@ -372,17 +368,19 @@ This project uses Majal 4 on .NET 11 and C# 15.
   Become.X(...), Stay(this with { ... }) or Refuse("code", "message"). Factories are [Factory] static, from Start.X(...).
 - Never throw for a business rule, and never look at a State property before a change: load the state you need.
 - Go on from the state a method returned. The one it was called on has not changed.
-- A feature is a public static partial class in one file, with one attribute that says when it runs and a static [Handle]
-  method: [Post<TPolicy>("/orders")] (or Get, Put, Delete) with a positional record Request, [Job] with a partial record
+- A feature is a public static partial class in one file, with one attribute that says when it runs and a static method
+  named Handle: [Post<TPolicy>("/orders")] (or Get, Put, Delete) with a positional record Request, [Job] with a partial record
   Input, or [Reacts<TEvent>] or [On<TEvent>]. Several policies go into one attribute, and Anyone makes an endpoint public.
-- Load aggregates with a [Load] parameter of the state the handler needs. Do not write controllers, DTO mappers,
-  repositories or SaveChanges calls.
+- An aggregate is loaded by taking it: Handle(Request request, Order.Open order), in the state the handler needs. [Load] is
+  only for [Load(Id = ..., Version = ...)]. Do not write controllers, DTO mappers, repositories or
+  SaveChanges calls. A service that changes an aggregate calls orders.ChangeAsync(id, (Order.Open order) => ..., ct).
 - Without an id, load with [Load<CouponWithCode>]: a record CouponWithCode(CouponCode Code) : ISpecification<CouponRow> whose
   Where is an expression. Its parameters are filled from the request by name and type. With a Limit, an
   IReadOnlyList<Coupon.Valid> is all of them (more are refused), and a Batch<Coupon.Valid> the first, with HasMore.
 - What may be there only once gets [Unique(nameof(Property), ...)] on the state or the aggregate. Checking first is not enough:
   two requests can come at the same moment. The second gets a 409.
-- Read with IQueryable<OrderRow>, a generated class. Never change a row.
+- Read with IQueryable<OrderRow>, a generated class. Never change a row. A list derives its Request from PageRequest and ends
+  with ToPageAsync(request, ...).
 - What follows from a change is another feature: [Reacts<TEvent>] runs in the same transaction, [On<TEvent>] after the commit.
 - Modules use only [Exposed] types of modules they have [DependsOn<T>].
 - Test aggregates with Given.That(...).When(...), and features with TestApp from Majal.Testing.
@@ -592,7 +590,7 @@ public closed partial record Coupon
 }
 ```
 
-A `[Load] Coupon.Deleted` still finds it, as does a repository, and queries that say
+A feature that takes a `Coupon.Deleted` still finds it, as does a repository, and queries that say
 [`IncludeHidden()`](https://ayman-elfaki.github.io/Majal/infrastructure/queries).
 
 Something that depends on the time is no state. An expired coupon has not changed; the clock has. Compute it from a date.
@@ -947,7 +945,6 @@ public sealed partial record Points
 [Reacts<OrderPaid>]
 public static partial class EarnPoints
 {
-    [Handle]
     private static Decision<Points> Handle(OrderPaid paid) => Points.Earn(paid.Order, paid.Amount);
 }
 
@@ -960,7 +957,6 @@ public interface IMailer
 [On<OrderPaid>]
 public static partial class ThankForPayment
 {
-    [Handle]
     private static Task Handle(OrderPaid paid, IMailer mailer, CancellationToken ct) => mailer.SendAsync($"Thank you for {paid.Amount}!", ct);
 }
 ```
@@ -1133,8 +1129,7 @@ public static partial class ChangeAddress
         if (request.Address.City == "") yield return new Invalid("address.city", "required", "Which city?");
     }
 
-    [Handle]
-    private static Decision<Subscription> Handle(Request request, [Load] Subscription subscription) => subscription.MoveTo(request.Address);
+    private static Decision<Subscription> Handle(Request request, Subscription subscription) => subscription.MoveTo(request.Address);
 }
 ```
 
@@ -1148,7 +1143,7 @@ The order is the same for all, and it is not yours to change:
 1. **Authorize.** The [policies](https://ayman-elfaki.github.io/Majal/application/policies) that need only the user.
 2. **Read and validate.** Every field is read and every value object made, then `[Validate]` runs. All errors come back together.
 3. **Behaviors** of your own begin. They end after step 7.
-4. **Load** what is marked `[Load]` or `[Load<TSpecification>]`. Policies about the aggregate are asked now.
+4. **Load** the aggregates that the handler takes. Policies about the aggregate are asked now.
 5. **Handle.**
 6. **Save** the decision and run the [reactions](https://ayman-elfaki.github.io/Majal/domain/events) to its events, and to theirs.
 7. **Commit**, everything in one transaction.
@@ -1158,9 +1153,9 @@ A refusal at any point ends it, and nothing is saved.
 
 ## Handlers
 
-A handler is a static method marked `[Handle]`. It takes the request or input, and whatever else it needs:
+A handler is the static method named `Handle`. It takes the request or input, and whatever else it needs:
 
-- `[Load]` parameters, see below
+- aggregates, which are loaded, see below
 - services from the container, `IRepository<TAggregate>` and `IQueryable<OrderRow>` among them
 - `TimeProvider`, `ClaimsPrincipal` for the user, `CancellationToken`
 
@@ -1181,8 +1176,8 @@ test.
 
 ## Loading
 
-`[Load]` finds the aggregate by the property of the request that has its id type. The type of the parameter says what you
-need:
+A parameter that is an aggregate, or a state of one, is loaded by the property of the request that has its id type. Its type says
+what you need. `[Load]` says more, if there is more to say:
 
 ```csharp [Loading.cs]
 [Post<IsCashier>("/orders/{into}/merge")]
@@ -1190,7 +1185,6 @@ public static partial class MergeOrders
 {
     public sealed record Request(OrderId Into, OrderId From, long? Version = null);
 
-    [Handle]
     private static Decision<Order.Open> Handle(
         Request request,
         [Load(Id = nameof(Request.Into), Version = nameof(Request.Version))] Order.Open into,
@@ -1200,12 +1194,12 @@ public static partial class MergeOrders
 
 - `Order.Open` refuses an order in another state with `order_not_open`, a conflict.
 - `Order` takes it in any state.
-- `Id` names the property, when several have the type.
-- `Version` names a property with the version that the client saw. If the order has changed since, that is a conflict. Without
+- `[Load(Id = ...)]` names the property, when several have the type.
+- `[Load(Version = ...)]` names a property with the version that the client saw. If the order has changed since, that is a conflict. Without
   one, only changes during the request itself are noticed.
 - When the id is optional, the parameter has to be too, and is `null` without an id.
 
-What is not known by its id is loaded by a [specification](https://ayman-elfaki.github.io/Majal/application/specifications), one or a whole list of them.
+What is not known by its id is loaded with `[Load<TSpecification>]` by a [specification](https://ayman-elfaki.github.io/Majal/application/specifications), one or a whole list of them.
 
 ## Changing several aggregates
 
@@ -1220,8 +1214,7 @@ public static partial class SplitOrder
 {
     public sealed record Request(OrderId Id);
 
-    [Handle]
-    private static Decision<Order.Open> Handle(Request request, [Load] Order.Open order, IRepository<Order> orders) =>
+    private static Decision<Order.Open> Handle(Request request, Order.Open order, IRepository<Order> orders) =>
         orders.Save(order.Cancel("Split in two")).Then(_ => Order.Place(order.Address, order.Lines));
 }
 ```
@@ -1270,7 +1263,6 @@ public static partial class RedeemCoupon
 {
     public sealed record Request(CouponCode Code);
 
-    [Handle]
     private static Decision<Coupon.Used> Handle(Request request, [Load<CouponWithCode>] Coupon.Valid coupon) => coupon.Use();
 }
 ```
@@ -1326,7 +1318,6 @@ public static partial class CheckCoupon
 {
     public sealed record Request(string Text);
 
-    [Handle]
     private static bool Handle(Request request, [Load<CouponWithCode>] Coupon coupon) => true; // MJ318: the input has no 'Code' for it
 }
 ```
@@ -1337,7 +1328,7 @@ public static partial class CheckCoupon
 
 ## One
 
-The type of the parameter says what you need, as with a plain [`[Load]`](https://ayman-elfaki.github.io/Majal/application/features#loading):
+The type of the parameter says what you need, as when it is [loaded by its id](https://ayman-elfaki.github.io/Majal/application/features#loading):
 
 | There is | `Coupon.Valid coupon` | `Coupon.Valid? coupon` |
 | --- | --- | --- |
@@ -1355,8 +1346,8 @@ client which: 201 with the id for a new one, 204 for one that was there. Give it
 id either way. Put `[Unique]` on the state as well: two requests at the same moment can both find none, and then only one of
 them can start it.
 
-[Policies](https://ayman-elfaki.github.io/Majal/application/policies) about the aggregate are asked before its state is given away. `Version` works as with a plain
-`[Load]`.
+[Policies](https://ayman-elfaki.github.io/Majal/application/policies) about the aggregate are asked before its state is given away. `Version` works as in a
+`[Load]` without a specification.
 
 ## Several
 
@@ -1373,7 +1364,6 @@ public static partial class WithdrawCoupons
 {
     public sealed record Request(CustomerId Customer);
 
-    [Handle]
     private static Refused? Handle(Request request, [Load<CouponsOf>(Limit = 100)] IReadOnlyList<Coupon.Valid> coupons, IRepository<Coupon> repository)
     {
         foreach (var coupon in coupons)
@@ -1405,7 +1395,6 @@ public static partial class WithdrawAllCoupons
 {
     public sealed partial record Input(CustomerId Customer);
 
-    [Handle]
     private static Refused? Handle(Input input, [Load<CouponsOf>(Limit = 100)] Batch<Coupon.Valid> coupons, IRepository<Coupon> repository, IJobs jobs)
     {
         foreach (var coupon in coupons)
@@ -1448,7 +1437,7 @@ These return aggregates in any state. `ListAsync` returns a `Batch<T>` too, so l
 
 ## What the same commit has changed
 
-A repository and `[Load]` also find what this commit has added or changed and not stored yet, as it is now. So when two events of
+A repository and a handler also find what this commit has added or changed and not stored yet, as it is now. So when two events of
 one commit each look for "the open one" and start it if there is none, the second finds what the first has started.
 
 The database does not know of those changes, so the condition is checked on them in memory:
@@ -1482,7 +1471,6 @@ public static partial class GetOrder
 
     public sealed record Response(OrderId Id, string State, IReadOnlyList<OrderLine>? Lines);
 
-    [Handle]
     private static Task<Response?> Handle(Request request, IQueryable<OrderRow> orders, CancellationToken ct) => orders
         .Where(o => o.Id == request.Id)
         .Select(o => new Response(o.Id, o.State, o.Lines))
@@ -1549,8 +1537,7 @@ public static partial class PayOrder
 {
     public sealed record Request(OrderId Id, PaymentId Payment, Money Amount);
 
-    [Handle]
-    private static Decision<Order.Paid> Handle(Request request, [Load] Order.Open order) => order.Pay(request.Payment, request.Amount);
+    private static Decision<Order.Paid> Handle(Request request, Order.Open order) => order.Pay(request.Payment, request.Amount);
 
     public sealed record Response(OrderId Id, long Version);
 
@@ -1654,8 +1641,7 @@ public static partial class ReturnTicket
 {
     public sealed record Request(TicketId Id);
 
-    [Handle]
-    private static Decision<Ticket.Returned> Handle(Request request, [Load] Ticket.Valid ticket) => ticket.Return();
+    private static Decision<Ticket.Returned> Handle(Request request, Ticket.Valid ticket) => ticket.Return();
 }
 ```
 
@@ -1772,15 +1758,13 @@ public static partial class RemindCustomer
 {
     public sealed partial record Input(OrderId Id);
 
-    [Handle]
-    private static Task Handle(Input input, [Load] Order.Open order, IMailer mailer, CancellationToken ct) =>
+    private static Task Handle(Input input, Order.Open order, IMailer mailer, CancellationToken ct) =>
         mailer.SendAsync(order.Id, "Your order is waiting.", ct);
 }
 
 [Reacts<OrderPlaced>]
 public static partial class ScheduleReminder
 {
-    [Handle]
     private static void Handle(OrderPlaced placed, IJobs jobs) => jobs.Schedule(new RemindCustomer.Input(placed.Order), TimeSpan.FromHours(1));
 }
 ```
@@ -1799,7 +1783,6 @@ public static partial class CloseDay
 {
     public sealed partial record Input;
 
-    [Handle]
     private static void Handle(Input input, ILogger<Input> logger) => logger.LogInformation("Another day done.");
 }
 ```
@@ -1873,8 +1856,7 @@ public sealed record CheckoutExpired(OrderId Order) : IDomainEvent;
 [On<CheckoutExpired>]
 public static partial class CancelUnpaidOrder
 {
-    [Handle]
-    private static Decision<Order.Cancelled> Handle(CheckoutExpired expired, [Load] Order.Open order) => order.Cancel("It was not paid in time.");
+    private static Decision<Order.Cancelled> Handle(CheckoutExpired expired, Order.Open order) => order.Cancel("It was not paid in time.");
 }
 ```
 
@@ -1948,7 +1930,6 @@ public interface IPaymentGateway
 [On<CaptureDue>]
 public static partial class CapturePayment
 {
-    [Handle]
     private static async Task Handle(CaptureDue due, IPaymentGateway gateway, IJobs jobs, CancellationToken ct) =>
         jobs.Enqueue(new RecordCapture.Input(due.Order, await gateway.CaptureAsync(due.Payment, ct)));
 }
@@ -1958,8 +1939,7 @@ public static partial class RecordCapture
 {
     public sealed partial record Input(OrderId Id, bool IsCaptured);
 
-    [Handle]
-    private static Decision<Capture> Handle(Input input, [Load] Capture capture) => capture.Record(input.IsCaptured);
+    private static Decision<Capture> Handle(Input input, Capture capture) => capture.Record(input.IsCaptured);
 }
 
 [Workflow]
@@ -2145,7 +2125,6 @@ public static partial class OrdersInCity
 
     public sealed record Item(OrderId Id, string State, IReadOnlyList<OrderLine>? Lines);
 
-    [Handle]
     private static async Task<IReadOnlyList<Item>> Handle(Request request, IQueryable<OrderRow> orders, CancellationToken ct) => await orders
         .Where(o => o.Address.City == request.City)
         .OrderByDescending(o => o.Id)
@@ -2195,7 +2174,6 @@ public static partial class ListOrders
 
     public sealed record Item(OrderId Id, string State, string City);
 
-    [Handle]
     private static Task<Answer<Page<Item>>> Handle(Request request, IQueryable<OrderRow> orders, CancellationToken ct) => orders
         .Where(o => request.State == null || o.State == request.State)
         .ToPageAsync(request, o => new Item(o.Id, o.State, o.Address.City), ct);
@@ -2267,7 +2245,7 @@ public sealed class OwnBranch(ICaller caller) : IScope<BranchId>
 From now on, for bookings and every other aggregate with a `[ScopeKey]` of type `BranchId`:
 
 - Queries return only what is in the scope.
-- A `[Load]` or a repository finds nothing outside it. The answer is 404, and not 403: for this caller there is no such booking.
+- A feature or a repository finds nothing outside it. The answer is 404, and not 403: for this caller there is no such booking.
 - Saving something outside it is refused, so nobody makes a booking for another branch.
 
 `Scope<BranchId>.Only()` without any is a scope in which there is nothing.
@@ -2445,8 +2423,7 @@ public static partial class CancelOrder
 {
     public sealed record Request(OrderId Id, string? Reason);
 
-    [Handle]
-    private static Decision<Order.Cancelled> Handle(Request request, [Load] Order.Open order) => order.Cancel(request.Reason);
+    private static Decision<Order.Cancelled> Handle(Request request, Order.Open order) => order.Cancel(request.Reason);
 }
 
 public sealed class CancelOrderTests
@@ -2499,14 +2476,12 @@ public static partial class Remind
 {
     public sealed partial record Input(OrderId Id);
 
-    [Handle]
-    private static Task Handle(Input input, [Load] Order.Open order, IMailer mailer, CancellationToken ct) => mailer.SendAsync(order.Id, ct);
+    private static Task Handle(Input input, Order.Open order, IMailer mailer, CancellationToken ct) => mailer.SendAsync(order.Id, ct);
 }
 
 [Reacts<OrderPlaced>]
 public static partial class ScheduleReminder
 {
-    [Handle]
     private static void Handle(OrderPlaced placed, IJobs jobs) => jobs.Schedule(new Remind.Input(placed.Order), TimeSpan.FromHours(1));
 }
 
@@ -2634,7 +2609,8 @@ Source: https://github.com/Ayman-Elfaki/Majal/blob/main/docs/content/5.reference
 
 ## Features
 
-One of the first four makes a `static partial class` a [feature](https://ayman-elfaki.github.io/Majal/application/features):
+One of the first four makes a `static partial class` a [feature](https://ayman-elfaki.github.io/Majal/application/features), whose static method `Handle` does the
+work:
 
 | Attribute | On | |
 | --- | --- | --- |
@@ -2643,9 +2619,8 @@ One of the first four makes a `static partial class` a [feature](https://ayman-e
 | `[Reacts<TEvent>]` | Class, or step of a workflow | Follows an [event](https://ayman-elfaki.github.io/Majal/domain/events) before the commit |
 | `[On<TEvent>]` | Class, or step of a workflow | Follows an event after the commit |
 | `[Validate]` | Static method that returns `IEnumerable<Invalid>` | Checks across fields |
-| `[Handle]` | Static method | Does the work |
 | `[Respond]` | Static method that takes the saved state | Makes the answer |
-| `[Load]` | Parameter of a handler | [Loads](https://ayman-elfaki.github.io/Majal/application/features#loading) an aggregate. `Id` and `Version` name properties of the request |
+| `[Load]` | Aggregate that a handler takes | Says how to [load](https://ayman-elfaki.github.io/Majal/application/features#loading) it, which happens without it too. `Id` and `Version` name properties of the request |
 | `[Load<TSpecification>]` | Parameter of a handler | Loads what a [specification](https://ayman-elfaki.github.io/Majal/application/specifications) means: one, or with a `Limit` all as an `IReadOnlyList<T>` or the first as a `Batch<T>` |
 
 ## Workflows
@@ -2734,7 +2709,7 @@ For maintenance that really has to write rows in bulk, suppress `MJ116` at that 
 | Rule | Says | Because |
 | --- | --- | --- |
 | `MJ300` | Feature has no single handler | It does one thing |
-| `MJ302` | `[Load]` needs an aggregate | Nothing else can be loaded |
+| `MJ302` | This cannot be loaded | Only an aggregate can, or several by a specification |
 | `MJ303` | Cannot tell which id to load | There is none, or several |
 | `MJ304` | Request must be a positional record | Its parameters are the fields, with those of `PageRequest` when it derives from that |
 | `MJ305` | GET changes something | Nothing would be saved |

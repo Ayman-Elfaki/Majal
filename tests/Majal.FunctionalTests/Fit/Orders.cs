@@ -91,8 +91,7 @@ public static partial class NoteOrder
 {
     public sealed record Request(OrderId Id, string? Notes);
 
-    [Handle]
-    private static Decision<Order> Handle(Request request, [Load] Order order) => order.Note(request.Notes);
+    private static Decision<Order> Handle(Request request, Order order) => order.Note(request.Notes);
 }
 
 [Post<OwnsOrder, IsStaff>("/orders/{id}/cancel")]
@@ -100,8 +99,7 @@ public static partial class CancelOrder
 {
     public sealed record Request(OrderId Id);
 
-    [Handle]
-    private static Decision<Order.Canceled> Handle(Request request, [Load] Order.Open order) => order.Cancel();
+    private static Decision<Order.Canceled> Handle(Request request, Order.Open order) => order.Cancel();
 }
 
 /// <summary>Numbers invoices; somebody else's job, so a port.</summary>
@@ -121,7 +119,6 @@ public static partial class PlaceOrder
 {
     public sealed record Request(BranchId Branch, CustomerId? Customer, CouponId? Coupon, EntityList<OrderItem> Items);
 
-    [Handle]
     private static Decision<Order.Open> Handle(Request request, IInvoicing invoicing) =>
         Order.Place(request.Branch, request.Customer, invoicing.Next(), request.Coupon, request.Items);
 }
@@ -133,7 +130,6 @@ public static partial class ListOrders
 {
     public sealed record Request : PageRequest;
 
-    [Handle]
     private static Task<Answer<Page<OrderView>>> Handle(Request request, IQueryable<OrderRow> orders, CancellationToken ct) =>
         orders.ToPageAsync(request, o => o.Ascending(row => row.CreatedAt),
             row => new OrderView(row.Id, row.State, row.Items.Count, row.CreatedAt), ct);

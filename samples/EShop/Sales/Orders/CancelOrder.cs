@@ -8,6 +8,5 @@ public static partial class CancelOrder
 {
     public sealed record Request(OrderId Id, string? Reason);
 
-    [Handle]
-    private static Decision<Order.Cancelled> Handle(Request request, [Load] Order.Open order) => order.Cancel(request.Reason);
+    private static Decision<Order.Cancelled> Handle(Request request, Order.Open order) => order.Cancel(request.Reason);
 }

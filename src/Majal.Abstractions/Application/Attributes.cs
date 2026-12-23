@@ -35,7 +35,7 @@ public sealed class DependsOnAttribute<TModule1, TModule2, TModule3, TModule4> :
 
 /// <summary>
 /// A feature that runs over HTTP, on a <c>static partial class</c>: a self-contained slice with a record named <c>Request</c>, input
-/// checks and a <see cref="HandleAttribute"/> method. The attribute also says who may send the request, as an endpoint that says
+/// checks and a static <c>Handle</c> method. The attribute also says who may send the request, as an endpoint that says
 /// nothing about it should not exist.
 /// </summary>
 /// <remarks>
@@ -115,21 +115,14 @@ public sealed class DeleteAttribute<TPolicy1, TPolicy2, TPolicy3>(string route) 
 [AttributeUsage(AttributeTargets.Method)]
 public sealed class ValidateAttribute : Attribute;
 
-/// <summary>
-/// The static method that does the work of a feature. Returning a <see cref="Decision{T}"/> saves the new state and
-/// publishes its events; anything else is the response.
-/// </summary>
-[AttributeUsage(AttributeTargets.Method)]
-public sealed class HandleAttribute : Attribute;
-
 /// <summary>A static method that makes the response from the saved state of a feature that returns a decision.</summary>
 [AttributeUsage(AttributeTargets.Method)]
 public sealed class RespondAttribute : Attribute;
 
 /// <summary>
 /// Runs when a <typeparamref name="TEvent"/> was raised, before the commit and in the same transaction. A refusal refuses everything
-/// the slice did. On a <c>static partial class</c> it makes a feature for one event, whose <see cref="HandleAttribute"/> method does
-/// the work. On a method it makes a step of a <see cref="WorkflowAttribute">workflow</see>, and can name several events.
+/// the slice did. On a <c>static partial class</c> it makes a feature for one event, whose <c>Handle</c> method does the
+/// work. On a method it makes a step of a <see cref="WorkflowAttribute">workflow</see>, and can name several events.
 /// </summary>
 /// <remarks>
 /// What follows from an event is the application's own doing, so a reaction sees and changes aggregates outside the caller's
@@ -178,7 +171,7 @@ public sealed class ReactsAttribute<TEvent1, TEvent2, TEvent3, TEvent4> : Attrib
 
 /// <summary>
 /// Runs after a <typeparamref name="TEvent"/> was committed, in the background. On a <c>static partial class</c> it makes a feature for
-/// one event, whose <see cref="HandleAttribute"/> method does the work. On a method it makes a step of a
+/// one event, whose <c>Handle</c> method does the work. On a method it makes a step of a
 /// <see cref="WorkflowAttribute">workflow</see>, and can name several events.
 /// </summary>
 /// <remarks>
@@ -228,8 +221,9 @@ public sealed class OnAttribute<TEvent1, TEvent2, TEvent3, TEvent4> : Attribute
 }
 
 /// <summary>
-/// Loads the aggregate before the handler runs. Declaring the parameter as one state refuses the aggregate in any other. When
-/// the id is optional the parameter has to be too, and it is <see langword="null"/> without an id.
+/// Says more about an aggregate that a <c>Handle</c> method takes. It is loaded before the handler runs, with or without this
+/// attribute. A parameter of one state refuses the aggregate in any other. When the id is optional the parameter has to be too,
+/// and it is <see langword="null"/> without an id.
 /// </summary>
 [AttributeUsage(AttributeTargets.Parameter)]
 public sealed class LoadAttribute : Attribute

@@ -113,7 +113,6 @@ public closed partial record Tracking
 [On<TrackingNoted>]
 public static partial class NoteTracking
 {
-    [Handle]
     private static async Task<Decision<Note>> Handle(TrackingNoted noted, Trouble trouble, IServiceProvider services)
     {
         await trouble.RunAsync(noted.Text, services);
@@ -126,7 +125,6 @@ public static partial class BookShipment
 {
     public sealed record Request(ShipmentId Shipment, string Plan, bool Refuse = false);
 
-    [Handle]
     private static async Task<Decision<Shipment.Booked>> Handle(Request request, Trouble trouble, IServiceProvider services)
     {
         await trouble.RunAsync($"book {request.Plan}", services);
@@ -140,8 +138,7 @@ public static partial class BookAgain
 {
     public sealed record Request(ShipmentId Shipment);
 
-    [Handle]
-    private static Decision<Shipment.Booked> Handle(Request request, [Load] Shipment.Booked shipment) =>
+    private static Decision<Shipment.Booked> Handle(Request request, Shipment.Booked shipment) =>
         shipment.BookAgain();
 }
 
@@ -150,8 +147,7 @@ public static partial class ArriveShipment
 {
     public sealed record Request(ShipmentId Shipment);
 
-    [Handle]
-    private static Decision<Shipment.Done> Handle(Request request, [Load] Shipment.Booked shipment) => shipment.Arrive();
+    private static Decision<Shipment.Done> Handle(Request request, Shipment.Booked shipment) => shipment.Arrive();
 }
 
 [Post<Anyone>("/shipments/{shipment}/call-off")]
@@ -159,8 +155,7 @@ public static partial class CallOffShipment
 {
     public sealed record Request(ShipmentId Shipment);
 
-    [Handle]
-    private static async Task<Decision<Shipment.CalledOff>> Handle(Request request, [Load] Shipment.Booked shipment, Trouble trouble, IServiceProvider services)
+    private static async Task<Decision<Shipment.CalledOff>> Handle(Request request, Shipment.Booked shipment, Trouble trouble, IServiceProvider services)
     {
         await trouble.RunAsync("call off", services);
         return shipment.CallOff();

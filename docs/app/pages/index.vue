@@ -65,8 +65,7 @@ public static partial class PayOrder
 {
     public sealed record Request(OrderId Id, PaymentId Payment, Money Amount);
 
-    [Handle]
-    private static Decision<Order.Paid> Handle(Request request, [Load] Order.Open order) =>
+    private static Decision<Order.Paid> Handle(Request request, Order.Open order) =>
         order.Pay(request.Payment, request.Amount);
 }
 

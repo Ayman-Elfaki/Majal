@@ -172,11 +172,19 @@ public sealed class DeclarationAnalyzer : DiagnosticAnalyzer
         }
 
         // Nothing would ever run it, and nobody would notice. A trigger that is only in the wrong place, or that C# does not accept, is reported already.
-        if (triggers.Count == 0 && type.Own<IMethodSymbol>().Any(m => m.HasMajalAttribute("HandleAttribute"))
+        if (triggers.Count == 0 && type.IsStatic && type.Own<IMethodSymbol>().Any(m => FeatureModel.IsHandler(m) && LooksLikeFeature(type, m))
             && !type.GetTypeMembers().Any(FeatureModel.IsFeature) && !type.GetAttributes().Any(a => a.AttributeClass is null or { TypeKind: TypeKind.Error })
             && !type.GetMembers().Any(m => FeatureModel.EventsOf(m).Any()))
             context.Report(MajalDiagnostics.FeatureShape, type, type.Name, "nothing starts it; put [Get<TPolicy>], [Post<TPolicy>], [Put<TPolicy>], [Delete<TPolicy>], [Job], [On<TEvent>] or [Reacts<TEvent>] on it");
     }
+
+    /// <summary>
+    /// Whether a class with this method can only be meant as a feature. Something else may call a public one, like Wolverine, which
+    /// finds its handlers by the same name.
+    /// </summary>
+    private static bool LooksLikeFeature(INamedTypeSymbol type, IMethodSymbol handler) =>
+        type.GetTypeMembers().Any(t => t.Name is "Request" or "Input") || handler.Parameters.Any(p => p.HasMajalAttribute("LoadAttribute"))
+        || (handler.DeclaredAccessibility != Accessibility.Public && handler.Parameters.Any(p => p.Type.AllInterfaces.Any(i => Signatures.IsMajal(i, "IDomainEvent"))));
 
     private static void CheckFeature(SymbolAnalysisContext context, INamedTypeSymbol type, Contents contents)
     {
@@ -247,7 +255,7 @@ public sealed class DeclarationAnalyzer : DiagnosticAnalyzer
                 "InvariantAttribute" => (isAggregate || isEntity, "in an [Aggregate], its states or an [Entity]", Signatures.IsInvariant(method), "an instance method without parameters that returns 'Refused?'"),
                 "RuleAttribute" => (value is not null, "in a value object", value is null || Signatures.IsRule(method, value), "a static method that takes the raw value and returns 'Refused?'"),
                 "NormalizeAttribute" => (value is not null, "in a value object", value is null || Signatures.IsNormalizer(method, value), "a static method that takes the raw value and returns it cleaned"),
-                "OnAttribute" or "ReactsAttribute" => (isInWorkflow, "on a step of a [Workflow]; for a feature it goes on the class, and [Handle] on the method", true, ""),
+                "OnAttribute" or "ReactsAttribute" => (isInWorkflow, "on a step of a [Workflow]; for a feature it goes on the class", true, ""),
                 "TimeoutAttribute" => (isInWorkflow && type.HasMajalAttribute("StateAttribute"), "in a state of a [Workflow]", true, ""),
                 "ValidateAttribute" => (isFeature, "in a feature with an endpoint", RequestOf(type) is not { } request || Signatures.IsValidator(method, request), "a static method that takes the request and returns 'IEnumerable<Invalid>'"),
                 "RespondAttribute" => (isFeature, "in a feature", HandlerOf(type) is not { } handler || Signatures.IsResponder(method, handler), "a static method that takes the state the handler decided on and returns the response, not a task"),
@@ -260,15 +268,18 @@ public sealed class DeclarationAnalyzer : DiagnosticAnalyzer
 
         foreach (var parameter in method.Parameters.Where(p => p.HasMajalAttribute("LoadAttribute")))
         {
-            if (!method.HasMajalAttribute("HandleAttribute"))
-                context.Report(MajalDiagnostics.UselessAttribute, parameter, "Load", parameter.Name, "on a parameter of a feature's [Handle] method");
+            if (!FeatureModel.IsHandler(method))
+                context.Report(MajalDiagnostics.UselessAttribute, parameter, "Load", parameter.Name, "on a parameter of a feature's Handle method");
+            else if (FeatureModel.AggregateOf(parameter.Type) is not null
+                     && parameter.GetAttributes().Where(a => Signatures.IsMajal(a.AttributeClass, "LoadAttribute")).ToList() is { Count: 1 } loads
+                     && loads[0] is { AttributeClass.IsGenericType: false, NamedArguments.Length: 0 })
+                context.Report(MajalDiagnostics.UselessAttribute, parameter, "Load", parameter.Name, "with an Id or a Version, as an aggregate is loaded without it");
         }
     }
 
     private static INamedTypeSymbol? RequestOf(INamedTypeSymbol feature) => FeatureModel.TriggersOf(feature).Any(t => Signatures.IsMajal(t.AttributeClass!.BaseType, "EndpointAttribute")) ? FeatureModel.InputOf(feature) : null;
 
-    private static IMethodSymbol? HandlerOf(INamedTypeSymbol feature) => feature.GetMembers().OfType<IMethodSymbol>()
-        .FirstOrDefault(m => m.HasMajalAttribute("HandleAttribute"));
+    private static IMethodSymbol? HandlerOf(INamedTypeSymbol feature) => feature.GetMembers().OfType<IMethodSymbol>().FirstOrDefault(FeatureModel.IsHandler);
 
     private static string NamespaceOf(INamedTypeSymbol type) => Source.NamespaceOf(type);
 
