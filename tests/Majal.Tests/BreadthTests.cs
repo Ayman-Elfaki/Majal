@@ -40,7 +40,7 @@ public sealed class BreadthTests
             [Invariant] private Refused? HasRoom() => Items.Count > 9 ? Refuse("full", "Full.") : null;
             [Invariant] private Refused? HasCity() => Address.City.Length > 0 ? null : Refuse("city", "No city.");
 
-            [State("active")]
+            [State("active"), Unique(nameof(Branch))]
             public sealed partial record Active : Cart
             {
                 [Transition] public Decision<Active> Put(Item item) => Stay(this with { Items = Items.Put(item) });
@@ -137,6 +137,15 @@ public sealed class BreadthTests
     [InlineData("MJ128", Bad + "[ScopeKey] public string Branch { get; private init; } }")]
     [InlineData("MJ128", "[Aggregate] public closed partial record Bad { public OrderId Id { get; private init; } [State(\"a\")] public sealed partial record A : Bad { [ScopeKey] public BranchId Branch { get; private init; } } }")]
     [InlineData("MJ118", "[Auditable] public sealed record NotOne(int X);")]
+    // Unique
+    [InlineData("MJ118", "[Unique(\"X\")] public sealed record NotOne(int X);")]
+    [InlineData("MJ129", "[Unique(\"Nmae\")] " + Bad + "public string Name { get; private init; } }", "no stored property 'Nmae'")]
+    [InlineData("MJ129", "[Unique(\"Name\")] " + Bad + "public string Name => \"computed\"; }", "no stored property 'Name'")]
+    [InlineData("MJ129", "[Unique(\"Id\")] " + Bad + "}", "unique by itself")]
+    [InlineData("MJ129", "[Unique(\"Name\", \"Name\")] " + Bad + "public string Name { get; private init; } }", "twice")]
+    [InlineData("MJ129", "[Unique(\"Address\")] " + Bad + "public Address Address { get; private init; } }", "not a single value")]
+    [InlineData("MJ129", "[Unique(\"Names\")] " + Bad + "public ValueList<string> Names { get; private init; } }", "not a single value")]
+    [InlineData("MJ129", "[Aggregate, Unique(\"Name\")] public closed partial record Bad { public OrderId Id { get; private init; } [State(\"a\")] public sealed partial record A : Bad { public string Name { get; private init; } } }", "'Bad' has no stored property 'Name'")]
     [InlineData("MJ109", "[Aggregate, Auditable] public sealed partial record Bad { public OrderId Id { get; private init; } public DateTimeOffset CreatedAt { get; private init; } }")]
     // Events
     [InlineData("MJ123", "public sealed record Lonely(OrderId Id) : IDomainEvent;")]

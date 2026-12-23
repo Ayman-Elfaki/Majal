@@ -100,6 +100,11 @@ public interface IRowShape
     {
     }
 
+    /// <summary>Only one row in these states may have the values of these properties; in any state when none is given.</summary>
+    void Unique(string[] properties, string[] states)
+    {
+    }
+
     /// <summary>The entities in a table of their own. <paramref name="isLoaded"/> is false for a history that only grows.</summary>
     void Entities<TEntity, TId, TRow>(string property, bool isLoaded)
         where TEntity : class, IEntity<TEntity, TId, TRow>

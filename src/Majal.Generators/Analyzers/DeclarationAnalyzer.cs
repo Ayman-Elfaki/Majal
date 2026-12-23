@@ -16,7 +16,7 @@ public sealed class DeclarationAnalyzer : DiagnosticAnalyzer
         MajalDiagnostics.LostField, MajalDiagnostics.WrongSignature, MajalDiagnostics.UselessAttribute, MajalDiagnostics.UncheckedState,
         MajalDiagnostics.CanBePartial, MajalDiagnostics.Unguarded, MajalDiagnostics.GetDecides, MajalDiagnostics.SameRoute,
         MajalDiagnostics.RouteParameter, MajalDiagnostics.PublicAndGuarded, MajalDiagnostics.SeveralTriggers, MajalDiagnostics.OutsideModule, MajalDiagnostics.SharedNamespace, MajalDiagnostics.SharedModuleName,
-        MajalDiagnostics.EntityShared, MajalDiagnostics.Unhandled, MajalDiagnostics.ImpureService, MajalDiagnostics.PortTwice, MajalDiagnostics.ScopeKeyShape,
+        MajalDiagnostics.EntityShared, MajalDiagnostics.Unhandled, MajalDiagnostics.ImpureService, MajalDiagnostics.PortTwice, MajalDiagnostics.ScopeKeyShape, MajalDiagnostics.UniqueShape,
         MajalDiagnostics.PolicyWithoutResource, MajalDiagnostics.SameFeatureName, MajalDiagnostics.PolicyResource,
         MajalDiagnostics.NotQueueable, MajalDiagnostics.BadSchedule, MajalDiagnostics.GetSchedules, MajalDiagnostics.Unanswered, MajalDiagnostics.WaitsForever,
     ];
@@ -67,6 +67,13 @@ public sealed class DeclarationAnalyzer : DiagnosticAnalyzer
         {
             if (!isAggregate || !AggregateModel.IsStored(property) || property.Name == "Id" || TypeFacts.Of(property.Type).Kind != ValueKind.ValueObject)
                 context.Report(MajalDiagnostics.ScopeKeyShape, property, type.Name, property.Name);
+        }
+
+        if (!isAggregate && !isState && type.HasMajalAttribute("UniqueAttribute")) context.Report(MajalDiagnostics.UselessAttribute, type, "Unique", type.Name, "on an [Aggregate], a [Workflow] or one of its states");
+        foreach (var names in isAggregate || (isState && type.BaseType is not null) ? AggregateModel.UniquesOf(type) : [])
+        {
+            var problem = names.Distinct().Count() < names.Length ? "it names a property twice" : names.Select(name => AggregateModel.ProblemOfUnique(name, type)).FirstOrDefault(p => p is not null);
+            if (problem is not null) context.Report(MajalDiagnostics.UniqueShape, type, type.Name, problem);
         }
 
         if (isEntity) CheckEntity(context, type, contents.Value);

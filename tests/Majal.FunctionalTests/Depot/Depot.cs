@@ -72,6 +72,56 @@ public sealed partial record Note
     public static Decision<Note> Write(string text) => text == "refuse this" ? Refuse("no", "Not this.") : Start.New(NoteId.New(), text);
 }
 
+[Id]
+public readonly partial record struct StampId;
+
+/// <summary>There is one for each label, however many are asked for at once.</summary>
+[Aggregate, Unique(nameof(Stamp.Label))]
+public sealed partial record Stamp
+{
+    public StampId Id { get; private init; }
+
+    public Label Label { get; private init; }
+
+    public int Count { get; private init; }
+
+    [Factory]
+    public static Decision<Stamp> First(Label label) => Start.New(StampId.New(), label, 1);
+
+    [Transition]
+    public Decision<Stamp> Again() => Stay(this with { Count = Count + 1 });
+}
+
+public sealed record StampOf(Label Label) : ISpecification<StampRow>
+{
+    public System.Linq.Expressions.Expression<Func<StampRow, bool>> Where => row => row.Label == Label;
+}
+
+[Feature]
+public static partial class UseStamp
+{
+    [Post("/stamps"), Public]
+    public sealed record Request(Label Label, bool Looks);
+
+    [Handle]
+    private static void Handle(Request request, IJobs jobs) => jobs.Enqueue(new CountStamp.Input(request.Label, request.Looks));
+}
+
+/// <summary>Goes on with the stamp or starts it. One that does not look can only start another.</summary>
+[Feature]
+public static partial class CountStamp
+{
+    [Job]
+    public sealed partial record Input(Label Label, bool Looks);
+
+    [Handle]
+    private static async Task<Decision<Stamp>> Handle(Input input, [Load<StampOf>] Stamp? stamp, Trouble trouble, IServiceProvider services)
+    {
+        await trouble.RunAsync($"stamp {input.Label.Value}", services);
+        return stamp is null || !input.Looks ? Stamp.First(input.Label) : stamp.Again();
+    }
+}
+
 /// <summary>Lets a test step into a handler, and counts how often each one ran.</summary>
 public sealed class Trouble
 {

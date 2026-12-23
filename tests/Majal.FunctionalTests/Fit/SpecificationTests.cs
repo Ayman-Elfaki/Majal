@@ -121,13 +121,12 @@ public abstract class SpecificationTests(VenueApp venue)
     [Fact]
     public async Task Several_in_the_state_are_a_mistake()
     {
-        await GivenAsync(Open("Ann"), Open("Ann"));
+        await GivenAsync(Accept(Open("Ann")).Settle(), Accept(Open("Ann")).Settle());
 
         var error = await Assert.ThrowsAsync<InvalidOperationException>(() => WithTabsAsync(tabs => tabs.FindAsync(new TabOf(_branch, GuestName.Create("Ann")), Ct)));
 
         Assert.Equal("TabOf has to mean one tab, but several match.", error.Message);
-        await Assert.ThrowsAsync<InvalidOperationException>(() => _manager.PostAsJsonAsync("/tabs/rounds", Of("Ann"), Ct));
-        await Assert.ThrowsAsync<InvalidOperationException>(() => _manager.PostAsJsonAsync("/tabs", Of("Ann"), Ct));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => _manager.GetAsync($"/tabs?branch={_branch}&guest=Ann", Ct));
     }
 
     [Fact]

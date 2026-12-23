@@ -212,6 +212,7 @@ internal sealed class AggregateTemplate(AggregateModel model) : StoredTemplate
 
             foreach (var state in model.States.Where(s => s.IsHidden)) WriteLine($"shape.Hidden({Names.Literal(state.StoredName)});");
             foreach (var key in model.ScopeKeys) WriteLine($"shape.ScopeKey<{model.Properties.First(p => p.Name == key).Type.Name}>({Names.Literal(key)});");
+            foreach (var unique in model.Uniques) WriteLine($"shape.Unique([{string.Join(", ", unique.Properties.Select(Names.Literal))}], [{string.Join(", ", unique.States.Select(Names.Literal))}]);");
             DescribeColumns(_columns, model.Id);
         }
 

@@ -93,6 +93,45 @@ public abstract class BackgroundTests(DepotServer server)
         Assert.DoesNotContain("refuse this", await app.NotesAsync());
     }
 
+    private static async Task<int[]> StampsAsync(DepotApp app)
+    {
+        await using var scope = app.Services.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<IQueryable<StampRow>>().Select(s => s.Count).ToArrayAsync(Ct);
+    }
+
+    private static async Task StampAsync(DepotApp app)
+    {
+        await using var scope = app.Services.CreateAsyncScope();
+        _ = scope.ServiceProvider.GetRequiredService<IRepository<Stamp, StampId>>().Save(Stamp.First(Label.Create("a")));
+        Assert.Null(await scope.ServiceProvider.GetRequiredService<IUnitOfWork>().CommitAsync(Ct));
+    }
+
+    [Fact]
+    public async Task A_job_that_starts_what_somebody_else_just_started_goes_on_with_it()
+    {
+        await using var app = await StartAsync();
+        app.Trouble.OnRun = (name, _) => name == "stamp a" && app.Trouble.Runs(name) == 1 ? StampAsync(app) : Task.CompletedTask;
+
+        (await app.Client.PostAsJsonAsync("/stamps", new { label = "a", looks = true }, Ct)).EnsureSuccessStatusCode();
+        await app.UntilAsync(async () => await StampsAsync(app) is [2], "the stamp to be used twice");
+
+        Assert.Equal(2, app.Trouble.Runs("stamp a"));
+    }
+
+    [Fact]
+    public async Task A_job_that_never_looks_is_refused_in_the_end()
+    {
+        await using var app = await StartAsync();
+        await StampAsync(app);
+
+        (await app.Client.PostAsJsonAsync("/stamps", new { label = "a", looks = false }, Ct)).EnsureSuccessStatusCode();
+        await app.UntilAsync(() => Task.FromResult(app.Trouble.Runs("stamp a") == 4), "the job to give up");
+        await SettleAsync(app);
+
+        Assert.Equal(4, app.Trouble.Runs("stamp a"));
+        Assert.Equal(1, Assert.Single(await StampsAsync(app)));
+    }
+
     [Fact]
     public async Task A_subscriber_that_loses_a_race_runs_again()
     {

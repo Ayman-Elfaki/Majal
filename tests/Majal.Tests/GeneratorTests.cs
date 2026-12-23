@@ -148,4 +148,36 @@ public sealed class GeneratorTests
         Assert.Equal(mayCreate, slice.Contains("CreatedType => typeof(global::Majal.CreatedId<global::Shop.OrderId>)"));
         Assert.Equal(onlyCreates, slice.Contains("OnlyCreates => true"));
     }
+
+    /// <summary>Rules about the same properties are one, wherever they stand.</summary>
+    [Theory]
+    [InlineData("", "Unique(nameof(Name))", "", "", """(["Name"], ["a"])""")]
+    [InlineData("", "Unique(nameof(Name), nameof(Size))", "Unique(nameof(Size), nameof(Name))", "", """(["Name", "Size"], ["a", "b"])""")]
+    [InlineData("[Unique(nameof(Thing.Name))]", "", "", "", """(["Name"], ["a", "b"])""")]
+    [InlineData("[Unique(nameof(Thing.Name))]", "Unique(nameof(Name))", "", "Unique(nameof(Name))", """(["Name"], [])""")]
+    [InlineData("", "Unique(nameof(Name)), Unique(nameof(Own))", "", "", """(["Name"], ["a"]);(["Own"], ["a"])""")]
+    public void What_is_unique_holds_in_the_states_that_say_so(string aggregate, string a, string b, string hidden, string expected)
+    {
+        static string With(string attribute) => attribute.Length > 0 ? ", " + attribute : "";
+        var source = $$"""
+            namespace Shop;
+            [Id] public readonly partial record struct ThingId;
+            [Aggregate] {{aggregate}}
+            public closed partial record Thing
+            {
+                public ThingId Id { get; private init; }
+                public string Name { get; private init; }
+                public int? Size { get; private init; }
+                [State("a"){{With(a)}}] public sealed partial record A : Thing { public string Own { get; private init; } }
+                [State("b"){{With(b)}}] public sealed partial record B : Thing;
+                [State("c", Hidden = true){{With(hidden)}}] public sealed partial record C : Thing;
+            }
+            """;
+
+        var result = GeneratorHarness.Run(Shop.Domain, source);
+
+        result.AssertClean();
+        var lines = result.GeneratedTrees.Single(t => t.FilePath.EndsWith("Shop.Thing.Aggregate.g.cs")).ToString().Split('\n').Select(l => l.Trim()).Where(l => l.StartsWith("shape.Unique"));
+        Assert.Equal(expected, string.Join(";", lines.Select(l => l["shape.Unique".Length..].TrimEnd(';'))));
+    }
 }

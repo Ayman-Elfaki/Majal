@@ -54,6 +54,7 @@ partial record Cart : global::Majal.IAggregate<global::Shop.Cart, global::Shop.C
         shape.State("dropped");
         shape.Hidden("dropped");
         shape.ScopeKey<global::Shop.BranchId>("Branch");
+        shape.Unique(["Branch"], ["active"]);
         shape.Json<global::Shop.Address>();
         shape.ValueObject<global::Shop.BranchId, global::System.Guid>();
         shape.ValueObject<global::Shop.CartId, global::System.Guid>();

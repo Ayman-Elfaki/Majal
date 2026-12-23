@@ -63,6 +63,9 @@ one program together with `tests/Majal.Tests/Docs/Shop.txt`, and a block labelle
 - **A repository finds what its unit of work has saved**, committed or not. `EfRepository` asks the database about the rest and
   checks changed rows itself with `RowCondition`, which has to mean what EF Core's SQL means, null included. A new kind of
   condition needs a line in `SpecificationTests.A_condition_means_the_same_before_the_commit_as_in_the_database`.
+- **`[Unique]` is a unique index**, filtered by the states it holds in. After a failed save `UniqueRules` looks for the other row,
+  as no two databases have the same error; the answer is `{name}_exists`, and `SliceRun.IsTaken` lets background work run again.
+  An HTTP request never runs twice by itself. `UpdateOrder` saves the row that leaves such a state before the one that enters it.
 - **201 is for what is new when it is saved** (`Version == 1`). What the generator says about it (`CreatedType`,
   `OnlyCreates`) is only for the OpenAPI document.
 - **Storage follows the shape.** Flat records are columns, records with records or lists inside are one JSON column, an

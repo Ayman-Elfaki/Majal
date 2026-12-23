@@ -98,6 +98,9 @@ internal static class MajalDiagnostics
     public static readonly DiagnosticDescriptor ScopeKeyShape = Error("MJ128", "Scope key is in the wrong place",
         "'{0}.{1}' cannot be a [ScopeKey]: it must be a stored id or value object of the aggregate itself, not of one of its states");
 
+    public static readonly DiagnosticDescriptor UniqueShape = Error("MJ129", "Property cannot be unique",
+        "[Unique] on '{0}' does not work: {1}");
+
     /// <summary>Follows <see cref="NotPartial"/> into the editor: fixes are only offered for what an analyzer reports.</summary>
     public static readonly DiagnosticDescriptor CanBePartial = new("MJ150", "Type can be made partial", "'{0}' can be made partial",
         "Majal", DiagnosticSeverity.Hidden, isEnabledByDefault: true);

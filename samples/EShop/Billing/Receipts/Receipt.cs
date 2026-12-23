@@ -8,8 +8,11 @@ namespace EShop.Billing.Receipts;
 [Id]
 public readonly partial record struct ReceiptId;
 
-/// <summary>An aggregate without a lifecycle: a sealed record with no states.</summary>
-[Aggregate, Auditable]
+/// <summary>
+/// An aggregate without a lifecycle: a sealed record with no states. An order has one, also when the event that it follows
+/// comes twice.
+/// </summary>
+[Aggregate, Auditable, Unique(nameof(Receipt.Order))]
 public sealed partial record Receipt
 {
     public ReceiptId Id { get; private init; }

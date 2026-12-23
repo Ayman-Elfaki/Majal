@@ -10,10 +10,13 @@ internal sealed record StateModel(string TypeName, string FullName, string Store
 /// <param name="IsShared">Whether every state has it, so it is read from the aggregate itself.</param>
 internal sealed record ColumnModel(string Name, TypeFacts Type, bool IsShared, bool IsNullable);
 
+/// <summary>What only one aggregate in these states may have; in any state when there are none.</summary>
+internal sealed record UniqueModel(EquatableList<string> Properties, EquatableList<string> States);
+
 /// <summary>An aggregate as every generator sees it.</summary>
 internal sealed record AggregateModel(
     TypeShape Shape, string Accessibility, string Name, TypeFacts Id, bool IsWorkflow, bool HasStates, bool IsAudited, EquatableList<string> ScopeKeys,
-    EquatableList<MemberFacts> Properties, EquatableList<string> Invariants, EquatableList<StateModel> States)
+    EquatableList<MemberFacts> Properties, EquatableList<string> Invariants, EquatableList<StateModel> States, EquatableList<UniqueModel> Uniques)
 {
     public const string SingleState = "active";
 
@@ -117,7 +120,37 @@ internal sealed record AggregateModel(
 
         return new AggregateModel(TypeShape.From(symbol), symbol.DeclaredAccessibility == Microsoft.CodeAnalysis.Accessibility.Public ? "public" : "internal",
             Names.Snake(symbol.Name), id.Type, isWorkflow, nested.Count > 0, audited,
-            new(symbol.GetMembers().OfType<IPropertySymbol>().Where(p => p.HasMajalAttribute("ScopeKeyAttribute")).Select(p => p.Name)), new(properties), ReadInvariants(symbol), new(states));
+            new(symbol.GetMembers().OfType<IPropertySymbol>().Where(p => p.HasMajalAttribute("ScopeKeyAttribute")).Select(p => p.Name)), new(properties), ReadInvariants(symbol), new(states), new(ReadUniques(symbol, nested, states)));
+    }
+
+    private static IEnumerable<UniqueModel> ReadUniques(INamedTypeSymbol aggregate, List<INamedTypeSymbol> nested, List<StateModel> states)
+    {
+        string[] all = [.. states.Select(s => s.StoredName)];
+        string[] visible = [.. states.Where(s => !s.IsHidden).Select(s => s.StoredName)];
+        return nested.Prepend(aggregate)
+            .SelectMany(type => UniquesOf(type).Where(names => names.All(name => ProblemOfUnique(name, type) is null))
+                .Select(names => (Names: names, States: SymbolEqualityComparer.Default.Equals(type, aggregate) ? visible : [StoredNameOf(type)])))
+            .GroupBy(rule => string.Join(",", rule.Names.OrderBy(n => n, StringComparer.Ordinal)))
+            .Select(same =>
+            {
+                string[] covered = [.. all.Where(state => same.Any(rule => rule.States.Contains(state)))];
+                return new UniqueModel(new(same.First().Names), new(covered.Length == all.Length ? [] : covered));
+            });
+    }
+
+    /// <summary>The names in each <c>[Unique]</c>.</summary>
+    public static IEnumerable<string[]> UniquesOf(INamedTypeSymbol type) => type.GetAttributes()
+        .Where(a => a.AttributeClass is { } attribute && Signatures.IsMajal(attribute, "UniqueAttribute"))
+        .Select(a => a.ConstructorArguments.SelectMany(c => c.Kind == TypedConstantKind.Array ? c.IsNull ? [] : c.Values : [c]).Select(c => c.Value as string ?? "").ToArray());
+
+    /// <summary>Why a property of an aggregate or a state cannot be unique, if so.</summary>
+    public static string? ProblemOfUnique(string name, INamedTypeSymbol type)
+    {
+        var property = type.GetMembers(name).Concat(type.HasMajalAttribute("StateAttribute") ? type.BaseType!.GetMembers(name) : []).OfType<IPropertySymbol>().FirstOrDefault();
+        return property is null || !IsStored(property) ? $"'{type.Name}' has no stored property '{name}'"
+            : name == "Id" ? "an id is unique by itself"
+            : TypeFacts.Of(property.Type).Kind is not (ValueKind.Scalar or ValueKind.ValueObject) ? $"'{name}' is not a single value"
+            : null;
     }
 
     public static bool IsHidden(ITypeSymbol state) =>

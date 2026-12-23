@@ -30,6 +30,7 @@ MJ124 | Majal | Error | Domain service takes infrastructure
 MJ125 | Majal | Error | Service cannot be registered
 MJ127 | Majal | Error | Port has two adapters
 MJ128 | Majal | Error | Scope key is in the wrong place
+MJ129 | Majal | Error | Property cannot be unique
 MJ150 | Majal | Hidden | Type can be made partial
 MJ200 | Majal | Error | Value type has the wrong shape
 MJ201 | Majal | Error | Id without a value

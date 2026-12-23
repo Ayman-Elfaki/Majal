@@ -25,6 +25,29 @@ public sealed class CheckoutTests
         Assert.Equal([10], await app.RowsAsync((IQueryable<ProductRow> products) => products.SelectMany(p => p.Variants).Select(v => v.InStock)));
     }
 
+    /// <summary>Work in the background may run more than once.</summary>
+    [Fact]
+    public async Task An_order_has_one_receipt()
+    {
+        await using var app = await Shop.StartAsync();
+        var receipt = Receipt.Issue(OrderId.New(), Shop.Customer, Money.Create(10m));
+        await app.GivenAsync(receipt);
+
+        var again = Receipt.Issue(receipt.StateOrThrow().Order, Shop.Customer, Money.Create(10m));
+
+        Assert.Contains("receipt_exists", (await Assert.ThrowsAnyAsync<Exception>(() => app.GivenAsync(again))).Message);
+    }
+
+    /// <summary>An index that the application makes itself is understood as well, also one of an entity.</summary>
+    [Fact]
+    public async Task Two_products_cannot_have_one_sku()
+    {
+        await using var app = await Shop.StartAsync();
+        await app.GivenTeaAsync();
+
+        Assert.Contains("variant_exists", (await Assert.ThrowsAnyAsync<Exception>(() => app.GivenTeaAsync())).Message);
+    }
+
     /// <summary>The stock goes back where it came from, and that is still there.</summary>
     [Fact]
     public async Task Nobody_pays_for_what_is_not_sold_any_more()

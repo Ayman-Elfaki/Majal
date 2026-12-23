@@ -31,7 +31,7 @@ public sealed class JobSchedule
 /// <summary>A feature that runs in the background, which is a job or follows an event.</summary>
 public sealed class BackgroundFeature
 {
-    /// <summary>How often a run is repeated at once when somebody else changed the same aggregate in between.</summary>
+    /// <summary>How often a run is repeated at once when somebody else changed or started the same aggregate in between.</summary>
     private const int MaxConflicts = 3;
 
     private readonly Func<object, SliceContext, CancellationToken, Task<SliceResult>> _run;
@@ -82,6 +82,9 @@ public sealed class BackgroundFeature
                 if (conflicts < MaxConflicts) continue;
                 throw new InvalidOperationException($"{Name} met changes by others {MaxConflicts + 1} times in a row.");
             }
+
+            // Who looked before the other was stored finds it now. If that does not help, it is an answer like any other.
+            if (run.IsTaken && conflicts < MaxConflicts) continue;
 
             switch (result)
             {
@@ -181,6 +184,9 @@ public sealed class SliceRun
 
     /// <summary>Whether the commit failed because somebody else was faster.</summary>
     public bool HasConflict { get; internal set; }
+
+    /// <summary>Whether the commit failed because there is one already of what may be there only once.</summary>
+    public bool IsTaken { get; internal set; }
 }
 
 internal sealed class Jobs(IOutbox outbox, BackgroundFeatures features, SliceRun run, TimeProvider clock) : IJobs

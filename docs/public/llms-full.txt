@@ -384,6 +384,8 @@ This project uses Majal 4 on .NET 11 and C# 15.
 - Without an id, load with [Load<CouponWithCode>]: a record CouponWithCode(CouponCode Code) : ISpecification<CouponRow> whose
   Where is an expression. Its parameters are filled from the request by name and type. With a Limit, an
   IReadOnlyList<Coupon.Valid> is all of them (more are refused), and a Batch<Coupon.Valid> the first, with HasMore.
+- What may be there only once gets [Unique(nameof(Property), ...)] on the state or the aggregate. Checking first is not enough:
+  two requests can come at the same moment. The second gets a 409.
 - Read with IQueryable<OrderRow>, a generated class. Never change a row.
 - What follows from a change is another feature with [Reacts<TEvent>] (same transaction) or [On<TEvent>] (after the commit).
 - Modules use only [Exposed] types of modules they have [DependsOn<T>].
@@ -598,6 +600,47 @@ A `[Load] Coupon.Deleted` still finds it, as does a repository, and queries that
 [`IncludeHidden()`](https://ayman-elfaki.github.io/Majal/infrastructure/queries).
 
 Something that depends on the time is no state. An expired coupon has not changed; the clock has. Compute it from a date.
+
+## One of a kind
+
+A guest has one open tab, and any number of settled ones. An aggregate cannot see the others, so let the database make sure:
+
+```csharp [Tab.cs]
+[Id]
+public readonly partial record struct TabId;
+
+[Aggregate]
+public closed partial record Tab
+{
+    public TabId Id { get; private init; }
+
+    public string Guest { get; private init; }
+
+    [Factory]
+    public static Decision<Open> For(string guest) => Start.Open(TabId.New(), guest);
+
+    [State("open"), Unique(nameof(Guest))]
+    public sealed partial record Open : Tab
+    {
+        [Transition]
+        public Decision<Settled> Settle() => Become.Settled();
+    }
+
+    [State("settled")]
+    public sealed partial record Settled : Tab;
+}
+```
+
+- On a state it holds among those in this state. The same properties on several states are one rule for all of them.
+- On the aggregate, as `[Unique(nameof(Tab.Guest))]`, it holds in all states but the hidden ones, so a deleted code can be used
+  again.
+- Name several properties when they are unique together. Without a value in one of them, the rule does not apply.
+- It becomes a unique index, so it also holds for requests at the same moment. Whoever commits second gets 409 `tab_exists`, and
+  finds the open one when asking again. Work in the background asks again by itself.
+- One can leave the state and another enter it in the same commit.
+
+It is a safety net. To answer with a message of your own, or to go on with the one that is there,
+[load it](https://ayman-elfaki.github.io/Majal/application/specifications#one) first.
 
 ## What an aggregate can hold
 
@@ -1303,12 +1346,13 @@ The type of the parameter says what you need, as with a plain [`[Load]`](https:/
 | Several in this state | An exception | An exception |
 
 Those in other states are no obstacle: the valid one is found next to any number of used ones. But two valid ones are a mistake
-in the specification, which has to mean one. Where that matters, let a unique index make sure of it. A parameter of the type
-`Coupon` takes any state, so there all of them count.
+in the specification, which has to mean one. [`[Unique]`](https://ayman-elfaki.github.io/Majal/domain/aggregates#one-of-a-kind) makes sure that there is only one. A
+parameter of the type `Coupon` takes any state, so there all of them count.
 
 With an optional parameter, a feature goes on with what is there, or starts it. The [answer](https://ayman-elfaki.github.io/Majal/application/endpoints) tells the
 client which: 201 with the id for a new one, 204 for one that was there. Give it a `[Respond]` method when the client needs the
-id either way.
+id either way. Put `[Unique]` on the state as well: two requests at the same moment can both find none, and then only one of
+them can start it.
 
 [Policies](https://ayman-elfaki.github.io/Majal/application/policies) about the aggregate are asked before its state is given away. `Version` works as with a plain
 `[Load]`.
@@ -1420,8 +1464,8 @@ The database does not know of those changes, so the condition is checked on them
 - **Aggregates in a [hidden state](https://ayman-elfaki.github.io/Majal/domain/aggregates#hidden-states)**, unless the parameter is that very state, like
   `[Load<CouponWithCode>] Coupon.Deleted`. A repository takes `includeHidden: true`.
 - **What is out of the caller's [scope](https://ayman-elfaki.github.io/Majal/infrastructure/scopes).** It is as if it were not there.
-- **What another request has not committed.** Two requests at the same moment can both find none and both start one. A unique
-  index is what keeps the second out.
+- **What another request has not committed.** [`[Unique]`](https://ayman-elfaki.github.io/Majal/domain/aggregates#one-of-a-kind) keeps the second of two out that both
+  found none.
 
 ---
 
@@ -1999,6 +2043,10 @@ is loaded.
 When two requests change one aggregate at the same time, the second gets a conflict with the code `concurrency`, which is a 409. That
 holds for changes to its entities as well. In the background, the work just runs again.
 
+The same goes for two requests that each add what may be there only [once](https://ayman-elfaki.github.io/Majal/domain/aggregates#one-of-a-kind): the second gets a 409 with
+a code like `tab_exists`. That is also the answer when a unique index of your own is violated, unless it has a filter: what that
+says is known only to the database, so it stays an exception.
+
 To notice that something changed since the client *read* it, let the client send the version it saw. See
 [loading](https://ayman-elfaki.github.io/Majal/application/features#loading).
 
@@ -2032,6 +2080,7 @@ dotnet ef database update
 - Renaming a state type changes nothing, but renaming the name in `[State]` needs an update of the stored rows.
 - A new property in a state that already has rows needs a value for them. Make it nullable, or fill the column in the
   migration, before the new check constraint is added.
+- A new `[Unique]` needs rows that keep to it. While there are two of a kind, the migration fails.
 - A new value object rule needs nothing. Old rows still load.
 
 ## Outside a feature
@@ -2552,6 +2601,7 @@ Source: https://github.com/Ayman-Elfaki/Majal/blob/main/docs/content/5.reference
 | --- | --- | --- |
 | `[Aggregate]` | `closed partial record`, or `sealed partial record` without a lifecycle | An [aggregate](https://ayman-elfaki.github.io/Majal/domain/aggregates) |
 | `[State("name")]` | `sealed partial record` nested in it | One of its states. `Hidden = true` keeps it out of queries, `Final = true` lets a workflow stay in it |
+| `[Unique("property", …)]` | Aggregate or state | Only one may have [these values](https://ayman-elfaki.github.io/Majal/domain/aggregates#one-of-a-kind) |
 | `[Factory]` | Static method of an aggregate | Makes a new one |
 | `[Transition]` | Method of an aggregate or state | Leads to another state, or changes this one |
 | `[Invariant]` | Private method without parameters that returns `Refused?` | Has to hold in every new state |
@@ -2650,6 +2700,7 @@ For maintenance that really has to write rows in bulk, suppress `MJ116` at that 
 | `MJ125` | Service cannot be registered | It is abstract, generic or the like |
 | `MJ127` | Port has two adapters | One would be ignored |
 | `MJ128` | Scope key is in the wrong place | It has to be there in every state |
+| `MJ129` | Property cannot be unique | An index needs stored single values that the state has |
 
 ## Values
 
@@ -2735,14 +2786,16 @@ Source: https://github.com/Ayman-Elfaki/Majal/blob/main/docs/content/5.reference
 
 ## Persistence
 
-- A unique index that is violated throws a `DbUpdateException`, which is a 500. Look first and refuse with a message of your own;
-  the index is for the race that this leaves.
+- A unique index of your own that has a filter throws a `DbUpdateException` when it is violated, which is a 500. Use
+  [`[Unique]`](https://ayman-elfaki.github.io/Majal/domain/aggregates#one-of-a-kind) for what is unique in some states.
+- What is unique across several aggregates, or inside their lists, `[Unique]` cannot say. An entity needs an index of your own.
 - When several requests change one aggregate, all but one get a conflict. A product that everybody orders at once is such a case.
   Let the client try again, or make the stock an aggregate for each branch or shelf.
 - Two features that react to each other's events go in circles. After 1000 events in one commit, that is an exception.
 - A [specification](https://ayman-elfaki.github.io/Majal/application/specifications) is checked in memory on what the same commit has changed. A condition that only
   the database can check throws an exception then.
-- Two requests at the same moment that each look for "the open one" and start it can start two. Only a unique index prevents that.
+- Two requests at the same moment that each look for "the open one" and start it can start two, unless the state is
+  [`[Unique]`](https://ayman-elfaki.github.io/Majal/domain/aggregates#one-of-a-kind). The second gets a 409 then, and has to ask again.
 - Loading does not check rules and invariants again. After making one stricter, the first change of an old aggregate may be
   refused.
 - PostgreSQL and SQLite are tested. Others should work as far as EF Core does, but nobody has tried.

@@ -46,6 +46,21 @@ public sealed class AuditableAttribute : Attribute;
 [AttributeUsage(AttributeTargets.Property)]
 public sealed class ScopeKeyAttribute : Attribute;
 
+/// <summary>
+/// Only one aggregate may have these values: on a state, only one that is in it, and on an aggregate, only one that is in a state
+/// that is not hidden. The same properties on several states are one rule for all of them.
+/// </summary>
+/// <remarks>
+/// It is a unique index, so it holds for requests at the same moment too. Whoever is second gets a conflict with the code
+/// <c>{name}_exists</c>, and work in the background runs again. A value that is <see langword="null"/> can be there any number of times.
+/// </remarks>
+[AttributeUsage(AttributeTargets.Class, Inherited = false, AllowMultiple = true)]
+public sealed class UniqueAttribute(string property, params string[] others) : Attribute
+{
+    /// <summary>The names of the properties that are unique together.</summary>
+    public IReadOnlyList<string> Properties { get; } = [property, .. others];
+}
+
 /// <summary>A static method that starts an aggregate. Every one that others can call has to be marked.</summary>
 [AttributeUsage(AttributeTargets.Method)]
 public sealed class FactoryAttribute : Attribute;

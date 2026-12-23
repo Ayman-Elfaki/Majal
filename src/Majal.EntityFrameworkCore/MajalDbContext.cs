@@ -63,8 +63,8 @@ public abstract class MajalDbContext(DbContextOptions options) : DbContext(optio
     internal void Added(string name, object row, Func<CancellationToken, Task<bool>> isStored) => _added.Add((name, row, isStored));
 
     /// <summary>
-    /// What a failed save means to the caller, if anything: somebody else changed the aggregate, or made one with the same id
-    /// first. Every database has its own error for a key that exists, so this looks for the key instead.
+    /// What a failed save means to the caller, if anything: somebody else changed the aggregate, made one with the same id, or
+    /// has what only one may have.
     /// </summary>
     internal async Task<Refused?> RefusalOfAsync(DbUpdateException exception, CancellationToken cancellationToken)
     {
@@ -74,7 +74,9 @@ public abstract class MajalDbContext(DbContextOptions options) : DbContext(optio
             if (Entry(row).State == EntityState.Added && await isStored(cancellationToken)) return SliceContext.Exists(name);
         }
 
-        return null;
+        if (await UniqueRules.FindTakenAsync(this, cancellationToken) is not { } taken) return null;
+        if (_services?.GetService<SliceRun>() is { IsFinishing: true } run) run.IsTaken = true;
+        return SliceContext.Exists(taken);
     }
 
     public override int SaveChanges(bool acceptAllChangesOnSuccess)
@@ -122,7 +124,7 @@ public abstract class MajalDbContext(DbContextOptions options) : DbContext(optio
         // Most contexts need no configurations of their own, so finding none is fine.
         // The rows of entities are only read through their aggregate, whose filters then count for them too.
         optionsBuilder.ConfigureWarnings(w => w.Ignore(CoreEventId.NoEntityTypeConfigurationsWarning, CoreEventId.PossibleIncorrectRequiredNavigationWithQueryFilterInteractionWarning));
-        ((IDbContextOptionsBuilderInfrastructure)optionsBuilder).AddOrUpdateExtension(new ValueTranslationExtension());
+        ((IDbContextOptionsBuilderInfrastructure)optionsBuilder).AddOrUpdateExtension(new MajalExtension());
     }
 
     /// <summary>Maps the rows. Call it first when overriding, so that your configuration wins.</summary>
@@ -269,6 +271,14 @@ public abstract class MajalDbContext(DbContextOptions options) : DbContext(optio
 
         void IRowShape.State(string name, params string[] requiredColumns) => _states.Add((name, requiredColumns));
 
+        void IRowShape.Unique(string[] properties, string[] states)
+        {
+            var index = row.HasIndex(properties).IsUnique();
+            if (states.Length > 0) index.HasFilter($"\"state\" IN ({string.Join(", ", states.Select(Literal))})");
+        }
+
+        private static string Literal(string text) => $"'{text.Replace("'", "''")}'";
+
         void IRowShape.CompositeList<T>(string property) => row.ComplexCollection<List<T>, T>(property, list => list.ToJson(Snake(property)));
 
         void IRowShape.ValueObjectList<TSelf, TValue>(string property) =>
@@ -276,7 +286,7 @@ public abstract class MajalDbContext(DbContextOptions options) : DbContext(optio
 
         /// <summary>The state is a known one, and the columns it needs have a value.</summary>
         public string Check() => string.Join(" OR ", _states.Select(state =>
-            $"(\"state\" = '{state.Name.Replace("'", "''")}'{string.Concat(state.Required.SelectMany(ColumnsOf).Select(c => $" AND \"{c}\" IS NOT NULL"))})"));
+            $"(\"state\" = {Literal(state.Name)}{string.Concat(state.Required.SelectMany(ColumnsOf).Select(c => $" AND \"{c}\" IS NOT NULL"))})"));
 
         private IEnumerable<string> ColumnsOf(string property)
         {

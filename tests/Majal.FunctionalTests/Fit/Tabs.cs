@@ -28,7 +28,7 @@ public closed partial record Tab
     [Factory]
     public static Decision<Open> For(BranchId branch, GuestName guest) => Start.Open(TabId.New(), branch, guest, 1);
 
-    [State("open")]
+    [State("open"), Unique(nameof(Branch), nameof(Guest))]
     public sealed partial record Open : Tab
     {
         [Transition]
@@ -55,7 +55,7 @@ public closed partial record Tab
 public sealed record TabVoided(BranchId Branch) : IDomainEvent;
 
 /// <summary>How many tabs a branch has voided. It has no states, so a specification finds it as it is.</summary>
-[Aggregate]
+[Aggregate, Unique(nameof(Tally.Branch))]
 public sealed partial record Tally
 {
     public TallyId Id { get; private init; }

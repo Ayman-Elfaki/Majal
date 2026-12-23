@@ -47,7 +47,7 @@ public enum CouponStatus
 /// A code that takes money off. Being scheduled, ended or used up follows from the clock and the uses, so it is computed;
 /// only what somebody decides is a state.
 /// </summary>
-[Aggregate, Auditable]
+[Aggregate, Auditable, Unique(nameof(Coupon.Code))]
 public closed partial record Coupon
 {
     public CouponId Id { get; private init; }
@@ -142,7 +142,7 @@ public closed partial record Redemption
     [Factory]
     public static Decision<Held> Hold(CouponId coupon, OrderId order, CustomerId? customer) => Start.Held(RedemptionId.New(), coupon, order, customer);
 
-    [State("held")]
+    [State("held"), Unique(nameof(Coupon), nameof(Customer))]
     public sealed partial record Held : Redemption
     {
         [Transition]

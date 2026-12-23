@@ -5,7 +5,9 @@ using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Query;
 using Microsoft.EntityFrameworkCore.Query.SqlExpressions;
 using Microsoft.EntityFrameworkCore.Storage;
+using Microsoft.EntityFrameworkCore.Update;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Majal;
 
@@ -33,12 +35,13 @@ internal sealed class ValueTranslator(IRelationalTypeMappingSource mappings, ISq
         i.IsGenericType && i.GetGenericTypeDefinition() == typeof(IValueObject<,>) && i.GenericTypeArguments[1] == value);
 }
 
-/// <summary>Adds the translator to the services EF Core keeps for itself.</summary>
-internal sealed class ValueTranslationExtension : IDbContextOptionsExtension
+/// <summary>Adds the translator and the order of updates to the services EF Core keeps for itself.</summary>
+internal sealed class MajalExtension : IDbContextOptionsExtension
 {
     public DbContextOptionsExtensionInfo Info => field ??= new ExtensionInfo(this);
 
-    public void ApplyServices(IServiceCollection services) => services.AddScoped<IMemberTranslatorPlugin, ValueTranslator>();
+    public void ApplyServices(IServiceCollection services) => services.AddScoped<IMemberTranslatorPlugin, ValueTranslator>()
+        .Replace(ServiceDescriptor.Singleton<IComparer<IReadOnlyModificationCommand>, UpdateOrder>());
 
     public void Validate(IDbContextOptions options)
     {
