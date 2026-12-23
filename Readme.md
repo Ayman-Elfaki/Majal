@@ -61,7 +61,8 @@ public static partial class PayOrder
 EF Core stores the immutable aggregates and updates only the columns that changed.
 
 > [!NOTE]
-> This is an alpha of 4.0, for .NET 11 and C# 15 only. It is a new design, and there is no upgrade from 2.x or 3.0.
+> This is an alpha, for .NET 11 and C# 15 only. It is a new design that starts at 0.1. All versions with a higher number are
+> older and deprecated, and there is no upgrade from 1.x or 2.x.
 
 ## Getting started
 

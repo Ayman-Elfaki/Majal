@@ -163,7 +163,7 @@ const features = [
           size="md"
           class="rounded-full"
         >
-          4.0 alpha · .NET 11 · C# 15
+          0.1 alpha · .NET 11 · C# 15
         </UBadge>
       </template>
 

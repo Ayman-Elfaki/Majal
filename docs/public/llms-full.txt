@@ -356,11 +356,11 @@ All pages are also there as plain Markdown:
 - [llms.txt](https://ayman-elfaki.github.io/Majal/llms.txt): an index with a line for each page.
 - [llms-full.txt](https://ayman-elfaki.github.io/Majal/llms-full.txt): everything in one file.
 
-An assistant that knows Majal 2.x or an ordinary DDD library writes mutable classes. The compiler rejects most of what follows
+An assistant that knows an earlier Majal or an ordinary DDD library writes mutable classes. The compiler rejects most of what follows
 from that, and each error says what to do, so let the assistant build often. These rules save it the detour:
 
 ```text
-This project uses Majal 4 on .NET 11 and C# 15.
+This project uses Majal 0.1 on .NET 11 and C# 15.
 
 - Aggregates are immutable: [Aggregate] public closed partial record, with nested [State("name")] sealed partial records.
   Without a lifecycle: [Aggregate] public sealed partial record. Properties are { get; private init; }.
@@ -2820,6 +2820,6 @@ Source: https://github.com/Ayman-Elfaki/Majal/blob/main/docs/content/5.reference
 ## Platform
 
 - .NET 11 and C# 15 only. No Native AOT.
-- There is no upgrade from Majal 2.x or 3.0. It is a different library with the same name.
+- There is no upgrade from Majal 1.x or 2.x. It is a different library with the same name, and starts again at 0.1.
 
 ---
