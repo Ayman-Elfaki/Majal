@@ -1035,7 +1035,7 @@
                         }
                       }
                     },
-                    "description": "An immutable list with at least one item. Removing may leave nothing, so NonEmptyList\u0026lt;T\u0026gt;? NonEmptyList\u0026lt;T\u0026gt;.RemoveAt(int index) returns\r\n\u0060null\u0060 then and the caller has to say what that means."
+                    "description": "An immutable list with at least one item. Removing may leave nothing, so NonEmptyList\u0026lt;T\u0026gt;? NonEmptyList\u0026lt;T\u0026gt;.RemoveAt(int index) returns\n\u0060null\u0060 then and the caller has to say what that means."
                   }
                 }
               }
