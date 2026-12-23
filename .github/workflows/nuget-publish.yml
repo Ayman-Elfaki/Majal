@@ -63,7 +63,8 @@ jobs:
 
   publish:
     needs: [ release, verify ]
-    if: ${{ needs.verify.result == 'success' }}
+    # Without a status function a job is skipped when one that it needs was, as release is for a tag or a run by hand.
+    if: ${{ !cancelled() && needs.verify.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
