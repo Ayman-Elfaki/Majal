@@ -14,6 +14,10 @@ public sealed class ShopDocumentTests(SqliteShop shop) : IClassFixture<SqliteSho
         var document = (await client.GetFromJsonAsync<JsonObject>("/openapi/v1.json", TestContext.Current.CancellationToken))!;
         // Where it runs is none of the document's business.
         document.Remove("servers");
+        // Nor is the culture of the computer, by which ASP.NET Core sorts the schemas: Payment and PayOrderResponse change places.
+        var components = document["components"]!.AsObject();
+        components["schemas"] = new JsonObject(components["schemas"]!.AsObject().OrderBy(s => s.Key, StringComparer.Ordinal)
+            .Select(s => KeyValuePair.Create(s.Key, s.Value?.DeepClone())));
         var served = document.ToJsonString(new JsonSerializerOptions { WriteIndented = true, NewLine = "\n" }) + "\n";
 
         var copy = Path.Combine(Root(), "samples", "EShop.Web", "schemas", "eshop.json");
