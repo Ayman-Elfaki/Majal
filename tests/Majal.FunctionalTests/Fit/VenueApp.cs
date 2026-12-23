@@ -38,7 +38,7 @@ public abstract class VenueApp : IAsyncLifetime
         var builder = WebApplication.CreateBuilder();
         builder.WebHost.UseTestServer();
         builder.Services.AddScoped<IScope<BranchId>, StaffBranches>();
-        builder.Services.AddMajal(majal => majal.Module<VenueModule>().UseEntityFrameworkCore<VenueDb>(Use).UseOpenApi());
+        builder.Services.AddMajal(majal => majal.UseEntityFrameworkCore<VenueDb>(Use).UseOpenApi());
         _app = builder.Build();
         _app.Use((http, next) =>
         {

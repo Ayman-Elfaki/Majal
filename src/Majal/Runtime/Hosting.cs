@@ -38,9 +38,16 @@ namespace Majal
             }
         }
 
+        internal void AddAll(MajalModules others) => others.Accept(new Copy(this));
+
         private sealed class Dependencies(MajalModules modules) : IModuleVisitor
         {
             void IModuleVisitor.DependsOn<TModule>() => modules.Add<TModule>();
+        }
+
+        private sealed class Copy(MajalModules modules) : IModuleVisitor
+        {
+            void IModuleVisitor.Module<TModule>() => modules.Add<TModule>();
         }
     }
 
@@ -51,7 +58,10 @@ namespace Majal
 
         public MajalModules Modules { get; } = modules;
 
-        /// <summary>Adds a module and the modules it depends on.</summary>
+        /// <summary>
+        /// Adds a module and the modules it depends on. Without any, the application has all modules that its <c>DbContext</c>
+        /// includes, so this is for a host or a test that runs only some of them.
+        /// </summary>
         public MajalBuilder Module<TModule>()
             where TModule : IModule
         {
@@ -83,6 +93,9 @@ namespace Majal
 
         internal List<Action<BackgroundFeatures>> Finishers { get; } = [];
 
+        /// <summary>The modules that a persistence stores; <see langword="null"/> when there is none.</summary>
+        internal MajalModules? Stored { get; set; }
+
         /// <summary>Runs <paramref name="configure"/> once all modules are added, for packages that need to know them.</summary>
         [EditorBrowsable(EditorBrowsableState.Never)]
         public MajalBuilder WithAllModules(Action<BackgroundFeatures> configure)
@@ -106,6 +119,20 @@ namespace Majal
             var slice = (ReactionSlice<TEvent>)(object)new TSlice();
             if (!_byEvent.TryGetValue(typeof(TEvent), out var reactions)) _byEvent[typeof(TEvent)] = reactions = [];
             reactions.Add((context, domainEvent, ct) => slice.HandleAsync((TEvent)domainEvent, context, ct));
+        }
+    }
+
+    /// <summary>Fails for an aggregate without a repository, which the first request for it would do otherwise.</summary>
+    internal sealed class StoreCheck(IServiceCollection services) : IModuleVisitor
+    {
+        private string _module = "";
+
+        void IModuleVisitor.Module<TModule>() => _module = typeof(TModule).Name;
+
+        void IModuleVisitor.Aggregate<TAggregate, TId, TRow>()
+        {
+            if (services.All(s => s.ServiceType != typeof(IRepository<TAggregate>) && s.ServiceType != typeof(IRepository<>)))
+                throw new InvalidOperationException($"Nothing stores the {typeof(TAggregate).Name} of {_module}. Put [Include<{_module}>] on the DbContext.");
         }
     }
 
@@ -135,6 +162,12 @@ namespace Microsoft.Extensions.DependencyInjection
             var modules = new MajalModules();
             var builder = new MajalBuilder(services, modules);
             configure(builder);
+            if (builder.Stored is { } stored)
+            {
+                if (modules.Names.Count == 0) modules.AddAll(stored);
+                if (modules.Names.Count == 0) throw new InvalidOperationException("The application has no modules. Name them on the DbContext, like [Include<SalesModule>].");
+                modules.Accept(new StoreCheck(services));
+            }
 
             var background = new BackgroundFeatures();
             modules.Accept(background);

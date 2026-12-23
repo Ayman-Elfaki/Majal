@@ -1,5 +1,4 @@
 using EShop;
-using EShop.Billing;
 using Microsoft.EntityFrameworkCore;
 using Wolverine.Postgresql;
 
@@ -11,9 +10,7 @@ var isPostgres = connection.StartsWith("Host=");
 builder.Services.AddDemoAuthentication();
 builder.Services.AddMajal(majal =>
 {
-    // Billing depends on Sales and Sales on Catalog, so they come along.
-    majal.Module<BillingModule>()
-        .UseEntityFrameworkCore<ShopDb>(db => _ = isPostgres ? db.UseNpgsql(connection) : db.UseSqlite(connection))
+    majal.UseEntityFrameworkCore<ShopDb>(db => _ = isPostgres ? db.UseNpgsql(connection) : db.UseSqlite(connection))
         .UseOpenApi();
     // Without it, jobs, subscribers and timeouts run in memory, and a restart forgets those that wait.
     if (isPostgres) majal.UseWolverine(wolverine => wolverine.PersistMessagesWithPostgresql(connection));

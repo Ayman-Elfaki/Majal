@@ -122,7 +122,6 @@ using Microsoft.EntityFrameworkCore;
 var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddAuthentication();
 builder.Services.AddMajal(majal => majal
-    .Module<ShopModule>()
     .UseEntityFrameworkCore<ShopDb>(db => db.UseNpgsql(builder.Configuration.GetConnectionString("Shop")))
     .UseOpenApi());
 
@@ -282,7 +281,6 @@ using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddMajal(majal => majal
-    .Module<LibraryModule>()
     .UseEntityFrameworkCore<LibraryDb>(db => db.UseSqlite("Data Source=library.db")));
 
 var app = builder.Build();
@@ -334,7 +332,7 @@ public sealed class BookTests
     // A [Fact], a [Test] or a [TestMethod]: any framework will do.
     public async Task A_lent_book_cannot_be_lent()
     {
-        await using var app = await TestApp<LibraryDb>.StartAsync(majal => majal.Module<LibraryModule>());
+        await using var app = await TestApp<LibraryDb>.StartAsync();
         var book = await app.GivenAsync(Book.Buy(Title.Create("Season of Migration to the North")));
 
         (await app.WhenAsync(new LendBook.Request(book.Id, "Amna"))).Succeeded();
@@ -1077,12 +1075,19 @@ A namespace beside the modules is common ground, for values and policies that me
 
 ```csharp [Program.cs]
 using Company.Sales;
+using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
-builder.Services.AddMajal(majal => majal.Module<SalesModule>());
+builder.Services.AddMajal(majal => majal.UseEntityFrameworkCore<CompanyDb>(db => db.UseSqlite("Data Source=company.db")));
+
+[Include<SalesModule>]
+public sealed class CompanyDb(DbContextOptions<CompanyDb> options) : MajalDbContext(options);
 ```
 
-A module brings those it depends on. The `[Include<TModule>]` on a [`DbContext`](https://ayman-elfaki.github.io/Majal/infrastructure/ef-core) works the same way.
+The [`DbContext`](https://ayman-elfaki.github.io/Majal/infrastructure/ef-core) is the only place that names the modules. A module brings those it depends on.
+
+A host that runs only some of them, or a test, says which: `majal.Module<SalesModule>()`. Then the others are stored, but nothing
+of them runs. When a module that runs has an aggregate that nothing stores, the application does not start.
 
 ---
 
@@ -1563,8 +1568,10 @@ See [queries](https://ayman-elfaki.github.io/Majal/infrastructure/queries#pages)
 ## OpenAPI
 
 ```csharp [Program.cs]
+using Microsoft.EntityFrameworkCore;
+
 var builder = WebApplication.CreateBuilder(args);
-builder.Services.AddMajal(majal => majal.Module<ShopModule>().UseOpenApi());
+builder.Services.AddMajal(majal => majal.UseEntityFrameworkCore<ShopDb>(db => db.UseSqlite("Data Source=shop.db")).UseOpenApi());
 
 var app = builder.Build();
 app.MapMajal();
@@ -2021,7 +2028,6 @@ using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddMajal(majal => majal
-    .Module<ShopModule>()
     .UseEntityFrameworkCore<ShopDb>(db => db.UseNpgsql(builder.Configuration.GetConnectionString("Shop"))));
 ```
 
@@ -2334,7 +2340,6 @@ var builder = WebApplication.CreateBuilder(args);
 var connection = builder.Configuration.GetConnectionString("Shop")!;
 
 builder.Services.AddMajal(majal => majal
-    .Module<ShopModule>()
     .UseEntityFrameworkCore<ShopDb>(db => db.UseNpgsql(connection))
     .UseWolverine(wolverine => wolverine.PersistMessagesWithPostgresql(connection)));
 ```
@@ -2428,8 +2433,9 @@ There is no test that a paid order cannot be paid. It does not compile.
 
 ## A feature
 
-`TestApp<TContext>` runs modules without a host. Requests go through the real pipeline, with policies, validation, reactions
-and the commit, and the rows end up in an SQLite file of that test alone:
+`TestApp<TContext>` runs the modules of the context without a host. Requests go through the real pipeline, with policies,
+validation, reactions and the commit, and the rows end up in an SQLite file of that test alone. To run only some modules, name
+them: `StartAsync(majal => majal.Module<SalesModule>())`.
 
 ```csharp [CancelOrderTests.cs]
 using Majal.Testing;
@@ -2447,7 +2453,7 @@ public sealed class CancelOrderTests
 {
     public async Task Only_a_cashier_cancels()
     {
-        await using var app = await TestApp<ShopDb>.StartAsync(majal => majal.Module<ShopModule>());
+        await using var app = await TestApp<ShopDb>.StartAsync();
         var line = new OrderLine(Sku.Create("TEA"), Quantity.Create(2), Money.Create(5m));
         var order = await app.GivenAsync(Order.Place(new Address("1 Main St", "Khartoum"), NonEmptyList.Of(line)));
         var request = new CancelOrder.Request(order.Id, "No tea today");
@@ -2520,7 +2526,7 @@ public sealed class ReminderTests
     public async Task After_an_hour_we_ask()
     {
         var mailbox = new Mailbox();
-        await using var app = await TestApp<ShopDb>.StartAsync(majal => majal.Module<ShopModule>(), services => services.AddSingleton<IMailer>(mailbox));
+        await using var app = await TestApp<ShopDb>.StartAsync(services: services => services.AddSingleton<IMailer>(mailbox));
         var line = new OrderLine(Sku.Create("TEA"), Quantity.Create(2), Money.Create(5m));
         var order = await app.GivenAsync(Order.Place(new Address("1 Main St", "Khartoum"), NonEmptyList.Of(line)));
         await app.WhenAsync(new OrderPlaced(order.Id, Money.Create(10m)));
@@ -2662,7 +2668,7 @@ On a step, `[Reacts<A, B>]` and `[On<A, B>]` take up to four events, and so does
 | `[DomainService]` | Class | A [service](https://ayman-elfaki.github.io/Majal/application/services) without infrastructure |
 | `[Service]` | Class | A service. `Singleton = true` makes one for the application |
 | `[Service<TPort>]` | Class that implements the port | A service that is asked for as the port |
-| `[Include<TModule>]` | `MajalDbContext` | Stores what is in the module, or in up to four |
+| `[Include<TModule>]` | `MajalDbContext` | Names the module, or up to four: the context stores what is in them, and the application has them |
 
 ---
 

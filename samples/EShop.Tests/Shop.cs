@@ -26,7 +26,7 @@ internal static class Shop
 
     public static readonly OrderLine Line = new(ProductId.New(), Tea, "Tea, 100 g", Quantity.Create(2), Money.Create(5m));
 
-    public static Task<TestApp<ShopDb>> StartAsync(IPaymentGateway? gateway = null) => TestApp<ShopDb>.StartAsync(majal => majal.Module<BillingModule>(), services =>
+    public static Task<TestApp<ShopDb>> StartAsync(IPaymentGateway? gateway = null) => TestApp<ShopDb>.StartAsync(services: services =>
     {
         if (gateway is not null) services.AddSingleton(gateway);
     });

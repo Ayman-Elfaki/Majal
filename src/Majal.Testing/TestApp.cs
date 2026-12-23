@@ -38,17 +38,24 @@ public sealed class TestApp<TContext> : IAsyncDisposable
     /// <summary>The services of the application. Create a scope for those of one unit of work.</summary>
     public IServiceProvider Services => _services;
 
-    /// <param name="modules">Adds what is tested, like <c>majal => majal.Module&lt;SalesModule&gt;()</c>.</param>
+    /// <param name="configure">
+    /// Sets up what is not as in the application, like <c>majal => majal.Module&lt;SalesModule&gt;()</c> to run only that module and
+    /// those it depends on. By default all modules of the context run.
+    /// </param>
     /// <param name="services">What takes the place of the real services, like a gateway that the test controls.</param>
     /// <param name="now">What the clock shows; a Monday morning by default.</param>
-    public static async Task<TestApp<TContext>> StartAsync(Action<MajalBuilder> modules, Action<IServiceCollection>? services = null, DateTimeOffset? now = null)
+    public static async Task<TestApp<TContext>> StartAsync(Action<MajalBuilder>? configure = null, Action<IServiceCollection>? services = null, DateTimeOffset? now = null)
     {
         var clock = new FakeTimeProvider(now ?? new DateTimeOffset(2030, 1, 7, 9, 0, 0, TimeSpan.Zero));
         var file = Path.Combine(Path.GetTempPath(), $"majal-test-{Guid.NewGuid():N}.db");
         // What is registered first stays, so these win over the services in the modules.
         var all = new ServiceCollection().AddSingleton<TimeProvider>(clock).AddScoped<Recorder>().AddScoped<IBehavior>(s => s.GetRequiredService<Recorder>());
         services?.Invoke(all);
-        all.AddMajal(majal => modules(majal.UseEntityFrameworkCore<TContext>(db => db.UseSqlite($"Data Source={file}"))));
+        all.AddMajal(majal =>
+        {
+            majal.UseEntityFrameworkCore<TContext>(db => db.UseSqlite($"Data Source={file}"));
+            configure?.Invoke(majal);
+        });
         var app = new TestApp<TContext>(all.BuildServiceProvider(validateScopes: true), clock, file);
         try
         {

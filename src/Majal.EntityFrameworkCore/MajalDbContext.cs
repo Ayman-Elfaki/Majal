@@ -16,7 +16,7 @@ namespace Majal;
 public sealed class IncludeAttribute<TModule> : IncludeAttribute
     where TModule : IModule
 {
-    internal override void AddTo(ModuleSet modules) => modules.Add<TModule>();
+    internal override void AddTo(MajalModules modules) => modules.Add<TModule>();
 }
 
 /// <inheritdoc cref="IncludeAttribute{TModule}"/>
@@ -24,7 +24,7 @@ public sealed class IncludeAttribute<TModule1, TModule2> : IncludeAttribute
     where TModule1 : IModule
     where TModule2 : IModule
 {
-    internal override void AddTo(ModuleSet modules)
+    internal override void AddTo(MajalModules modules)
     {
         modules.Add<TModule1>();
         modules.Add<TModule2>();
@@ -37,7 +37,7 @@ public sealed class IncludeAttribute<TModule1, TModule2, TModule3> : IncludeAttr
     where TModule2 : IModule
     where TModule3 : IModule
 {
-    internal override void AddTo(ModuleSet modules)
+    internal override void AddTo(MajalModules modules)
     {
         modules.Add<TModule1>();
         modules.Add<TModule2>();
@@ -52,7 +52,7 @@ public sealed class IncludeAttribute<TModule1, TModule2, TModule3, TModule4> : I
     where TModule3 : IModule
     where TModule4 : IModule
 {
-    internal override void AddTo(ModuleSet modules)
+    internal override void AddTo(MajalModules modules)
     {
         modules.Add<TModule1>();
         modules.Add<TModule2>();
@@ -64,7 +64,7 @@ public sealed class IncludeAttribute<TModule1, TModule2, TModule3, TModule4> : I
 [AttributeUsage(AttributeTargets.Class, AllowMultiple = true)]
 public abstract class IncludeAttribute : Attribute
 {
-    internal abstract void AddTo(ModuleSet modules);
+    internal abstract void AddTo(MajalModules modules);
 }
 
 /// <summary>
@@ -158,7 +158,7 @@ public abstract class MajalDbContext(DbContextOptions options) : DbContext(optio
         // PostgreSQL stores moments in UTC and refuses others; SQLite can only sort and compare them as texts.
         if (IsSqlite) configurationBuilder.Properties<DateTimeOffset>().HaveConversion<SortableMomentConverter>();
         else configurationBuilder.Properties<DateTimeOffset>().HaveConversion<UtcMomentConverter>();
-        ModuleSet.Of(GetType()).Accept(new ConventionShape(configurationBuilder));
+        IncludedModules.Of(GetType()).Accept(new ConventionShape(configurationBuilder));
     }
 
     protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
@@ -172,7 +172,7 @@ public abstract class MajalDbContext(DbContextOptions options) : DbContext(optio
     /// <summary>Maps the rows. Call it first when overriding, so that your configuration wins.</summary>
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
-        ModuleSet.Of(GetType()).Accept(new RowMapping(modelBuilder, this));
+        IncludedModules.Of(GetType()).Accept(new RowMapping(modelBuilder, this));
         modelBuilder.ApplyConfigurationsFromAssembly(GetType().Assembly);
     }
 
@@ -355,24 +355,16 @@ internal sealed class SortableMomentConverter() : ValueConverter<DateTimeOffset,
     v => DateTimeOffset.Parse(v, CultureInfo.InvariantCulture));
 
 /// <summary>The modules of a context type, read once from its attributes.</summary>
-internal sealed class ModuleSet
+internal static class IncludedModules
 {
-    private static readonly System.Collections.Concurrent.ConcurrentDictionary<Type, ModuleSet> Cache = new();
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<Type, MajalModules> Cache = new();
 
-    private readonly MajalModules _modules = new();
-
-    public static ModuleSet Of(Type context) => Cache.GetOrAdd(context, static type =>
+    public static MajalModules Of(Type context) => Cache.GetOrAdd(context, static type =>
     {
-        var set = new ModuleSet();
-        foreach (var include in type.GetCustomAttributes<IncludeAttribute>()) include.AddTo(set);
-        return set;
+        var modules = new MajalModules();
+        foreach (var include in type.GetCustomAttributes<IncludeAttribute>()) include.AddTo(modules);
+        return modules;
     });
-
-    public void Add<TModule>()
-        where TModule : IModule =>
-        _modules.Add<TModule>();
-
-    public void Accept(IModuleVisitor visitor) => _modules.Accept(visitor);
 }
 
 internal sealed class ValueObjectConverter<TSelf, TValue>() : ValueConverter<TSelf, TValue>(v => v.Value, v => Trusted.Of<TSelf, TValue>(v))

@@ -8,7 +8,8 @@ namespace Microsoft.Extensions.DependencyInjection
     {
         /// <summary>
         /// Stores the aggregates of the modules in <typeparamref name="TContext"/>, and makes the rows injectable as
-        /// <c>IQueryable&lt;OrderRow&gt;</c> for queries, without tracking.
+        /// <c>IQueryable&lt;OrderRow&gt;</c> for queries, without tracking. The application has those modules, unless it names
+        /// some with <see cref="MajalBuilder.Module{TModule}"/>.
         /// </summary>
         public static MajalBuilder UseEntityFrameworkCore<TContext>(this MajalBuilder majal, Action<DbContextOptionsBuilder> configure)
             where TContext : MajalDbContext
@@ -16,7 +17,9 @@ namespace Microsoft.Extensions.DependencyInjection
             majal.Services.AddDbContext<TContext>(configure);
             majal.Services.TryAddScoped<MajalDbContext>(services => services.GetRequiredService<TContext>());
             majal.Services.TryAddScoped<IUnitOfWork, EfUnitOfWork>();
-            ModuleSet.Of(typeof(TContext)).Accept(new Registration(majal.Services));
+            var included = IncludedModules.Of(typeof(TContext));
+            included.Accept(new Registration(majal.Services));
+            (majal.Stored ??= new MajalModules()).AddAll(included);
             return majal;
         }
 

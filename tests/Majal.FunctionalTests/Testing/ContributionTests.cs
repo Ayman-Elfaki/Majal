@@ -17,7 +17,7 @@ public sealed class ContributionTests
     [Fact]
     public async Task Another_package_adds_endpoints_to_a_module()
     {
-        await using var app = await TestApp<LoanDb>.StartAsync(majal => majal.Module<LoanModule>());
+        await using var app = await TestApp<LoanDb>.StartAsync();
 
         Assert.Equal(Shelves.All, (await app.WhenAsync(new Shelves.Request())).Returned<IReadOnlyList<Shelfmark>>());
     }

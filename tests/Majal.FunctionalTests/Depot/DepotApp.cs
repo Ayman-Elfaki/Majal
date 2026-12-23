@@ -32,7 +32,7 @@ public abstract class DepotServer : IAsyncLifetime
         if (clock is not null) builder.Services.AddSingleton(clock);
         builder.Services.AddMajal(majal =>
         {
-            majal.Module<DepotModule>().UseEntityFrameworkCore<DepotDb>(db => Use(db, database)).Behavior<FailsAfterwards>()
+            majal.UseEntityFrameworkCore<DepotDb>(db => Use(db, database)).Behavior<FailsAfterwards>()
                 .RetryAfter(TimeSpan.FromMilliseconds(100), TimeSpan.FromMilliseconds(200));
             Run(majal, database, configure);
         });

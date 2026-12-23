@@ -1,6 +1,7 @@
 using EShop.Billing.Checkouts;
 using EShop.Billing.Receipts;
 using EShop.Catalog;
+using EShop.Sales;
 using EShop.Sales.Orders;
 using EShop.Shared;
 
@@ -23,6 +24,20 @@ public sealed class CheckoutTests
         await app.ThenAsync<Checkout.Expired>(order);
         Assert.Equal("It was not paid in time.", (await app.ThenAsync<Order.Cancelled>(order)).Reason);
         Assert.Equal([10], await app.RowsAsync((IQueryable<ProductRow> products) => products.SelectMany(p => p.Variants).Select(v => v.InStock)));
+    }
+
+    /// <summary>A module can be tested alone: Billing, which would follow the order, is stored but does not run.</summary>
+    [Fact]
+    public async Task Sales_does_not_need_billing()
+    {
+        await using var app = await TestApp<ShopDb>.StartAsync(majal => majal.Module<SalesModule>());
+        await app.GivenTeaAsync();
+        var order = await app.PlaceAsync();
+
+        await app.AdvanceAsync(TimeSpan.FromDays(1));
+
+        await app.ThenAsync<Order.Open>(order);
+        Assert.Empty(await app.RowsAsync<CheckoutRow>());
     }
 
     /// <summary>Work in the background may run more than once.</summary>

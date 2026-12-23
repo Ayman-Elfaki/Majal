@@ -109,6 +109,8 @@ namespace Majal.FunctionalTests
     [Include<FourModule, ThreeModule>, Include<TwoModule>]
     public sealed class MixedDb(DbContextOptions<MixedDb> options) : MajalDbContext(options);
 
+    public sealed class NoDb(DbContextOptions<NoDb> options) : MajalDbContext(options);
+
     /// <summary>What one attribute with several types has to mean at run time: each of them.</summary>
     public sealed class RegistrationTests
     {
@@ -120,6 +122,32 @@ namespace Majal.FunctionalTests
             Assert.Equal(["OneThingRow", "ThreeThingRow", "TwoThingRow"], RowsOf<ThreeDb>(o => new ThreeDb(o)));
             Assert.Equal(["FourThingRow", "OneThingRow", "ThreeThingRow", "TwoThingRow"], RowsOf<FourDb>(o => new FourDb(o)));
             Assert.Equal(["FourThingRow", "ThreeThingRow", "TwoThingRow"], RowsOf<MixedDb>(o => new MixedDb(o)));
+        }
+
+        private static MajalModules ModulesOf(Action<MajalBuilder> configure) =>
+            (MajalModules)new ServiceCollection().AddMajal(configure).Single(s => s.ServiceType == typeof(MajalModules)).ImplementationInstance!;
+
+        private static MajalBuilder Use<TContext>(MajalBuilder majal)
+            where TContext : MajalDbContext => majal.UseEntityFrameworkCore<TContext>(db => db.UseSqlite("Data Source=:memory:"));
+
+        [Fact]
+        public void An_application_has_the_modules_of_its_context_unless_it_names_some()
+        {
+            Assert.Equal(["four", "three", "two"], ModulesOf(m => Use<MixedDb>(m)).Names.Order(StringComparer.Ordinal));
+            Assert.Equal(["two"], ModulesOf(m => Use<MixedDb>(m).Module<TwoModule>()).Names);
+            Assert.Equal(["two"], ModulesOf(m => Use<MixedDb>(m.Module<TwoModule>())).Names);
+        }
+
+        [Fact]
+        public void A_module_that_nothing_stores_stops_the_start()
+        {
+            var error = Assert.Throws<InvalidOperationException>(() => ModulesOf(m => Use<TwoDb>(m).Module<ThreeModule>()));
+            Assert.Equal("Nothing stores the ThreeThing of ThreeModule. Put [Include<ThreeModule>] on the DbContext.", error.Message);
+            Assert.Contains("no modules", Assert.Throws<InvalidOperationException>(() => ModulesOf(m => Use<NoDb>(m))).Message);
+
+            // Unless the application stores it itself.
+            var services = new ServiceCollection().AddScoped<IRepository<ThreeThing>>(_ => throw new NotSupportedException());
+            services.AddMajal(m => Use<TwoDb>(m).Module<ThreeModule>());
         }
 
         [Fact]

@@ -1,9 +1,8 @@
 using EShop.Billing;
-using EShop.Catalog;
-using EShop.Sales;
 using Microsoft.EntityFrameworkCore;
 
 namespace EShop;
 
-[Include<CatalogModule, SalesModule, BillingModule>]
+/// <summary>All of the shop: Billing depends on Sales and Sales on Catalog, so they come along.</summary>
+[Include<BillingModule>]
 public sealed class ShopDb(DbContextOptions<ShopDb> options) : MajalDbContext(options);

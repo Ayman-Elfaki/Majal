@@ -116,7 +116,7 @@ public sealed class TestingTests
 {
     private static readonly ClaimsPrincipal Reader = TestUser.InRole("reader");
 
-    private static Task<TestApp<LoanDb>> StartAsync() => TestApp<LoanDb>.StartAsync(majal => majal.Module<LoanModule>().RetryAfter());
+    private static Task<TestApp<LoanDb>> StartAsync() => TestApp<LoanDb>.StartAsync(majal => majal.RetryAfter());
 
     private static async Task<string[]> NotesAsync(TestApp<LoanDb> app) => [.. await app.RowsAsync((IQueryable<NoteRow> notes) => notes.Select(n => n.Text))];
 

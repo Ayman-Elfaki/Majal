@@ -36,7 +36,7 @@ internal sealed class UniqueRules : IModuleVisitor, IRowShape
     private static UniqueRules Of(Type context) => Cache.GetOrAdd(context, static type =>
     {
         var read = new UniqueRules();
-        ModuleSet.Of(type).Accept(read);
+        IncludedModules.Of(type).Accept(read);
         return read;
     });
 
