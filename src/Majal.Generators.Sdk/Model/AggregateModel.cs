@@ -103,7 +103,7 @@ internal sealed record AggregateModel(
         foreach (var state in nested) CheckNames(state, ["Version", "State", "Become", "Becoming"], diagnostics);
         foreach (var type in isWorkflow ? nested.Append(symbol) : []) CheckNames(type, ["Deadline", WorkflowModel.TimeoutSlice], diagnostics);
 
-        var audited = symbol.HasMajalAttribute("AuditableAttribute");
+        var audited = (symbol.MajalAttribute("AggregateAttribute") ?? symbol.MajalAttribute("WorkflowAttribute"))?.NamedArguments.Any(a => a is { Key: "Auditable", Value.Value: true }) ?? false;
         foreach (var type in audited ? nested.Append(symbol) : [])
             CheckNames(type, ["CreatedAt", "CreatedBy", "UpdatedAt", "UpdatedBy"], diagnostics);
         foreach (var type in nested.Append(symbol))

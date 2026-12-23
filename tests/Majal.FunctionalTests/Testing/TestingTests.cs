@@ -68,24 +68,23 @@ public sealed partial record Note
     public static Decision<Note> Write(string text) => text == "" ? new Refused("no_text", "Say something.") : Start.New(NoteId.New(), text);
 }
 
-[Feature]
+[Reacts<BookLent>]
 public static partial class NoteLent
 {
-    [Reacts<BookLent>]
+    [Handle]
     private static Decision<Note> Handle(BookLent lent) => Note.Write($"lent {lent.Loan.Value}");
 }
 
-[Feature]
+[On<BookLate>]
 public static partial class NoteLate
 {
-    [On<BookLate>]
+    [Handle]
     private static Decision<Note> Handle(BookLate late) => Note.Write("late");
 }
 
-[Feature]
+[Job]
 public static partial class TakeNote
 {
-    [Job]
     public sealed partial record Input(string Text);
 
     [Handle]
@@ -97,10 +96,9 @@ public sealed class IsReader : IPolicy
     public bool Allows(ClaimsPrincipal user) => user.IsInRole("reader");
 }
 
-[Feature]
+[Post<IsReader>("/loans")]
 public static partial class LendBook
 {
-    [Post("/loans"), Authorize<IsReader>]
     public sealed record Request(Title Title, int? Weeks = null, ValueList<string>? Tags = null);
 
     [Validate]

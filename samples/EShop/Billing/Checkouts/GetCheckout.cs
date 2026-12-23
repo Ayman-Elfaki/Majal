@@ -4,10 +4,9 @@ using Microsoft.EntityFrameworkCore;
 
 namespace EShop.Billing.Checkouts;
 
-[Feature]
+[Get<IsSignedIn>("/orders/{id}/checkout")]
 public static partial class GetCheckout
 {
-    [Get("/orders/{id}/checkout"), Authorize<IsSignedIn>]
     public sealed record Request(OrderId Id);
 
     public sealed record Response(string State, Money Amount, DateTimeOffset PayBy);

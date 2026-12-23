@@ -17,7 +17,11 @@ namespace Majal;
 /// load the workflow in any state and decide what the answer means there.</para>
 /// </remarks>
 [AttributeUsage(AttributeTargets.Class, Inherited = false)]
-public sealed class WorkflowAttribute : Attribute;
+public sealed class WorkflowAttribute : Attribute
+{
+    /// <summary>Stores who created and last changed it, and when. The columns are on its row, for queries.</summary>
+    public bool Auditable { get; set; }
+}
 
 /// <summary>
 /// Says that a <typeparamref name="TEvent"/> means nothing in this state, or in any state that does not handle it when it is
@@ -30,6 +34,27 @@ public sealed class WorkflowAttribute : Attribute;
 [AttributeUsage(AttributeTargets.Class, Inherited = false, AllowMultiple = true)]
 public sealed class IgnoresAttribute<TEvent> : Attribute
     where TEvent : IDomainEvent;
+
+/// <inheritdoc cref="IgnoresAttribute{TEvent}"/>
+[AttributeUsage(AttributeTargets.Class, Inherited = false, AllowMultiple = true)]
+public sealed class IgnoresAttribute<TEvent1, TEvent2> : Attribute
+    where TEvent1 : IDomainEvent
+    where TEvent2 : IDomainEvent;
+
+/// <inheritdoc cref="IgnoresAttribute{TEvent}"/>
+[AttributeUsage(AttributeTargets.Class, Inherited = false, AllowMultiple = true)]
+public sealed class IgnoresAttribute<TEvent1, TEvent2, TEvent3> : Attribute
+    where TEvent1 : IDomainEvent
+    where TEvent2 : IDomainEvent
+    where TEvent3 : IDomainEvent;
+
+/// <inheritdoc cref="IgnoresAttribute{TEvent}"/>
+[AttributeUsage(AttributeTargets.Class, Inherited = false, AllowMultiple = true)]
+public sealed class IgnoresAttribute<TEvent1, TEvent2, TEvent3, TEvent4> : Attribute
+    where TEvent1 : IDomainEvent
+    where TEvent2 : IDomainEvent
+    where TEvent3 : IDomainEvent
+    where TEvent4 : IDomainEvent;
 
 /// <summary>
 /// Runs the method of a workflow's state when the workflow has been in it for this long, or at the moment that a property holds.

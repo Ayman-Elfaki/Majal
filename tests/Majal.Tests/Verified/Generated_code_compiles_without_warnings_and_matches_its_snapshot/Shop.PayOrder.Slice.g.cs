@@ -28,7 +28,7 @@ partial class PayOrder
 
         public override bool CanConflict => true;
 
-        protected override bool Allows(global::Majal.SliceContext context) => context.Allows<global::Shop.Anyone>();
+        protected override bool Allows(global::Majal.SliceContext context) => context.Allows<global::Shop.Somebody>();
 
         protected override global::Shop.PayOrder.Request? Read(global::Majal.FieldReader input)
         {

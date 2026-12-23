@@ -7,10 +7,9 @@ public sealed record VariantView(Sku Sku, ProductName Name, Money Price, int InS
 
 public sealed record ProductView(ProductId Id, ProductName Name, IReadOnlyList<VariantView> Variants);
 
-[Feature]
+[Get<Anyone>("/products")]
 public static partial class ListProducts
 {
-    [Get("/products"), Public]
     public sealed record Request(string? Search = null, string? After = null, string? Before = null, int Size = 20);
 
     [Handle]
@@ -23,10 +22,9 @@ public static partial class ListProducts
 }
 
 /// <summary>Who discontinued what comes from <c>[Auditable]</c>.</summary>
-[Feature]
+[Get<IsManager>("/products/discontinued")]
 public static partial class ListDiscontinuedProducts
 {
-    [Get("/products/discontinued"), Authorize<IsManager>]
     public sealed record Request(string? After = null, string? Before = null, int Size = 20);
 
     public sealed record Item(ProductId Id, ProductName Name, DateTimeOffset At, string? By);
@@ -37,10 +35,9 @@ public static partial class ListDiscontinuedProducts
             p => new Item(p.Id, p.Name, p.UpdatedAt, p.UpdatedBy), ct);
 }
 
-[Feature]
+[Get<IsManager>("/products/{id}/movements")]
 public static partial class ListMovements
 {
-    [Get("/products/{id}/movements"), Authorize<IsManager>]
     public sealed record Request(ProductId Id, string? After = null, string? Before = null, int Size = 20);
 
     public sealed record Item(Sku Sku, MovementKind Kind, int Change, int InStock, DateTimeOffset At);
@@ -52,12 +49,11 @@ public static partial class ListMovements
 }
 
 /// <summary>Every morning at six.</summary>
-[Feature]
+[Job(Cron = "0 6 * * *")]
 public static partial class ReportLowStock
 {
     private const int Low = 5;
 
-    [Job(Cron = "0 6 * * *")]
     public sealed partial record Input;
 
     [Handle]

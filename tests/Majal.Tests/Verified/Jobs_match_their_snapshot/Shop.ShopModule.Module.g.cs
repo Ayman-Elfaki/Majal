@@ -11,7 +11,7 @@ partial class ShopModule : global::Majal.IModule
     public static void Describe(global::Majal.IModuleVisitor visitor)
     {
         visitor.Aggregate<global::Shop.Order, global::Shop.OrderId, global::Shop.OrderRow>();
-        visitor.Job<global::Shop.CountOrders.Slice, global::Shop.CountOrders.Nightly>();
+        visitor.Job<global::Shop.CountOrders.Slice, global::Shop.CountOrders.Input>();
         visitor.Job<global::Shop.RemindBuyer.Slice, global::Shop.RemindBuyer.Input>();
     }
 }

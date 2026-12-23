@@ -64,9 +64,9 @@ internal sealed record WorkflowModel(TypeShape Shape, string Id, string RowName,
         {
             foreach (var method in owner.GetMembers().OfType<IMethodSymbol>())
             {
-                foreach (var trigger in FeatureModel.TriggersOf(method))
+                foreach (var (trigger, domainEvent) in FeatureModel.EventsOf(method))
                 {
-                    if (StepOf(method, symbol, owner, trigger, diagnostics) is { } step) steps.Add(new Step(owner, method, trigger, step));
+                    if (StepOf(method, symbol, owner, trigger, domainEvent, diagnostics) is { } step) steps.Add(new Step(owner, method, trigger, domainEvent, step));
                 }
             }
         }
@@ -118,8 +118,7 @@ internal sealed record WorkflowModel(TypeShape Shape, string Id, string RowName,
         return new WorkflowEventModel(domainEvent.Name, domainEvent.ToFullyQualifiedName(), steps[0].IsReaction, matches[0].Name, steps.FirstOrDefault(s => s.Method.IsStatic)?.Model, new(answers));
     }
 
-    public static IEnumerable<ISymbol> IgnoredBy(INamedTypeSymbol owner) => owner.GetAttributes()
-        .Where(a => Signatures.IsMajal(a.AttributeClass, "IgnoresAttribute")).Select(a => a.AttributeClass!.TypeArguments[0]);
+    public static IEnumerable<ISymbol> IgnoredBy(INamedTypeSymbol owner) => owner.TypesInMajal("IgnoresAttribute").Select(t => t.Type);
 
     private static List<StateTimeoutModel> TimeoutsOf(INamedTypeSymbol workflow, List<INamedTypeSymbol> states, Diagnostics diagnostics)
     {
@@ -130,7 +129,7 @@ internal sealed record WorkflowModel(TypeShape Shape, string Id, string RowName,
             if (methods.Count == 0) continue;
             if (methods.Count > 1) diagnostics.Add(MajalDiagnostics.RepeatedStep, methods[1], state.Name, "Timeout");
             if (ProblemOf(methods[0], state) is { } problem) diagnostics.Add(MajalDiagnostics.BadTimeout, methods[0], $"{state.Name}.{methods[0].Name}", problem);
-            if (StepOf(methods[0], workflow, state, null, diagnostics) is { } step) timeouts.Add(new StateTimeoutModel(state.Name, step));
+            if (StepOf(methods[0], workflow, state, null, null, diagnostics) is { } step) timeouts.Add(new StateTimeoutModel(state.Name, step));
         }
 
         return timeouts;
@@ -166,9 +165,8 @@ internal sealed record WorkflowModel(TypeShape Shape, string Id, string RowName,
     }
 
     /// <param name="trigger">The attribute with the event; <see langword="null"/> for a timeout.</param>
-    private static StepModel? StepOf(IMethodSymbol method, INamedTypeSymbol workflow, INamedTypeSymbol owner, AttributeData? trigger, Diagnostics diagnostics)
+    private static StepModel? StepOf(IMethodSymbol method, INamedTypeSymbol workflow, INamedTypeSymbol owner, AttributeData? trigger, INamedTypeSymbol? domainEvent, Diagnostics diagnostics)
     {
-        var domainEvent = trigger?.AttributeClass!.TypeArguments[0];
         var arguments = new List<StepArgument>();
         var fits = !method.IsGenericMethod;
         foreach (var parameter in method.Parameters)
@@ -195,10 +193,8 @@ internal sealed record WorkflowModel(TypeShape Shape, string Id, string RowName,
         return null;
     }
 
-    private sealed record Step(INamedTypeSymbol Owner, IMethodSymbol Method, AttributeData Trigger, StepModel Model)
+    private sealed record Step(INamedTypeSymbol Owner, IMethodSymbol Method, AttributeData Trigger, ISymbol Event, StepModel Model)
     {
-        public ISymbol Event => Trigger.AttributeClass!.TypeArguments[0];
-
         public bool IsReaction => Trigger.AttributeClass!.Name == "ReactsAttribute";
 
         public string? IdMember => Trigger.NamedArguments.FirstOrDefault(a => a.Key == "Id").Value.Value as string;

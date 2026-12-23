@@ -19,7 +19,7 @@ public sealed class IsCustomer : IPolicy
 /// Customers see what is theirs, and the staff sees all. It holds for every aggregate with a <c>[ScopeKey]</c> of this type, in
 /// every module, so no query has to remember it.
 /// </summary>
-[Adapter<IScope<CustomerId>>]
+[Service<IScope<CustomerId>>]
 public sealed class OwnOnly(ICaller caller) : IScope<CustomerId>
 {
     public Scope<CustomerId> Current => caller.User.IsInRole("cashier") || caller.User.IsInRole("manager") ? Scope<CustomerId>.All

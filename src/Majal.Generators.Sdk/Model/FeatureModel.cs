@@ -96,21 +96,64 @@ internal sealed record FeatureModel(
 
     private IEnumerable<LoadModel> LoadsOfResult => Arguments.Select(a => a.Load).OfType<LoadModel>().Where(l => l.Aggregate == Result.Aggregate);
 
+    /// <summary>The attributes that say when a feature runs. They are what makes a class one, and there has to be exactly one.</summary>
+    public static IEnumerable<AttributeData> TriggersOf(INamedTypeSymbol type) => type.GetAttributes().Where(a => KindOf(a) is not null);
+
+    public static bool IsFeature(INamedTypeSymbol type) => TriggersOf(type).Any();
+
+    private static TriggerKind? KindOf(AttributeData attribute) => attribute.AttributeClass switch
+    {
+        { BaseType: { } verb } when Signatures.IsMajal(verb, "EndpointAttribute") => TriggerKind.Endpoint,
+        var type when Signatures.IsMajal(type, "JobAttribute") => TriggerKind.Job,
+        var type when Signatures.IsMajal(type, "OnAttribute") => TriggerKind.On,
+        var type when Signatures.IsMajal(type, "ReactsAttribute") => TriggerKind.Reacts,
+        _ => null,
+    };
+
+    /// <summary>The record or the event that starts a feature.</summary>
+    public static INamedTypeSymbol? InputOf(INamedTypeSymbol type) => TriggersOf(type).FirstOrDefault() is not { } trigger ? null : KindOf(trigger) switch
+    {
+        TriggerKind.Endpoint => type.GetTypeMembers("Request").FirstOrDefault(),
+        TriggerKind.Job => type.GetTypeMembers("Input").FirstOrDefault(),
+        _ => trigger.AttributeClass!.TypeArguments[0] as INamedTypeSymbol,
+    };
+
+    /// <summary>What is wrong with a trigger on something that can be no feature.</summary>
+    public static string? ProblemOfPlace(INamedTypeSymbol type) => IsFeature(type) && !type.IsStatic
+        ? $"[{NameOf(TriggersOf(type).First())}] goes on the 'static partial class' of the feature" : null;
+
+    /// <summary>The name of an attribute as it is written.</summary>
+    public static string NameOf(AttributeData attribute) => attribute.AttributeClass!.Name.Replace("Attribute", "");
+
     public static FeatureModel? Extract(INamedTypeSymbol symbol, Diagnostics diagnostics, CancellationToken ct)
     {
+        var triggers = TriggersOf(symbol).ToList();
+        if (triggers.Count != 1 || triggers[0].AttributeClass is { TypeArguments.Length: > 1 } && KindOf(triggers[0]) != TriggerKind.Endpoint)
+        {
+            diagnostics.Add(MajalDiagnostics.SeveralTriggers, symbol, symbol.Name);
+            return null;
+        }
+
+        var (attribute, trigger) = (triggers[0], KindOf(triggers[0])!.Value);
+        if (InputOf(symbol) is not { } input)
+        {
+            if (trigger is TriggerKind.Endpoint or TriggerKind.Job)
+                diagnostics.Add(MajalDiagnostics.FeatureShape, symbol, symbol.Name, trigger == TriggerKind.Job ? "it needs a 'partial record' named 'Input' that says what the job is given" : "it needs a record named 'Request' that says what is sent");
+            return null;
+        }
+
         var methods = symbol.GetMembers().OfType<IMethodSymbol>().Where(m => m.IsStatic).ToList();
-        var request = symbol.GetTypeMembers().FirstOrDefault(t => EndpointOf(t) is not null);
-        var job = request is null ? symbol.GetTypeMembers().FirstOrDefault(t => JobOf(t) is not null) : null;
+        var job = trigger == TriggerKind.Job ? ReadJob(input, attribute) : null;
         if (job is not null)
         {
-            if (PartialDeclarations.FindNonPartial(job, ct) is { } type) diagnostics.Add(MajalDiagnostics.NotPartial, type, type.Name);
-            if (!job.IsRecord || job.IsValueType || job.TypeParameters.Length > 0) diagnostics.Add(MajalDiagnostics.JobShape, job, job.Name);
-            if (ReadJob(job).Cron is not null && TypeFacts.MembersOf(job).FirstOrDefault(m => m.Default is null) is { } member)
-                diagnostics.Add(MajalDiagnostics.BadSchedule, job, symbol.Name, $"nobody is there to give it '{member.Name}'; remove that, or give it a default value");
+            if (PartialDeclarations.FindNonPartial(input, ct) is { } type) diagnostics.Add(MajalDiagnostics.NotPartial, type, type.Name);
+            if (!input.IsRecord || input.IsValueType || input.TypeParameters.Length > 0) diagnostics.Add(MajalDiagnostics.JobShape, input, input.Name);
+            if (job.Cron is not null && TypeFacts.MembersOf(input).FirstOrDefault(m => m.Default is null) is { } member)
+                diagnostics.Add(MajalDiagnostics.BadSchedule, input, symbol.Name, $"nobody is there to give it '{member.Name}'; remove that, or give it a default value");
             if (diagnostics.HasErrors) return null;
         }
 
-        var handlers = methods.Where(m => request is null && job is null ? EventTriggersOf(m).Any() : m.HasMajalAttribute("HandleAttribute")).ToList();
+        var handlers = methods.Where(m => m.HasMajalAttribute("HandleAttribute")).ToList();
         if (handlers.Count != 1)
         {
             diagnostics.Add(MajalDiagnostics.NoHandler, symbol, symbol.Name);
@@ -118,15 +161,20 @@ internal sealed record FeatureModel(
         }
 
         var handler = handlers[0];
-        var input = request ?? job ?? (INamedTypeSymbol)EventTriggersOf(handler).First().TypeArguments[0];
-        var trigger = request is not null ? TriggerKind.Endpoint : job is not null ? TriggerKind.Job : EventTriggersOf(handler).First().Name == "OnAttribute" ? TriggerKind.On : TriggerKind.Reacts;
+        // It would be looked for among the services, and never be there.
+        if (handler.Parameters.FirstOrDefault(p => p.Type.AllInterfaces.Concat([p.Type]).Any(t => Signatures.IsMajal(t, "IDomainEvent")) && !SymbolEqualityComparer.Default.Equals(p.Type, input)) is { } stranger)
+        {
+            diagnostics.Add(MajalDiagnostics.FeatureShape, stranger, symbol.Name, $"its handler takes '{stranger.Type.Name}', but what starts it is '{input.Name}'");
+            return null;
+        }
+
         var arguments = handler.Parameters.Select(p => ArgumentOf(p, input, diagnostics, ct)).ToList();
-        var endpoint = request is null ? null : ReadEndpoint(request, diagnostics);
+        var endpoint = trigger == TriggerKind.Endpoint ? ReadEndpoint(input, attribute, diagnostics) : null;
         var usings = handler.DeclaringSyntaxReferences[0].SyntaxTree.GetRoot(ct).DescendantNodes(n => n is CompilationUnitSyntax or BaseNamespaceDeclarationSyntax)
             .OfType<UsingDirectiveSyntax>().Where(u => u.GlobalKeyword.IsKind(SyntaxKind.None)).Select(u => u.WithoutTrivia().NormalizeWhitespace().ToString()).Distinct();
 
         var responder = methods.FirstOrDefault(m => m.HasMajalAttribute("RespondAttribute") && Signatures.IsResponder(m, handler));
-        return new FeatureModel(TypeShape.From(symbol), trigger, new(usings), input.ToFullyQualifiedName(), endpoint, job is null ? null : ReadJob(job), handler.Name, new(arguments),
+        return new FeatureModel(TypeShape.From(symbol), trigger, new(usings), input.ToFullyQualifiedName(), endpoint, job, handler.Name, new(arguments),
             ResultOf(handler.ReturnType),
             methods.FirstOrDefault(m => m.HasMajalAttribute("ValidateAttribute") && Signatures.IsValidator(m, input))?.Name,
             responder?.Name, responder is null ? null : NameOf(responder.ReturnType), CallsFactoryOfLoaded(symbol, handler, ct), HandsOverResult(handler));
@@ -154,11 +202,8 @@ internal sealed record FeatureModel(
             : AggregateOf(named) is { } aggregate ? [aggregate] : [];
     }
 
-    /// <summary>The events in <c>[On&lt;TEvent&gt;]</c> and <c>[Reacts&lt;TEvent&gt;]</c>.</summary>
-    public static IEnumerable<INamedTypeSymbol> EventTriggersOf(IMethodSymbol method) => TriggersOf(method).Select(a => a.AttributeClass!);
-
-    public static IEnumerable<AttributeData> TriggersOf(IMethodSymbol method) => method.GetAttributes()
-        .Where(a => a.AttributeClass is { TypeArguments: { Length: 1 } arguments } type && arguments[0] is INamedTypeSymbol && (Signatures.IsMajal(type, "OnAttribute") || Signatures.IsMajal(type, "ReactsAttribute")));
+    /// <summary>The events in the <c>[On]</c> and <c>[Reacts]</c> of a feature or of a workflow's step, each with its attribute.</summary>
+    public static IEnumerable<(AttributeData Attribute, INamedTypeSymbol Type)> EventsOf(ISymbol symbol) => symbol.TypesInMajal("OnAttribute").Concat(symbol.TypesInMajal("ReactsAttribute"));
 
     /// <summary>The name for a <c>typeof</c>, unless it is a type that is still to be generated.</summary>
     private static string? NameOf(ITypeSymbol type)
@@ -171,36 +216,27 @@ internal sealed record FeatureModel(
             || type is INamedTypeSymbol named && named.TypeArguments.Any(IsUnknown);
     }
 
-    public static AttributeData? JobOf(INamedTypeSymbol type) => type.MajalAttribute("JobAttribute");
-
-    public static JobModel ReadJob(INamedTypeSymbol job)
+    private static JobModel ReadJob(INamedTypeSymbol input, AttributeData attribute)
     {
-        string? Named(string name) => JobOf(job)!.NamedArguments.FirstOrDefault(a => a.Key == name).Value.Value as string;
-        return new JobModel(job.Name, Named("Cron"), Named("TimeZone"));
+        string? Named(string name) => attribute.NamedArguments.FirstOrDefault(a => a.Key == name).Value.Value as string;
+        return new JobModel(input.Name, Named("Cron"), Named("TimeZone"));
     }
 
-    public static AttributeData? EndpointOf(INamedTypeSymbol type) => EndpointsOf(type).FirstOrDefault();
-
-    public static IEnumerable<AttributeData> EndpointsOf(INamedTypeSymbol type) => type.GetAttributes()
-        .Where(a => a.AttributeClass?.BaseType is { Name: "EndpointAttribute" } b && b.ContainingNamespace.ToDisplayString() == nameof(Majal));
-
-    private static EndpointModel ReadEndpoint(INamedTypeSymbol request, Diagnostics diagnostics)
+    private static EndpointModel ReadEndpoint(INamedTypeSymbol request, AttributeData attribute, Diagnostics diagnostics)
     {
-        var attribute = EndpointOf(request)!;
-        var rules = request.GetAttributes().Where(a => a.AttributeClass is { Name: "AuthorizeAttribute", TypeArguments.Length: 1 })
-            .Select(a => a.AttributeClass!.TypeArguments[0]).ToList();
+        // A policy of the application may be called Anyone too, and is asked like any other.
+        var named = attribute.AttributeClass!.TypeArguments;
+        var rules = named.Where(rule => !Signatures.IsMajal(rule, "Anyone")).ToList();
+        var isPublic = rules.Count == 0 && named.Length == 1;
         // A rule of neither kind stays among the policies, where it does not compile.
         var resources = rules.SelectMany(rule => ResourcesOf(rule).Select(r => new ResourcePolicyModel(rule.ToFullyQualifiedName(), r.ToFullyQualifiedName()))).ToList();
         var policies = rules.Where(r => !ResourcesOf(r).Any() || r.AllInterfaces.Any(i => Signatures.IsMajal(i, "IPolicy") && !i.IsGenericType))
             .Select(r => r.ToFullyQualifiedName()).ToList();
-        // Policies win over [Public], so a contradiction never opens an endpoint.
-        var isPublic = rules.Count == 0 && request.HasMajalAttribute("PublicAttribute");
         var fields = TypeFacts.MembersOf(request).ToList();
         foreach (var unreadable in Unreadable(request, []))
             diagnostics.Add(MajalDiagnostics.RequestShape, unreadable.DeclaringSyntaxReferences.Length > 0 ? unreadable : request, unreadable.Name);
 
-        var name = attribute.AttributeClass!.Name;
-        return new EndpointModel(name.Substring(0, name.Length - "Attribute".Length).ToUpperInvariant(),
+        return new EndpointModel(NameOf(attribute).ToUpperInvariant(),
             attribute.ConstructorArguments.FirstOrDefault().Value as string ?? "/", isPublic, new(policies), new(fields), new(resources));
     }
 

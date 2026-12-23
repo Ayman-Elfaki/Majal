@@ -24,7 +24,7 @@ public sealed class BreadthTests
 
         public sealed record Address(string City, ValueList<string> Lines);
 
-        [Aggregate, Auditable]
+        [Aggregate(Auditable = true)]
         public closed partial record Cart
         {
             public CartId Id { get; private init; }
@@ -63,37 +63,37 @@ public sealed class BreadthTests
         }
 
         public interface IClockwork { int Tick(); }
-        [Adapter<IClockwork>(Singleton = true)] public sealed class Clockwork : IClockwork { public int Tick() => 1; }
+        [Service<IClockwork>(Singleton = true)] public sealed class Clockwork : IClockwork { public int Tick() => 1; }
         [DomainService] public sealed class Prices(IClockwork clockwork, TimeProvider clock, IRepository<Cart, CartId, CartRow> carts, IRepository<Order, OrderId> orders) { public object[] Of() => [clockwork, clock, carts, orders]; }
         [Service] public sealed class Mailer(Prices prices, IServiceProvider services) { public object[] Of() => [prices, services]; }
 
         public sealed class OwnsCart : IPolicy<Cart> { public bool Allows(System.Security.Claims.ClaimsPrincipal user, Cart cart) => true; }
 
-        [Feature]
+        [Post<OwnsCart>("/carts/{id}/drop")]
         public static partial class DropCart
         {
-            [Post("/carts/{id}/drop"), Authorize<OwnsCart>] public sealed record Request(CartId Id);
+            public sealed record Request(CartId Id);
             [Handle] private static Decision<Cart.Dropped> Handle(Request request, [Load] Cart.Active cart) => cart.Drop();
         }
 
-        [Feature]
+        [Post<OwnsCart>("/carts/fill")]
         public static partial class FillCart
         {
-            [Post("/carts/fill"), Authorize<OwnsCart>] public sealed record Request(BranchId Branch, DateTimeOffset Before, long? Version);
+            public sealed record Request(BranchId Branch, DateTimeOffset Before, long? Version);
             [Handle] private static Decision<Cart.Dropped> Handle(Request request, [Load<CartIn>(Version = "Version")] Cart.Active cart, [Load<CartIn>] Cart.Dropped? dropped, [Load<StaleCarts>(Limit = 10)] IReadOnlyList<Cart> stale, [Load<StaleCarts>(Limit = 5)] Batch<Cart.Active> some) => cart.Drop();
         }
 
-        [Feature]
+        [Reacts<CartStarted>]
         public static partial class CheckOrder
         {
-            [Reacts<CartStarted>]
+            [Handle]
             private static async Task<Decision<Order.Open>?> Handle(CartStarted started, [Load] Order.Open? order, Mailer mailer) { await Task.Yield(); return null; }
         }
 
-        [Feature]
+        [Get<Anyone>("/carts")]
         public static partial class CountCarts
         {
-            [Get("/carts"), Public] public sealed record Request(string? Search);
+            public sealed record Request(string? Search);
             [Handle] private static Answer<string> Handle(Request request) => request.Search is null ? new Invalid("search", "missing", "Search for something.") : "1";
         }
         """;
@@ -136,7 +136,6 @@ public sealed class BreadthTests
     // Scopes, audit
     [InlineData("MJ128", Bad + "[ScopeKey] public string Branch { get; private init; } }")]
     [InlineData("MJ128", "[Aggregate] public closed partial record Bad { public OrderId Id { get; private init; } [State(\"a\")] public sealed partial record A : Bad { [ScopeKey] public BranchId Branch { get; private init; } } }")]
-    [InlineData("MJ118", "[Auditable] public sealed record NotOne(int X);")]
     // Unique
     [InlineData("MJ118", "[Unique(\"X\")] public sealed record NotOne(int X);")]
     [InlineData("MJ129", "[Unique(\"Nmae\")] " + Bad + "public string Name { get; private init; } }", "no stored property 'Nmae'")]
@@ -146,10 +145,10 @@ public sealed class BreadthTests
     [InlineData("MJ129", "[Unique(\"Address\")] " + Bad + "public Address Address { get; private init; } }", "not a single value")]
     [InlineData("MJ129", "[Unique(\"Names\")] " + Bad + "public ValueList<string> Names { get; private init; } }", "not a single value")]
     [InlineData("MJ129", "[Aggregate, Unique(\"Name\")] public closed partial record Bad { public OrderId Id { get; private init; } [State(\"a\")] public sealed partial record A : Bad { public string Name { get; private init; } } }", "'Bad' has no stored property 'Name'")]
-    [InlineData("MJ109", "[Aggregate, Auditable] public sealed partial record Bad { public OrderId Id { get; private init; } public DateTimeOffset CreatedAt { get; private init; } }")]
+    [InlineData("MJ109", "[Aggregate(Auditable = true)] public sealed partial record Bad { public OrderId Id { get; private init; } public DateTimeOffset CreatedAt { get; private init; } }")]
     // Events
     [InlineData("MJ123", "public sealed record Lonely(OrderId Id) : IDomainEvent;")]
-    [InlineData("MJ309", "[Feature] public static partial class F { [Reacts<CartStarted>, On<CartStarted>] static void Handle(CartStarted e) { } }")]
+    [InlineData("MJ309", "[Reacts<CartStarted>, On<CartStarted>] public static partial class F { [Handle] static void Handle(CartStarted e) { } }")]
     [InlineData("MJ118", "public static class Loose { [Reacts<CartStarted>] public static void Handle(CartStarted e) { } }")]
     // Services
     [InlineData("MJ124", "[DomainService] public sealed class S(Mailer mailer) { public object Of() => mailer; }")]
@@ -157,15 +156,18 @@ public sealed class BreadthTests
     [InlineData("MJ125", "[Service] public abstract class S;")]
     [InlineData("MJ125", "[Service] public sealed class S<T>;")]
     [InlineData("MJ125", "public static class Outer { [Service] private sealed class S; }")]
-    [InlineData("MJ125", "[Adapter<IClockwork>] public sealed class S;")]
-    [InlineData("MJ127", "[Adapter<IClockwork>] public sealed class S : IClockwork { public int Tick() => 2; }")]
+    [InlineData("MJ125", "[Service<IClockwork>] public sealed class S;")]
+    // It is one object, so it cannot live for a request and for ever.
+    [InlineData("MJ125", "[Service, Service<IDisposable>(Singleton = true)] public sealed class S : IDisposable { public void Dispose() { } }")]
+    [InlineData("MJ125", "public interface IOther { } [Service<IOther>(Singleton = true), Service<IDisposable>] public sealed class S : IOther, IDisposable { public void Dispose() { } }")]
+    [InlineData("MJ127", "[Service<IClockwork>] public sealed class S : IClockwork { public int Tick() => 2; }")]
     // Policies
-    [InlineData("MJ311", "[Feature] public static partial class F { [Post(\"/f\"), Authorize<OwnsCart>] public sealed record Request(OrderId Id); [Handle] static Decision<Order> Handle(Request r, [Load] Order order) => new Refused(\"no\", \"No.\"); }")]
-    [InlineData("MJ311", "[Feature] public static partial class F { [Post(\"/f\"), Authorize<OwnsCart>] public sealed record Request(CartId? Id); [Handle] static Decision<Cart>? Handle(Request r, [Load] Cart? cart) => null; }")]
-    [InlineData("MJ308", "[Feature] public static partial class F { [Post(\"/f\"), Authorize<OwnsCart>, Public] public sealed record Request(CartId Id); [Handle] static Decision<Cart> Handle(Request r, [Load] Cart cart) => new Refused(\"no\", \"No.\"); }")]
+    [InlineData("MJ311", "[Post<OwnsCart>(\"/f\")] public static partial class F { public sealed record Request(OrderId Id); [Handle] static Decision<Order> Handle(Request r, [Load] Order order) => new Refused(\"no\", \"No.\"); }")]
+    [InlineData("MJ311", "[Post<OwnsCart>(\"/f\")] public static partial class F { public sealed record Request(CartId? Id); [Handle] static Decision<Cart>? Handle(Request r, [Load] Cart? cart) => null; }")]
+    [InlineData("CS0311", "[Post<Anyone, OwnsCart>(\"/f\")] public static partial class F { public sealed record Request(CartId Id); [Handle] static Decision<Cart> Handle(Request r, [Load] Cart cart) => new Refused(\"no\", \"No.\"); }")]
     [InlineData("MJ313", "public sealed class P : IPolicy<Cart.Active> { public bool Allows(System.Security.Claims.ClaimsPrincipal user, Cart.Active cart) => true; }")]
     [InlineData("MJ115", "public static class Probe { static int F(Answer<string> answer) => answer switch { string => 1, Refused => 2 }; }")]
-    [InlineData("MJ312", "[Module(\"shop2\")] public sealed partial class Unused; public static class X; } namespace Shop.More { using Shop; [Feature] public static partial class DropCart { [Post(\"/more\"), Public] public sealed record Request(int X); [Handle] static int Handle(Request r) => 1; }", "blocks")]
+    [InlineData("MJ312", "[Module(\"shop2\")] public sealed partial class Unused; public static class X; } namespace Shop.More { using Shop; [Post<Anyone>(\"/more\")] public static partial class DropCart { public sealed record Request(int X); [Handle] static int Handle(Request r) => 1; }", "blocks")]
     public void Declaring_something_wrongly(string error, string code, string? note = null)
     {
         code = note == "blocks" ? $"namespace Shop.Deeper {{ {code} }}" : $"namespace Shop; {code}";
@@ -185,11 +187,25 @@ public sealed class BreadthTests
     [InlineData("[Exposed] public sealed record Lonely(OrderId Id) : IDomainEvent;")]
     [InlineData("public abstract record Base(OrderId Id) : IDomainEvent;")]
     [InlineData("[DomainService] public sealed class S(Prices prices) { public object Of() => prices.Of(); }")]
-    [InlineData("public interface IOther { } [Adapter<IOther>, Adapter<IDisposable>] public sealed class S : IOther, IDisposable { public void Dispose() { } }")]
-    [InlineData("[Feature] public static partial class F { [Post(\"/f\"), Authorize<OwnsCart>, Authorize<Anyone>] public sealed record Request(CartId Id, CartId? Other); [Handle] static Decision<Cart> Handle(Request r, [Load(Id = \"Id\")] Cart cart, [Load(Id = \"Other\")] Cart? other) => new Refused(\"no\", \"No.\"); }")]
-    [InlineData("[Feature] public static partial class F { [Reacts<CartStarted>] static Refused? Handle(CartStarted e) => null; } [Feature] public static partial class G { [On<CartStarted>] static ValueTask<Refused?> Handle(CartStarted e) => default; }")]
+    [InlineData("public interface IOther { } [Service<IOther>, Service<IDisposable>] public sealed class S : IOther, IDisposable { public void Dispose() { } }")]
+    [InlineData("[Post<OwnsCart, Somebody, Everybody>(\"/f\")] public static partial class F { public sealed record Request(CartId Id); [Handle] static Decision<Cart> Handle(Request r, [Load] Cart cart) => new Refused(\"no\", \"No.\"); } public sealed class Everybody : IPolicy { public bool Allows(System.Security.Claims.ClaimsPrincipal user) => true; }")]
+    [InlineData("[Post<OwnsCart, Somebody>(\"/f\")] public static partial class F { public sealed record Request(CartId Id, CartId? Other); [Handle] static Decision<Cart> Handle(Request r, [Load(Id = \"Id\")] Cart cart, [Load(Id = \"Other\")] Cart? other) => new Refused(\"no\", \"No.\"); }")]
+    [InlineData("[Reacts<CartStarted>] public static partial class F { [Handle] static Refused? Handle(CartStarted e) => null; } [On<CartStarted>] public static partial class G { [Handle] static ValueTask<Refused?> Handle(CartStarted e) => default; }")]
     [InlineData("public static class Probe { static int F(Answer<string> answer) => answer switch { string => 1, Refused => 2, Invalid => 3, null => 4 }; }")]
     public void Near_misses_are_fine(string code) => GeneratorHarness.Run(Shop.Domain, Cart, "namespace Shop; " + code).AssertClean();
+
+    /// <summary>A service for a port is asked for as that port. One that also wants to be found as itself says so.</summary>
+    [Theory]
+    [InlineData("[Service<IOther>]", "visitor.Service<global::Shop.IOther, global::Shop.S>(false);")]
+    [InlineData("[Service(Singleton = true), Service<IOther>(Singleton = true)]", "visitor.Service<global::Shop.IOther, global::Shop.S>(true);", "visitor.Service<global::Shop.S, global::Shop.S>(true);")]
+    public void A_service_is_registered_as_what_it_says(string attributes, params string[] expected)
+    {
+        var result = GeneratorHarness.Run(Shop.Domain, $"namespace Shop; public interface IOther; {attributes} public sealed class S : IOther;");
+
+        result.AssertClean();
+        var module = result.GeneratedTrees.Single(t => t.FilePath.EndsWith("ShopModule.Module.g.cs")).ToString();
+        Assert.Equal(expected, module.Split('\n').Select(l => l.Trim()).Where(l => l.StartsWith("visitor.Service<") && l.Contains("Shop.S>")));
+    }
 
     [Fact]
     public void An_id_of_another_entity_finds_nothing_to_compile_with()
@@ -202,7 +218,7 @@ public sealed class BreadthTests
     [Fact]
     public void A_policy_without_its_aggregate_lets_nobody_in()
     {
-        var result = GeneratorHarness.Run(Shop.Domain, Cart, "namespace Shop; [Feature] public static partial class F { [Post(\"/f\"), Authorize<OwnsCart>] public sealed record Request(CartId Id); [Handle] static int Handle(Request r) => 1; }");
+        var result = GeneratorHarness.Run(Shop.Domain, Cart, "namespace Shop; [Post<OwnsCart>(\"/f\")] public static partial class F { public sealed record Request(CartId Id); [Handle] static int Handle(Request r) => 1; }");
 
         Assert.Contains("Allows(global::Majal.SliceContext context) => false;", result.GeneratedTrees.Single(t => t.FilePath.EndsWith("Shop.F.Slice.g.cs")).ToString());
     }
@@ -214,6 +230,11 @@ public sealed class BreadthTests
         [Id] public readonly partial record struct ShelfId;
         [Exposed] public static class Finder { public static int Count => 1; public sealed class Options; }
         public static class Hidden { public static int Count => 1; public static int Twice(this int x) => x * 2; }
+        public sealed class IsKeeper : IPolicy { public bool Allows(System.Security.Claims.ClaimsPrincipal user) => true; }
+        [Exposed] public sealed class IsBuyer : IPolicy { public bool Allows(System.Security.Claims.ClaimsPrincipal user) => true; }
+        [Exposed] public sealed record Filled(BinId Bin) : IDomainEvent;
+        public sealed record Counted(BinId Bin) : IDomainEvent;
+        [On<Counted>] public static partial class Recount { [Handle] static void Handle(Counted counted) { } }
         public sealed record OnShelf(ShelfId Shelf) : ISpecification<BinRow> { public System.Linq.Expressions.Expression<Func<BinRow, bool>> Where => row => true; }
         [Aggregate] public sealed partial record Bin { public BinId Id { get; private init; } }
         """;
@@ -227,9 +248,15 @@ public sealed class BreadthTests
     [InlineData("MJ404", "using static Stock.Hidden; " + Uses + "public static class Probe { public static int F() => Count; }")]
     [InlineData("MJ404", Uses + "public sealed record Probe(IRepository<Stock.Bin, Stock.BinId> Bins);")]
     [InlineData("MJ404", Uses + "public static class Probe { public static object F() => typeof(LoadAttribute<Stock.OnShelf>); }")]
-    [InlineData("MJ404", Uses + "[Feature] public static partial class F { [Get(\"/f\"), Public] public sealed record Request(Stock.ShelfId Shelf); [Handle] static int Handle(Request r, [Load<Stock.OnShelf>] Stock.Bin bin) => 1; }")]
+    [InlineData("MJ404", Uses + "[Get<Anyone>(\"/f\")] public static partial class F { public sealed record Request(Stock.ShelfId Shelf); [Handle] static int Handle(Request r, [Load<Stock.OnShelf>] Stock.Bin bin) => 1; }")]
     [InlineData("MJ404", Uses + "public static class Probe { static int F([Load<Stock.OnShelf>] int x) => x; }")]
     [InlineData("MJ403", "namespace Sales; [Module(\"sales\")] public sealed partial class SalesModule; public sealed record Probe(Stock.BinId Bin);")]
+    // What the attribute on a feature names is used by the module as well.
+    [InlineData("MJ404", Uses + "[Get<Stock.IsKeeper>(\"/f\")] public static partial class F { public sealed record Request(int X); [Handle] static int Handle(Request r) => 1; }")]
+    [InlineData("MJ404", Uses + "[Get<Stock.IsBuyer, Stock.IsKeeper>(\"/f\")] public static partial class F { public sealed record Request(int X); [Handle] static int Handle(Request r) => 1; }")]
+    [InlineData("MJ404", Uses + "[On<Stock.Counted>] public static partial class F { [Handle] static void Handle() { } }")]
+    [InlineData("MJ403", "namespace Sales; [Module(\"sales\")] public sealed partial class SalesModule; [Get<Stock.IsBuyer>(\"/f\")] public static partial class F { public sealed record Request(int X); [Handle] static int Handle(Request r) => 1; }")]
+    [InlineData("MJ403", "namespace Sales; [Module(\"sales\")] public sealed partial class SalesModule; [Reacts<Stock.Filled>] public static partial class F { [Handle] static void Handle() { } }")]
     [InlineData("MJ405", "namespace A; [Module(\"a\"), DependsOn<B.BModule>] public sealed partial class AModule; } namespace B { [Module(\"b\"), DependsOn<A.AModule>] public sealed partial class BModule;", "blocks")]
     [InlineData("MJ405", "namespace A; [Module(\"a\"), DependsOn<AModule>] public sealed partial class AModule;")]
     public void Crossing_a_module_boundary(string error, string code, string? note = null)
@@ -242,6 +269,8 @@ public sealed class BreadthTests
     }
 
     [Theory]
+    [InlineData(Uses + "[Get<Stock.IsBuyer>(\"/f\")] public static partial class F { public sealed record Request(int X); [Handle] static int Handle(Request r) => 1; } [On<Stock.Filled>] public static partial class G { [Handle] static void Handle(Stock.Filled filled) { } }")]
+    [InlineData("using Stock; namespace Sales; [Module(\"sales\"), DependsOn<A.M, B.M, C.M, StockModule>] public sealed partial class SalesModule; public static class Probe { public static int F() => Finder.Count; } } namespace A { [Module(\"a\")] public sealed partial class M; } namespace B { [Module(\"b\")] public sealed partial class M; } namespace C { [Module(\"c\")] public sealed partial class M;", "blocks")]
     [InlineData(Uses + "public static class Probe { public static object F(Stock.BinId? bin) => new Stock.Finder.Options() ?? (object)Stock.Finder.Count; }")]
     [InlineData("namespace Host; public static class Probe { public static int F(Stock.BinRow row) => Stock.Hidden.Count; }")]
     [InlineData("namespace Stock.Inner; public static class Probe { public static int F() => Hidden.Count; }")]
@@ -271,7 +300,7 @@ public sealed class BreadthTests
 
         // The row is there by now, so it is compared by its full name.
         var result = GeneratorHarness.Run([domain.Output.ToMetadataReference()],
-            "namespace Host; using Shop; [Feature] public static partial class Peek { [Get(\"/peek\"), Public] public sealed record Request(BranchId Branch); [Handle] static int Handle(Request r, [Load<CartIn>] Cart.Active cart) => 1; }");
+            "namespace Host; using Shop; [Get<Anyone>(\"/peek\")] public static partial class Peek { public sealed record Request(BranchId Branch); [Handle] static int Handle(Request r, [Load<CartIn>] Cart.Active cart) => 1; }");
 
         // A host has no module, which is all that is wrong with it.
         Assert.Equal("MJ400", Assert.Single(result.Problems).Id);

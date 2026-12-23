@@ -47,7 +47,7 @@ public enum CouponStatus
 /// A code that takes money off. Being scheduled, ended or used up follows from the clock and the uses, so it is computed;
 /// only what somebody decides is a state.
 /// </summary>
-[Aggregate, Auditable, Unique(nameof(Coupon.Code))]
+[Aggregate(Auditable = true), Unique(nameof(Coupon.Code))]
 public closed partial record Coupon
 {
     public CouponId Id { get; private init; }
@@ -162,10 +162,10 @@ public sealed record CouponWithCode(CouponCode Code) : ISpecification<CouponRow>
 }
 
 /// <summary>Nothing to do for an order without a coupon.</summary>
-[Feature]
+[Reacts<OrderPlaced>]
 public static partial class UseCoupon
 {
-    [Reacts<OrderPlaced>]
+    [Handle]
     private static Decision<Coupon.Enabled>? Handle(OrderPlaced placed, [Load] Coupon.Enabled? coupon, IRepository<Redemption, RedemptionId> redemptions, TimeProvider clock)
     {
         if (coupon is null) return null;
@@ -190,10 +190,9 @@ public sealed class Discounts(TimeProvider clock)
 
 public sealed record Quote(decimal Off, DiscountKind Kind, DiscountKind? Capped, Money? AtMost);
 
-[Feature]
+[Get<Anyone>("/coupons/{code}/quote")]
 public static partial class QuoteCoupon
 {
-    [Get("/coupons/{code}/quote"), Public]
     public sealed record Request(CouponCode Code, Money Total);
 
     [Handle]
@@ -201,10 +200,9 @@ public static partial class QuoteCoupon
         new(discounts.Of(coupon, request.Total), coupon.Discount.Kind, null, coupon.Discount.AtMost);
 }
 
-[Feature]
+[Delete<IsStaff>("/coupons/{id}")]
 public static partial class DeleteCoupon
 {
-    [Delete("/coupons/{id}"), Authorize<IsStaff>]
     public sealed record Request(CouponId Id);
 
     [Handle]
@@ -216,10 +214,9 @@ public static partial class DeleteCoupon
     };
 }
 
-[Feature]
+[Post<IsStaff>("/coupons/{id}/restore")]
 public static partial class RestoreCoupon
 {
-    [Post("/coupons/{id}/restore"), Authorize<IsStaff>]
     public sealed record Request(CouponId Id);
 
     [Handle]

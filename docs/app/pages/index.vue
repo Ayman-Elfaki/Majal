@@ -60,10 +60,9 @@ public closed partial record Order
     }
 }`
 
-const featureCode = `[Feature]
+const featureCode = `[Post<IsCashier>("/orders/{id}/pay")]
 public static partial class PayOrder
 {
-    [Post("/orders/{id}/pay"), Authorize<IsCashier>]
     public sealed record Request(OrderId Id, PaymentId Payment, Money Amount);
 
     [Handle]

@@ -3,12 +3,12 @@ using Microsoft.CodeAnalysis;
 
 namespace Majal.Generators;
 
-/// <summary>Generates the runner of every <c>[Feature]</c>: it reads the request, loads aggregates and saves the decision.</summary>
+/// <summary>Generates the runner of every feature: it reads the request, loads aggregates and saves the decision.</summary>
 [Generator]
 public sealed class FeatureGenerator : IIncrementalGenerator
 {
     public void Initialize(IncrementalGeneratorInitializationContext context) =>
-        context.Emit(context.Read("Majal.FeatureAttribute", FeatureModel.Extract), m => $"{m.Shape.HintName}.Slice", m => new FeatureTemplate(m).TransformText());
+        context.Emit(context.Read(Targets.FeatureAttributes, FeatureModel.Extract), m => $"{m.Shape.HintName}.Slice", m => new FeatureTemplate(m).TransformText());
 }
 
 internal sealed class FeatureTemplate(FeatureModel model) : SourceTemplate

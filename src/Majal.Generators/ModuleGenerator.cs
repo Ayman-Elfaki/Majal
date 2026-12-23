@@ -19,7 +19,7 @@ public sealed class ModuleGenerator : IIncrementalGenerator
             .Combine(context.Read("Majal.WorkflowAttribute", WorkflowModel.Extract)
                 .SelectMany((t, _) => t.Model is { } m ? m.Calls.Select(call => (ModuleItem?)new ModuleItem(m.Shape.Namespace ?? "", call)) : []).Collect())
             .Select((all, _) => ImmutableArray.CreateRange(all.Left.Left.Concat(all.Left.Right).Concat(all.Right)));
-        var features = context.Read("Majal.FeatureAttribute", FeatureModel.Extract).Select((t, _) => t.Model is { } m
+        var features = context.Read(Targets.FeatureAttributes, FeatureModel.Extract).Select(some => some.Select((t, _) => t.Model is { } m
             ? new ModuleItem(m.Shape.Namespace ?? "", m.Trigger switch
             {
                 TriggerKind.On => $"visitor.Subscriber<{m.Shape.FullyQualifiedName}.Slice, {m.InputType}>();",
@@ -27,11 +27,11 @@ public sealed class ModuleGenerator : IIncrementalGenerator
                 TriggerKind.Reacts => $"visitor.Reaction<{m.Shape.FullyQualifiedName}.Slice, {m.InputType}>();",
                 _ => $"visitor.Endpoint<{m.Shape.FullyQualifiedName}.Slice>();",
             })
-            : null).Collect();
+            : null).Collect()).Aggregate((all, some) => all.Combine(some).Select((two, _) => two.Left.AddRange(two.Right)));
         var modules = context.Read("Majal.ModuleAttribute", ModuleModel.Extract);
         var names = modules.Select((t, _) => t.Model?.Shape.Namespace).Collect().Select((n, _) => new EquatableList<string?>(n));
         var items = aggregates.Combine(features)
-            .Combine(ServicesOf(context, "Majal.ServiceAttribute")).Combine(ServicesOf(context, "Majal.DomainServiceAttribute")).Combine(ServicesOf(context, "Majal.AdapterAttribute`1"))
+            .Combine(ServicesOf(context, "Majal.ServiceAttribute")).Combine(ServicesOf(context, "Majal.DomainServiceAttribute")).Combine(ServicesOf(context, "Majal.ServiceAttribute`1"))
             .Select((all, _) => new EquatableList<ModuleItem?>([.. all.Left.Left.Left.Left, .. all.Left.Left.Left.Right, .. all.Left.Left.Right, .. all.Left.Right, .. all.Right]));
 
         context.RegisterSourceOutput(modules.Combine(names).Combine(items), (output, input) =>
@@ -49,7 +49,7 @@ public sealed class ModuleGenerator : IIncrementalGenerator
         ? new ModuleItem(m.Shape.Namespace ?? "", $"visitor.Aggregate<{m.Shape.FullyQualifiedName}, {m.Id.Name}, {m.FullRowName}>();")
         : null).Collect();
 
-    /// <summary>A class marked twice, as with two adapters, is read under each mark; its repeated calls are dropped later.</summary>
+    /// <summary>A class marked twice, as with two ports, is read under each mark; its repeated calls are dropped later.</summary>
     private static IncrementalValueProvider<ImmutableArray<ModuleItem?>> ServicesOf(IncrementalGeneratorInitializationContext context, string attribute)
     {
         var services = context.SyntaxProvider.ForAttributeWithMetadataName(attribute, static (node, _) => node is TypeDeclarationSyntax, static (target, ct) =>

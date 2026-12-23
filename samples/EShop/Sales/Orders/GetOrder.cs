@@ -3,10 +3,9 @@ using Microsoft.EntityFrameworkCore;
 
 namespace EShop.Sales.Orders;
 
-[Feature]
+[Get<IsSignedIn>("/orders/{id}")]
 public static partial class GetOrder
 {
-    [Get("/orders/{id}"), Authorize<IsSignedIn>]
     public sealed record Request(OrderId Id);
 
     public sealed record Response(OrderId Id, string State, long Version, DateTimeOffset PlacedAt, Address Address, IReadOnlyList<OrderLine>? Lines, Payment? Payment, string? Reason);
@@ -18,10 +17,9 @@ public static partial class GetOrder
         .FirstOrDefaultAsync(ct);
 }
 
-[Feature]
+[Get<IsSignedIn>("/orders")]
 public static partial class ListOrders
 {
-    [Get("/orders"), Authorize<IsSignedIn>]
     public sealed record Request(string? State = null, string? After = null, string? Before = null, int Size = 20);
 
     public sealed record Item(OrderId Id, string State, DateTimeOffset PlacedAt, string City);

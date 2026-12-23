@@ -95,10 +95,10 @@ public closed partial record Tracking
         private Decision<Stopped> Stop() => Become.Stopped();
     }
 
-    [State("arrived"), Ignores<ShipmentArrived>, Ignores<ShipmentCalledOff>]
+    [State("arrived"), Ignores<ShipmentArrived, ShipmentCalledOff>]
     public sealed partial record Arrived : Tracking;
 
-    [State("stopped"), Ignores<ShipmentArrived>, Ignores<ShipmentCalledOff>]
+    [State("stopped"), Ignores<ShipmentArrived, ShipmentCalledOff>]
     public sealed partial record Stopped : Tracking;
 
     /// <summary>What is lost may still turn up.</summary>
@@ -110,10 +110,10 @@ public closed partial record Tracking
     }
 }
 
-[Feature]
+[On<TrackingNoted>]
 public static partial class NoteTracking
 {
-    [On<TrackingNoted>]
+    [Handle]
     private static async Task<Decision<Note>> Handle(TrackingNoted noted, Trouble trouble, IServiceProvider services)
     {
         await trouble.RunAsync(noted.Text, services);
@@ -121,10 +121,9 @@ public static partial class NoteTracking
     }
 }
 
-[Feature]
+[Post<Anyone>("/shipments")]
 public static partial class BookShipment
 {
-    [Post("/shipments"), Public]
     public sealed record Request(ShipmentId Shipment, string Plan, bool Refuse = false);
 
     [Handle]
@@ -136,10 +135,9 @@ public static partial class BookShipment
 }
 
 /// <summary>Raises the event that starts the workflow once more, for a shipment that has one.</summary>
-[Feature]
+[Post<Anyone>("/shipments/{shipment}/again")]
 public static partial class BookAgain
 {
-    [Post("/shipments/{shipment}/again"), Public]
     public sealed record Request(ShipmentId Shipment);
 
     [Handle]
@@ -147,20 +145,18 @@ public static partial class BookAgain
         shipment.BookAgain();
 }
 
-[Feature]
+[Post<Anyone>("/shipments/{shipment}/arrive")]
 public static partial class ArriveShipment
 {
-    [Post("/shipments/{shipment}/arrive"), Public]
     public sealed record Request(ShipmentId Shipment);
 
     [Handle]
     private static Decision<Shipment.Done> Handle(Request request, [Load] Shipment.Booked shipment) => shipment.Arrive();
 }
 
-[Feature]
+[Post<Anyone>("/shipments/{shipment}/call-off")]
 public static partial class CallOffShipment
 {
-    [Post("/shipments/{shipment}/call-off"), Public]
     public sealed record Request(ShipmentId Shipment);
 
     [Handle]

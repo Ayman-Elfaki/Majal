@@ -46,7 +46,7 @@ public closed partial record Checkout
         private Decision<Expired> Expire() => Become.Expired().Raise(new CheckoutExpired(Id));
 
         /// <summary>Paid at the desk, or not wanted any more.</summary>
-        [Reacts<OrderPaid>, Reacts<OrderCancelled>]
+        [Reacts<OrderPaid, OrderCancelled>]
         private Decision<Closed> Close() => Become.Closed();
     }
 
@@ -62,7 +62,7 @@ public closed partial record Checkout
         [Transition]
         public Decision<AwaitingPayment> Decline() => Become.AwaitingPayment();
 
-        [Reacts<OrderPaid>, Reacts<OrderCancelled>]
+        [Reacts<OrderPaid, OrderCancelled>]
         private Decision<Releasing> Release() => Become.Releasing(1).Raise(new ReleaseDue(Id, Payment, 1));
 
         /// <summary>Nobody knows whether the gateway did it, so give back what it may have.</summary>
@@ -70,7 +70,7 @@ public closed partial record Checkout
         private Decision<Releasing> GiveUp() => Release().Raise(new CheckoutExpired(Id));
     }
 
-    [State("releasing"), Ignores<OrderPaid>, Ignores<OrderCancelled>]
+    [State("releasing"), Ignores<OrderPaid, OrderCancelled>]
     public sealed partial record Releasing : Checkout
     {
         public PaymentId Payment { get; private init; }
@@ -85,7 +85,7 @@ public closed partial record Checkout
         public Decision<Checkout> Finish(int attempt) => attempt == Attempt ? Any(Become.Released()) : Any(Stay(this));
     }
 
-    [State("released", Final = true), Ignores<OrderPaid>, Ignores<OrderCancelled>]
+    [State("released", Final = true), Ignores<OrderPaid, OrderCancelled>]
     public sealed partial record Released : Checkout
     {
         public PaymentId Payment { get; private init; }
@@ -97,13 +97,13 @@ public closed partial record Checkout
         public Decision<Releasing> Reopen() => (this with { Attempt = Attempt + 1 }).Become.Releasing().Raise(new ReleaseDue(Id, Payment, Attempt + 1));
     }
 
-    [State("paid"), Ignores<OrderPaid>, Ignores<OrderCancelled>]
+    [State("paid"), Ignores<OrderPaid, OrderCancelled>]
     public sealed partial record Paid : Checkout;
 
-    [State("expired"), Ignores<OrderPaid>, Ignores<OrderCancelled>]
+    [State("expired"), Ignores<OrderPaid, OrderCancelled>]
     public sealed partial record Expired : Checkout;
 
-    [State("closed"), Ignores<OrderPaid>, Ignores<OrderCancelled>]
+    [State("closed"), Ignores<OrderPaid, OrderCancelled>]
     public sealed partial record Closed : Checkout;
 }
 

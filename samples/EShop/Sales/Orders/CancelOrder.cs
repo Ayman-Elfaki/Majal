@@ -3,10 +3,9 @@ using EShop.Shared;
 namespace EShop.Sales.Orders;
 
 /// <summary>Customers can cancel their own orders; for the others there is no such order.</summary>
-[Feature]
+[Post<IsSignedIn>("/orders/{id}/cancel")]
 public static partial class CancelOrder
 {
-    [Post("/orders/{id}/cancel"), Authorize<IsSignedIn>]
     public sealed record Request(OrderId Id, string? Reason);
 
     [Handle]

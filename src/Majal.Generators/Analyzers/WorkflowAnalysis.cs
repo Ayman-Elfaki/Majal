@@ -31,10 +31,12 @@ internal static class WorkflowAnalysis
 
         foreach (var owner in states.Prepend(workflow))
         {
-            foreach (var ignored in WorkflowModel.IgnoredBy(owner))
+            foreach (var same in WorkflowModel.IgnoredBy(owner).GroupBy(e => e, SymbolEqualityComparer.Default))
             {
+                var ignored = same.Key!;
                 var name = ignored.Name;
-                var answered = owner.GetMembers().OfType<IMethodSymbol>().Where(m => !m.IsStatic).SelectMany(FeatureModel.EventTriggersOf).Any(t => SymbolEqualityComparer.Default.Equals(t.TypeArguments[0], ignored));
+                if (same.Count() > 1) context.Report(MajalDiagnostics.UselessAttribute, owner, $"Ignores<{name}>", owner.Name, "once for an event");
+                var answered = owner.GetMembers().OfType<IMethodSymbol>().Where(m => !m.IsStatic).SelectMany(FeatureModel.EventsOf).Any(e => SymbolEqualityComparer.Default.Equals(e.Type, ignored));
                 if (answered) context.Report(MajalDiagnostics.UselessAttribute, owner, $"Ignores<{name}>", owner.Name, "for an event that has no step there");
                 else if (!model.Events.Any(e => e.Type == ((INamedTypeSymbol)ignored).ToFullyQualifiedName()))
                     context.Report(MajalDiagnostics.UselessAttribute, owner, $"Ignores<{name}>", owner.Name, "for an event that the workflow follows elsewhere");
@@ -44,7 +46,7 @@ internal static class WorkflowAnalysis
         // What waits in a queue has to survive it.
         foreach (var method in states.Prepend(workflow).SelectMany(o => o.GetMembers().OfType<IMethodSymbol>()))
         {
-            foreach (var input in FeatureModel.EventTriggersOf(method).Where(t => t.Name == "OnAttribute").Select(t => t.TypeArguments[0]).OfType<INamedTypeSymbol>())
+            foreach (var (_, input) in method.TypesInMajal("OnAttribute"))
             {
                 foreach (var property in Storable.Unqueueable(input))
                     context.Report(MajalDiagnostics.NotQueueable, method, workflow.Name, input.Name, property.Name, property.Type.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat));

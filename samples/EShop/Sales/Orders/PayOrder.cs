@@ -3,10 +3,9 @@ using EShop.Shared;
 namespace EShop.Sales.Orders;
 
 /// <summary>Paid at the desk.</summary>
-[Feature]
+[Post<IsCashier>("/orders/{id}/pay")]
 public static partial class PayOrder
 {
-    [Post("/orders/{id}/pay"), Authorize<IsCashier>]
     public sealed record Request(OrderId Id, PaymentId Payment, Money Amount, long? Version = null);
 
     [Handle]

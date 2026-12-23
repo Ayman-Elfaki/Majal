@@ -5,5 +5,5 @@ using Microsoft.EntityFrameworkCore;
 
 namespace EShop;
 
-[Include<CatalogModule>, Include<SalesModule>, Include<BillingModule>]
+[Include<CatalogModule, SalesModule, BillingModule>]
 public sealed class ShopDb(DbContextOptions<ShopDb> options) : MajalDbContext(options);

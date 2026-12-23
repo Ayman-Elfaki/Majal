@@ -12,7 +12,7 @@ public readonly partial record struct ReceiptId;
 /// An aggregate without a lifecycle: a sealed record with no states. An order has one, also when the event that it follows
 /// comes twice.
 /// </summary>
-[Aggregate, Auditable, Unique(nameof(Receipt.Order))]
+[Aggregate(Auditable = true), Unique(nameof(Receipt.Order))]
 public sealed partial record Receipt
 {
     public ReceiptId Id { get; private init; }
@@ -29,17 +29,16 @@ public sealed partial record Receipt
 }
 
 /// <summary>Issues a receipt once an order is paid.</summary>
-[Feature]
+[On<OrderPaid>]
 public static partial class IssueReceipt
 {
-    [On<OrderPaid>]
+    [Handle]
     private static Decision<Receipt> Handle(OrderPaid paid) => Receipt.Issue(paid.Order, paid.Customer, paid.Amount);
 }
 
-[Feature]
+[Get<IsSignedIn>("/receipts")]
 public static partial class ListReceipts
 {
-    [Get("/receipts"), Authorize<IsSignedIn>]
     public sealed record Request(string? After = null, string? Before = null, int Size = 20);
 
     public sealed record Item(ReceiptId Id, OrderId Order, Money Amount, DateTimeOffset At);

@@ -7,44 +7,109 @@ public sealed class ModuleAttribute(string name) : Attribute
     public string Name { get; } = name;
 }
 
-/// <summary>A module this one may use.</summary>
+/// <summary>The modules this one may use.</summary>
 [AttributeUsage(AttributeTargets.Class, Inherited = false, AllowMultiple = true)]
 public sealed class DependsOnAttribute<TModule> : Attribute
     where TModule : IModule;
 
-/// <summary>
-/// A self-contained slice, on a <c>static partial class</c>: what triggers it (an endpoint request, a job, or an event), who may
-/// run it, its input checks and its <see cref="HandleAttribute"/> method.
-/// </summary>
-[AttributeUsage(AttributeTargets.Class, Inherited = false)]
-public sealed class FeatureAttribute : Attribute;
+/// <inheritdoc cref="DependsOnAttribute{TModule}"/>
+[AttributeUsage(AttributeTargets.Class, Inherited = false, AllowMultiple = true)]
+public sealed class DependsOnAttribute<TModule1, TModule2> : Attribute
+    where TModule1 : IModule
+    where TModule2 : IModule;
 
-/// <summary>Marks the request record of a feature that runs over HTTP.</summary>
+/// <inheritdoc cref="DependsOnAttribute{TModule}"/>
+[AttributeUsage(AttributeTargets.Class, Inherited = false, AllowMultiple = true)]
+public sealed class DependsOnAttribute<TModule1, TModule2, TModule3> : Attribute
+    where TModule1 : IModule
+    where TModule2 : IModule
+    where TModule3 : IModule;
+
+/// <inheritdoc cref="DependsOnAttribute{TModule}"/>
+[AttributeUsage(AttributeTargets.Class, Inherited = false, AllowMultiple = true)]
+public sealed class DependsOnAttribute<TModule1, TModule2, TModule3, TModule4> : Attribute
+    where TModule1 : IModule
+    where TModule2 : IModule
+    where TModule3 : IModule
+    where TModule4 : IModule;
+
+/// <summary>
+/// A feature that runs over HTTP, on a <c>static partial class</c>: a self-contained slice with a record named <c>Request</c>, input
+/// checks and a <see cref="HandleAttribute"/> method. The attribute also says who may send the request, as an endpoint that says
+/// nothing about it should not exist.
+/// </summary>
+/// <remarks>
+/// Every policy has to allow the caller. An <see cref="IPolicy{TAggregate}"/> is asked about the aggregate that the feature loads.
+/// Use <see cref="Anyone"/> for what is public.
+/// </remarks>
 [AttributeUsage(AttributeTargets.Class, Inherited = false)]
-public abstract class EndpointAttribute(string route) : Attribute
+public abstract class EndpointAttribute : Attribute
 {
-    public string Route { get; } = route;
+    /// <summary>Only the verbs here derive from it, as the generator knows no others.</summary>
+    private protected EndpointAttribute(string route) => Route = route;
+
+    public string Route { get; }
 }
 
-public sealed class GetAttribute(string route) : EndpointAttribute(route);
-
-public sealed class PostAttribute(string route) : EndpointAttribute(route);
-
-public sealed class PutAttribute(string route) : EndpointAttribute(route);
-
-public sealed class DeleteAttribute(string route) : EndpointAttribute(route);
-
-/// <summary>
-/// Only callers <typeparamref name="TPolicy"/> allows may send this request. An <see cref="IPolicy{TAggregate}"/> is asked
-/// about the aggregate that the feature loads.
-/// </summary>
-[AttributeUsage(AttributeTargets.Class, Inherited = false, AllowMultiple = true)]
-public sealed class AuthorizeAttribute<TPolicy> : Attribute
+/// <inheritdoc/>
+public sealed class GetAttribute<TPolicy>(string route) : EndpointAttribute(route)
     where TPolicy : IAccessRule;
 
-/// <summary>Anyone may send this request.</summary>
-[AttributeUsage(AttributeTargets.Class, Inherited = false)]
-public sealed class PublicAttribute : Attribute;
+/// <inheritdoc/>
+public sealed class GetAttribute<TPolicy1, TPolicy2>(string route) : EndpointAttribute(route)
+    where TPolicy1 : IRestriction
+    where TPolicy2 : IRestriction;
+
+/// <inheritdoc/>
+public sealed class GetAttribute<TPolicy1, TPolicy2, TPolicy3>(string route) : EndpointAttribute(route)
+    where TPolicy1 : IRestriction
+    where TPolicy2 : IRestriction
+    where TPolicy3 : IRestriction;
+
+/// <inheritdoc/>
+public sealed class PostAttribute<TPolicy>(string route) : EndpointAttribute(route)
+    where TPolicy : IAccessRule;
+
+/// <inheritdoc/>
+public sealed class PostAttribute<TPolicy1, TPolicy2>(string route) : EndpointAttribute(route)
+    where TPolicy1 : IRestriction
+    where TPolicy2 : IRestriction;
+
+/// <inheritdoc/>
+public sealed class PostAttribute<TPolicy1, TPolicy2, TPolicy3>(string route) : EndpointAttribute(route)
+    where TPolicy1 : IRestriction
+    where TPolicy2 : IRestriction
+    where TPolicy3 : IRestriction;
+
+/// <inheritdoc/>
+public sealed class PutAttribute<TPolicy>(string route) : EndpointAttribute(route)
+    where TPolicy : IAccessRule;
+
+/// <inheritdoc/>
+public sealed class PutAttribute<TPolicy1, TPolicy2>(string route) : EndpointAttribute(route)
+    where TPolicy1 : IRestriction
+    where TPolicy2 : IRestriction;
+
+/// <inheritdoc/>
+public sealed class PutAttribute<TPolicy1, TPolicy2, TPolicy3>(string route) : EndpointAttribute(route)
+    where TPolicy1 : IRestriction
+    where TPolicy2 : IRestriction
+    where TPolicy3 : IRestriction;
+
+/// <inheritdoc/>
+public sealed class DeleteAttribute<TPolicy>(string route) : EndpointAttribute(route)
+    where TPolicy : IAccessRule;
+
+/// <inheritdoc/>
+public sealed class DeleteAttribute<TPolicy1, TPolicy2>(string route) : EndpointAttribute(route)
+    where TPolicy1 : IRestriction
+    where TPolicy2 : IRestriction;
+
+/// <inheritdoc/>
+public sealed class DeleteAttribute<TPolicy1, TPolicy2, TPolicy3>(string route) : EndpointAttribute(route)
+    where TPolicy1 : IRestriction
+    where TPolicy2 : IRestriction
+    where TPolicy3 : IRestriction;
 
 /// <summary>A static method that takes the request and returns its <see cref="Invalid"/> fields, for checks across fields.</summary>
 [AttributeUsage(AttributeTargets.Method)]
@@ -62,14 +127,15 @@ public sealed class HandleAttribute : Attribute;
 public sealed class RespondAttribute : Attribute;
 
 /// <summary>
-/// Runs the static method when a <typeparamref name="TEvent"/> was raised, before the commit and in the same transaction. A
-/// refusal refuses everything the slice did.
+/// Runs when a <typeparamref name="TEvent"/> was raised, before the commit and in the same transaction. A refusal refuses everything
+/// the slice did. On a <c>static partial class</c> it makes a feature for one event, whose <see cref="HandleAttribute"/> method does
+/// the work. On a method it makes a step of a <see cref="WorkflowAttribute">workflow</see>, and can name several events.
 /// </summary>
 /// <remarks>
 /// What follows from an event is the application's own doing, so a reaction sees and changes aggregates outside the caller's
 /// scope too. Check in it whatever has to belong together, like a coupon and the branch of the order.
 /// </remarks>
-[AttributeUsage(AttributeTargets.Method, AllowMultiple = true)]
+[AttributeUsage(AttributeTargets.Class | AttributeTargets.Method, Inherited = false, AllowMultiple = true)]
 public sealed class ReactsAttribute<TEvent> : Attribute
     where TEvent : IDomainEvent
 {
@@ -77,15 +143,85 @@ public sealed class ReactsAttribute<TEvent> : Attribute
     public string? Id { get; set; }
 }
 
-/// <summary>Runs the static method after a <typeparamref name="TEvent"/> was committed, in the background.</summary>
+/// <inheritdoc cref="ReactsAttribute{TEvent}"/>
+[AttributeUsage(AttributeTargets.Class | AttributeTargets.Method, Inherited = false, AllowMultiple = true)]
+public sealed class ReactsAttribute<TEvent1, TEvent2> : Attribute
+    where TEvent1 : IDomainEvent
+    where TEvent2 : IDomainEvent
+{
+    /// <summary>In a <see cref="WorkflowAttribute">workflow</see>, the event's property with its id, when several have that type.</summary>
+    public string? Id { get; set; }
+}
+
+/// <inheritdoc cref="ReactsAttribute{TEvent}"/>
+[AttributeUsage(AttributeTargets.Class | AttributeTargets.Method, Inherited = false, AllowMultiple = true)]
+public sealed class ReactsAttribute<TEvent1, TEvent2, TEvent3> : Attribute
+    where TEvent1 : IDomainEvent
+    where TEvent2 : IDomainEvent
+    where TEvent3 : IDomainEvent
+{
+    /// <summary>In a <see cref="WorkflowAttribute">workflow</see>, the event's property with its id, when several have that type.</summary>
+    public string? Id { get; set; }
+}
+
+/// <inheritdoc cref="ReactsAttribute{TEvent}"/>
+[AttributeUsage(AttributeTargets.Class | AttributeTargets.Method, Inherited = false, AllowMultiple = true)]
+public sealed class ReactsAttribute<TEvent1, TEvent2, TEvent3, TEvent4> : Attribute
+    where TEvent1 : IDomainEvent
+    where TEvent2 : IDomainEvent
+    where TEvent3 : IDomainEvent
+    where TEvent4 : IDomainEvent
+{
+    /// <summary>In a <see cref="WorkflowAttribute">workflow</see>, the event's property with its id, when several have that type.</summary>
+    public string? Id { get; set; }
+}
+
+/// <summary>
+/// Runs after a <typeparamref name="TEvent"/> was committed, in the background. On a <c>static partial class</c> it makes a feature for
+/// one event, whose <see cref="HandleAttribute"/> method does the work. On a method it makes a step of a
+/// <see cref="WorkflowAttribute">workflow</see>, and can name several events.
+/// </summary>
 /// <remarks>
 /// It runs like a <see cref="JobAttribute">job</see>: as the application itself, at least once, in no particular order, and
 /// again later when it throws. A refusal is logged and undoes nothing; use <see cref="ReactsAttribute{TEvent}"/> for what has
 /// to succeed together with the event. The event waits as JSON, so a field added to it has to be optional.
 /// </remarks>
-[AttributeUsage(AttributeTargets.Method, AllowMultiple = true)]
+[AttributeUsage(AttributeTargets.Class | AttributeTargets.Method, Inherited = false, AllowMultiple = true)]
 public sealed class OnAttribute<TEvent> : Attribute
     where TEvent : IDomainEvent
+{
+    /// <summary>In a <see cref="WorkflowAttribute">workflow</see>, the event's property with its id, when several have that type.</summary>
+    public string? Id { get; set; }
+}
+
+/// <inheritdoc cref="OnAttribute{TEvent}"/>
+[AttributeUsage(AttributeTargets.Class | AttributeTargets.Method, Inherited = false, AllowMultiple = true)]
+public sealed class OnAttribute<TEvent1, TEvent2> : Attribute
+    where TEvent1 : IDomainEvent
+    where TEvent2 : IDomainEvent
+{
+    /// <summary>In a <see cref="WorkflowAttribute">workflow</see>, the event's property with its id, when several have that type.</summary>
+    public string? Id { get; set; }
+}
+
+/// <inheritdoc cref="OnAttribute{TEvent}"/>
+[AttributeUsage(AttributeTargets.Class | AttributeTargets.Method, Inherited = false, AllowMultiple = true)]
+public sealed class OnAttribute<TEvent1, TEvent2, TEvent3> : Attribute
+    where TEvent1 : IDomainEvent
+    where TEvent2 : IDomainEvent
+    where TEvent3 : IDomainEvent
+{
+    /// <summary>In a <see cref="WorkflowAttribute">workflow</see>, the event's property with its id, when several have that type.</summary>
+    public string? Id { get; set; }
+}
+
+/// <inheritdoc cref="OnAttribute{TEvent}"/>
+[AttributeUsage(AttributeTargets.Class | AttributeTargets.Method, Inherited = false, AllowMultiple = true)]
+public sealed class OnAttribute<TEvent1, TEvent2, TEvent3, TEvent4> : Attribute
+    where TEvent1 : IDomainEvent
+    where TEvent2 : IDomainEvent
+    where TEvent3 : IDomainEvent
+    where TEvent4 : IDomainEvent
 {
     /// <summary>In a <see cref="WorkflowAttribute">workflow</see>, the event's property with its id, when several have that type.</summary>
     public string? Id { get; set; }
@@ -142,9 +278,9 @@ public sealed class ServiceAttribute : Attribute
     public bool Singleton { get; set; }
 }
 
-/// <summary>Implements <typeparamref name="TPort"/>, an interface the module needs from the outside world.</summary>
+/// <summary>The service that implements <typeparamref name="TPort"/>, an interface the module needs from the outside world.</summary>
 [AttributeUsage(AttributeTargets.Class, Inherited = false, AllowMultiple = true)]
-public sealed class AdapterAttribute<TPort> : Attribute
+public sealed class ServiceAttribute<TPort> : Attribute
     where TPort : class
 {
     /// <summary>One for the whole application instead of one per unit of work.</summary>

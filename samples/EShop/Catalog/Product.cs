@@ -40,7 +40,7 @@ public enum MovementKind
 public sealed partial record StockMovement(MovementId Id, Sku Sku, MovementKind Kind, int Change, int InStock, DateTimeOffset At);
 
 /// <summary>A product with its variants. Discontinued it is gone from the shop, but what was sold can still come back.</summary>
-[Aggregate, Auditable]
+[Aggregate(Auditable = true)]
 public closed partial record Product
 {
     public const int MaxVariants = 20;

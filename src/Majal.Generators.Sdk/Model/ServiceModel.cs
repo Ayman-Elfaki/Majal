@@ -15,15 +15,25 @@ internal sealed record ServiceModel(string? Namespace, EquatableList<string> Cal
             _ when IsPrivate(symbol) => "it is private",
             _ => null,
         };
-        var calls = new List<string>();
+        var (calls, lifetimes) = (new List<string>(), new HashSet<string>());
         foreach (var attribute in symbol.GetAttributes().Where(a => a.AttributeClass?.ContainingNamespace?.ToDisplayString() == nameof(Majal)))
         {
             var isSingleton = attribute.NamedArguments.Any(a => a is { Key: "Singleton", Value.Value: true }) ? "true" : "false";
-            if (attribute.AttributeClass is { Name: "ServiceAttribute" or "DomainServiceAttribute" }) calls.Add($"visitor.Service<{name}, {name}>({isSingleton});");
-            if (attribute.AttributeClass is not { Name: "AdapterAttribute", TypeArguments: { Length: 1 } ports }) continue;
+            // [Service] and [Service<TPort>] have one name, but only the first can be asked for as itself.
+            if (attribute.AttributeClass is { Name: "ServiceAttribute" or "DomainServiceAttribute", TypeArguments.Length: 0 })
+            {
+                calls.Add($"visitor.Service<{name}, {name}>({isSingleton});");
+                lifetimes.Add(isSingleton);
+            }
+
+            if (attribute.AttributeClass is not { Name: "ServiceAttribute", TypeArguments: { Length: 1 } ports }) continue;
             if (!symbol.AllInterfaces.Contains(ports[0], SymbolEqualityComparer.Default)) problem ??= $"it does not implement '{ports[0].Name}'";
             calls.Add($"visitor.Service<{ports[0].ToFullyQualifiedName()}, {name}>({isSingleton});");
+            lifetimes.Add(isSingleton);
         }
+
+        // All of them hand out the same object.
+        if (lifetimes.Count > 1) problem ??= "one of its attributes makes it one for the application and another one for each request; put 'Singleton = true' on all of them or on none";
 
         if (problem is null) return new ServiceModel(symbol.ContainingNamespace is { IsGlobalNamespace: false } ns ? ns.ToDisplayString() : null, new(calls));
         diagnostics.Add(MajalDiagnostics.ServiceShape, symbol, symbol.Name, problem);

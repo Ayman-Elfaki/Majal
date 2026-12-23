@@ -7,8 +7,7 @@ internal sealed record ModuleModel(TypeShape Shape, string Name, EquatableList<s
     public static ModuleModel Extract(INamedTypeSymbol symbol, Diagnostics diagnostics, CancellationToken ct) => new(
         TypeShape.From(symbol),
         symbol.MajalAttribute("ModuleAttribute")!.ConstructorArguments.FirstOrDefault().Value as string ?? Names.Snake(symbol.Name),
-        new(symbol.GetAttributes().Where(a => a.AttributeClass is { Name: "DependsOnAttribute", TypeArguments.Length: 1 })
-            .Select(a => a.AttributeClass!.TypeArguments[0].ToFullyQualifiedName())));
+        new(symbol.TypesInMajal("DependsOnAttribute").Select(t => t.Type.ToFullyQualifiedName())));
 }
 
 internal static class ModuleNamespaces

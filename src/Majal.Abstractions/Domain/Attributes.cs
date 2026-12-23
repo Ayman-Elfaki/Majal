@@ -5,7 +5,11 @@ namespace Majal;
 /// the states it can be in, or a <c>sealed partial record</c> when it has no lifecycle.
 /// </summary>
 [AttributeUsage(AttributeTargets.Class, Inherited = false)]
-public sealed class AggregateAttribute : Attribute;
+public sealed class AggregateAttribute : Attribute
+{
+    /// <summary>Stores who created and last changed it, and when. The columns are on its row, for queries.</summary>
+    public bool Auditable { get; set; }
+}
 
 /// <summary>One state of an aggregate, stored under <paramref name="name"/>. It has only the data and transitions valid in it.</summary>
 [AttributeUsage(AttributeTargets.Class, Inherited = false)]
@@ -33,10 +37,6 @@ public sealed class StateAttribute(string name) : Attribute
 /// </summary>
 [AttributeUsage(AttributeTargets.Class, Inherited = false)]
 public sealed class EntityAttribute : Attribute;
-
-/// <summary>Stores who created and last changed the aggregate, and when. The columns are on its row, for queries.</summary>
-[AttributeUsage(AttributeTargets.Class, Inherited = false)]
-public sealed class AuditableAttribute : Attribute;
 
 /// <summary>
 /// The property that says whom an aggregate belongs to, like a branch or a tenant. Queries and repositories only see what is

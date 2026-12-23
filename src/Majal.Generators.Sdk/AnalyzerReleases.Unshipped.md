@@ -28,21 +28,19 @@ MJ122 | Majal | Error | Entity is held twice
 MJ123 | Majal | Warning | Event is not handled
 MJ124 | Majal | Error | Domain service takes infrastructure
 MJ125 | Majal | Error | Service cannot be registered
-MJ127 | Majal | Error | Port has two adapters
+MJ127 | Majal | Error | Port has two services
 MJ128 | Majal | Error | Scope key is in the wrong place
 MJ129 | Majal | Error | Property cannot be unique
 MJ150 | Majal | Hidden | Type can be made partial
 MJ200 | Majal | Error | Value type has the wrong shape
 MJ201 | Majal | Error | Id without a value
 MJ300 | Majal | Error | Feature has no single handler
-MJ301 | Majal | Error | Endpoint does not say who may use it
 MJ302 | Majal | Error | [Load] needs an aggregate
 MJ303 | Majal | Error | Cannot tell which id to load
 MJ304 | Majal | Error | Request must be a positional record
 MJ305 | Majal | Error | GET changes something
 MJ306 | Majal | Error | Two endpoints answer the same request
 MJ307 | Majal | Error | Route parameter is not read
-MJ308 | Majal | Error | Endpoint is both public and guarded
 MJ309 | Majal | Error | Feature has several triggers
 MJ310 | Majal | Error | Cannot tell which version to check
 MJ311 | Majal | Error | Policy has nothing to decide about
@@ -54,6 +52,7 @@ MJ316 | Majal | Error | Job cannot run on its schedule
 MJ317 | Majal | Error | GET asks for work in the background
 MJ318 | Majal | Error | Specification does not fit
 MJ319 | Majal | Error | List is loaded without a limit
+MJ320 | Majal | Error | Feature has the wrong shape
 MJ400 | Majal | Error | Not in any module
 MJ401 | Majal | Error | Two modules own one namespace
 MJ402 | Majal | Error | Two modules have one name

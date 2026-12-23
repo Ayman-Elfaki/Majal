@@ -12,11 +12,53 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Majal;
 
-/// <summary>Stores the aggregates of <typeparamref name="TModule"/>, and of the modules it depends on, in this context.</summary>
+/// <summary>Stores the aggregates of these modules, and of the modules they depend on, in this context.</summary>
 public sealed class IncludeAttribute<TModule> : IncludeAttribute
     where TModule : IModule
 {
     internal override void AddTo(ModuleSet modules) => modules.Add<TModule>();
+}
+
+/// <inheritdoc cref="IncludeAttribute{TModule}"/>
+public sealed class IncludeAttribute<TModule1, TModule2> : IncludeAttribute
+    where TModule1 : IModule
+    where TModule2 : IModule
+{
+    internal override void AddTo(ModuleSet modules)
+    {
+        modules.Add<TModule1>();
+        modules.Add<TModule2>();
+    }
+}
+
+/// <inheritdoc cref="IncludeAttribute{TModule}"/>
+public sealed class IncludeAttribute<TModule1, TModule2, TModule3> : IncludeAttribute
+    where TModule1 : IModule
+    where TModule2 : IModule
+    where TModule3 : IModule
+{
+    internal override void AddTo(ModuleSet modules)
+    {
+        modules.Add<TModule1>();
+        modules.Add<TModule2>();
+        modules.Add<TModule3>();
+    }
+}
+
+/// <inheritdoc cref="IncludeAttribute{TModule}"/>
+public sealed class IncludeAttribute<TModule1, TModule2, TModule3, TModule4> : IncludeAttribute
+    where TModule1 : IModule
+    where TModule2 : IModule
+    where TModule3 : IModule
+    where TModule4 : IModule
+{
+    internal override void AddTo(ModuleSet modules)
+    {
+        modules.Add<TModule1>();
+        modules.Add<TModule2>();
+        modules.Add<TModule3>();
+        modules.Add<TModule4>();
+    }
 }
 
 [AttributeUsage(AttributeTargets.Class, AllowMultiple = true)]

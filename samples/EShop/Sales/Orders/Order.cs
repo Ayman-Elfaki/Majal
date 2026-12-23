@@ -3,7 +3,7 @@ using EShop.Shared;
 namespace EShop.Sales.Orders;
 
 /// <summary>An order. What can be done with it depends on its state, and the compiler knows which.</summary>
-[Aggregate, Auditable]
+[Aggregate(Auditable = true)]
 public closed partial record Order
 {
     public const int MaxLines = 50;

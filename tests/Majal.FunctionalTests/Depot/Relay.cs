@@ -52,10 +52,10 @@ public sealed record RelayPassed(ShipmentId Relay) : IDomainEvent;
 
 public sealed record RelayFinished(string Plan) : IDomainEvent;
 
-[Feature]
+[Reacts<RelayFinished>]
 public static partial class MindTheFinish
 {
-    [Reacts<RelayFinished>]
+    [Handle]
     private static Refused? Handle(RelayFinished finished, Trouble trouble)
     {
         _ = trouble.RunAsync("finish", null!);
@@ -63,30 +63,27 @@ public static partial class MindTheFinish
     }
 }
 
-[Feature]
+[Post<Anyone>("/relays")]
 public static partial class BeginRelay
 {
-    [Post("/relays"), Public]
     public sealed record Request(ShipmentId Id, string Plan, DateTimeOffset? Until);
 
     [Handle]
     private static Decision<Relay.First> Handle(Request request) => Relay.Begin(request.Id, request.Plan, request.Until);
 }
 
-[Feature]
+[Post<Anyone>("/relays/{id}/limit")]
 public static partial class LimitRelay
 {
-    [Post("/relays/{id}/limit"), Public]
     public sealed record Request(ShipmentId Id, DateTimeOffset? Until);
 
     [Handle]
     private static Decision<Relay.First> Handle(Request request, [Load] Relay.First relay) => relay.LimitTo(request.Until);
 }
 
-[Feature]
+[Get<Anyone>("/relays/{id}")]
 public static partial class GetRelay
 {
-    [Get("/relays/{id}"), Public]
     public sealed record Request(ShipmentId Id);
 
     public sealed record Response(string State, DateTimeOffset? Deadline, long Version);

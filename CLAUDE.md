@@ -52,6 +52,10 @@ one program together with `tests/Majal.Tests/Docs/Shop.txt`, and a block labelle
   declaration is wrong, and a missing generated type makes it wrong. Every other check is in an analyzer, where it can be
   suppressed and fixed. A new check needs a row in `AnalyzerReleases.Unshipped.md`, a rejected program, and a near miss
   when it could raise a false alarm.
+- **What belongs together is one attribute.** The one on a feature's class says when it runs and who may (`[Post<IsManager>("/x")]`);
+  no route exists without a policy, so forgetting it is C#'s error CS0305. Several events, policies or modules go into one
+  attribute as well, so read all type arguments (`TypesInMajal`, `FeatureModel.EventsOf`), never the first. A feature is found
+  by any of `Targets.FeatureAttributes`, and `Majal.Anyone` by its symbol, never by its name.
 - **Business refusals are values** (`Refused` with a stable code); exceptions are for bugs and corrupt data.
 - **Generated code is thin.** Behavior belongs in the runtime, where it can be read and debugged.
 - **Generators cannot see each other's output**, so each reads the user's source through the shared model. Models are

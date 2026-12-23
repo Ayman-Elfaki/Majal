@@ -13,16 +13,16 @@ namespace Shop;
 
 partial class CountOrders
 {
-    partial record Nightly : global::Majal.IJob;
+    partial record Input : global::Majal.IJob;
 
     [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
-    public sealed class Slice : global::Majal.JobSlice<global::Shop.CountOrders.Nightly>
+    public sealed class Slice : global::Majal.JobSlice<global::Shop.CountOrders.Input>
     {
         public override string Name => "CountOrders";
 
-        public override global::Majal.JobSchedule? Schedule => new("0 9 * * SUN-THU", "Asia/Riyadh", new global::Shop.CountOrders.Nightly());
+        public override global::Majal.JobSchedule? Schedule => new("0 9 * * SUN-THU", "Asia/Riyadh", new global::Shop.CountOrders.Input());
 
-        protected override async global::System.Threading.Tasks.Task<global::Majal.SliceResult> HandleAsync(global::Shop.CountOrders.Nightly input, global::Majal.SliceContext context, global::System.Threading.CancellationToken cancellationToken)
+        protected override async global::System.Threading.Tasks.Task<global::Majal.SliceResult> HandleAsync(global::Shop.CountOrders.Input input, global::Majal.SliceContext context, global::System.Threading.CancellationToken cancellationToken)
         {
             await global::Shop.CountOrders.Handle(input, context.Service<IQueryable<OrderRow>>());
             return new global::Majal.Completed(null);

@@ -89,10 +89,9 @@ public closed partial record OnlinePayment
 
 public sealed record GatewayCheckDue(OnlinePaymentId Payment) : IDomainEvent;
 
-[Feature]
+[Post<Anyone>("/online-payments")]
 public static partial class BeginPayment
 {
-    [Post("/online-payments"), Public]
     public sealed record Request(OnlinePaymentId Payment, int Minutes);
 
     [Handle]
@@ -100,10 +99,9 @@ public static partial class BeginPayment
         OnlinePayment.Begin(request.Payment, clock.GetUtcNow().AddMinutes(request.Minutes), clock.GetUtcNow());
 }
 
-[Feature]
+[Get<Anyone>("/online-payments/{payment}")]
 public static partial class GetOnlinePayment
 {
-    [Get("/online-payments/{payment}"), Public]
     public sealed record Request(OnlinePaymentId Payment);
 
     public sealed record Response(string State, DateTimeOffset? Deadline);
@@ -114,10 +112,10 @@ public static partial class GetOnlinePayment
 }
 
 /// <summary>Only asks: by the time the answer is there, the payment may be in another state.</summary>
-[Feature]
+[On<GatewayCheckDue>]
 public static partial class AskGateway
 {
-    [On<GatewayCheckDue>]
+    [Handle]
     private static async Task Handle(GatewayCheckDue due, IJobs jobs, Trouble trouble, IServiceProvider services)
     {
         await trouble.RunAsync("ask gateway", services);
@@ -125,10 +123,9 @@ public static partial class AskGateway
     }
 }
 
-[Feature]
+[Job]
 public static partial class RecordAnswer
 {
-    [Job]
     public sealed partial record Input(OnlinePaymentId Payment, GatewayAnswer Answer);
 
     [Handle]
@@ -136,10 +133,9 @@ public static partial class RecordAnswer
 }
 
 /// <summary>The gateway's own message.</summary>
-[Feature]
+[Post<Anyone>("/online-payments/{payment}/paid")]
 public static partial class HearFromGateway
 {
-    [Post("/online-payments/{payment}/paid"), Public]
     public sealed record Request(OnlinePaymentId Payment);
 
     [Handle]

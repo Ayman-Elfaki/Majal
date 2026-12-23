@@ -14,7 +14,7 @@ public interface IPaymentGateway
 }
 
 /// <summary>A gateway that agrees to everything, so the sample needs none.</summary>
-[Adapter<IPaymentGateway>(Singleton = true)]
+[Service<IPaymentGateway>(Singleton = true)]
 public sealed class PretendGateway : IPaymentGateway
 {
     public Task<bool> CaptureAsync(PaymentId payment, Money amount, CancellationToken cancellationToken) => Task.FromResult(true);
@@ -23,10 +23,9 @@ public sealed class PretendGateway : IPaymentGateway
 }
 
 /// <summary>The shop's payment form reports that the customer's bank has reserved the money.</summary>
-[Feature]
+[Post<IsSignedIn>("/orders/{id}/checkout")]
 public static partial class StartPayment
 {
-    [Post("/orders/{id}/checkout"), Authorize<IsSignedIn>]
     public sealed record Request(OrderId Id, PaymentId Payment);
 
     [Handle]
@@ -37,28 +36,27 @@ public static partial class StartPayment
 /// Only asks and passes the answer on. While it asks, the order can be cancelled or the time run out, so the answer needs a
 /// look of its own at where the checkout is by then.
 /// </summary>
-[Feature]
+[On<CaptureDue>]
 public static partial class CapturePayment
 {
-    [On<CaptureDue>]
+    [Handle]
     private static async Task Handle(CaptureDue due, IPaymentGateway gateway, IJobs jobs, CancellationToken ct) =>
         jobs.Enqueue(new RecordCapture.Input(due.Order, due.Payment, await gateway.CaptureAsync(due.Payment, due.Amount, ct)));
 }
 
-[Feature]
+[Job]
 public static partial class RecordCapture
 {
-    [Job]
     public sealed partial record Input(OrderId Order, PaymentId Payment, bool IsCaptured);
 
     [Handle]
     private static Decision<Checkout> Handle(Input input, [Load] Checkout checkout) => checkout.RecordCapture(input.Payment, input.IsCaptured);
 }
 
-[Feature]
+[On<ReleaseDue>]
 public static partial class ReleasePayment
 {
-    [On<ReleaseDue>]
+    [Handle]
     private static async Task Handle(ReleaseDue due, IPaymentGateway gateway, IJobs jobs, CancellationToken ct)
     {
         await gateway.ReleaseAsync(due.Payment, ct);
@@ -66,10 +64,9 @@ public static partial class ReleasePayment
     }
 }
 
-[Feature]
+[Job]
 public static partial class RecordRelease
 {
-    [Job]
     public sealed partial record Input(OrderId Order, int Attempt);
 
     [Handle]
@@ -77,16 +74,16 @@ public static partial class RecordRelease
 }
 
 /// <summary>The order is paid in the same commit as its checkout, or neither is.</summary>
-[Feature]
+[Reacts<CheckoutPaid>]
 public static partial class PayOrderOnline
 {
-    [Reacts<CheckoutPaid>]
+    [Handle]
     private static Task<Refused?> Handle(CheckoutPaid paid, OrderDesk orders, CancellationToken ct) => orders.PayAsync(paid.Order, paid.Payment, paid.Amount, ct);
 }
 
-[Feature]
+[Reacts<CheckoutExpired>]
 public static partial class CancelUnpaidOrder
 {
-    [Reacts<CheckoutExpired>]
+    [Handle]
     private static Task<Refused?> Handle(CheckoutExpired expired, OrderDesk orders, CancellationToken ct) => orders.CancelAsync(expired.Order, "It was not paid in time.", ct);
 }

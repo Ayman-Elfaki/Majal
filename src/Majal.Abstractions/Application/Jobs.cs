@@ -3,8 +3,8 @@ using System.ComponentModel;
 namespace Majal;
 
 /// <summary>
-/// Marks the input record of a feature that runs in the background: when <see cref="IJobs"/> is asked to, or on a schedule.
-/// The record says what the job needs, and the <see cref="HandleAttribute"/> method does the work.
+/// A feature that runs in the background, on a <c>static partial class</c>: when <see cref="IJobs"/> is asked to, or on a schedule. A
+/// <c>partial record</c> named <c>Input</c> says what the job needs, and the <see cref="HandleAttribute"/> method does the work.
 /// </summary>
 /// <remarks>
 /// <para>A job runs as the application itself, in a unit of work of its own. It runs at least once, and in no particular

@@ -100,48 +100,68 @@ public sealed class IllegalProgramTests
     [InlineData("MJ117", "[ValueObject<string>] public sealed partial record Bad { [Rule] private static Refused? X(int v) => null; }")]
     [InlineData("MJ117", "[ValueObject<string>] public sealed partial record Bad { [Normalize] private static string? X(string v, int n) => v; }")]
     [InlineData("MJ117", "[ValueObject<string>] public sealed partial record Bad { [Normalize] private string X(string v) => v; }")]
-    [InlineData("MJ117", "[Feature] public static partial class Bad { [Post(\"/x\"), Public] public sealed record Request(int A); [Handle] static Decision<Order.Open> Handle(Request request) => new Refused(\"no\", \"No.\"); [Validate] static bool X(Request r) => true; }")]
-    [InlineData("MJ117", "[Feature] public static partial class Bad { [Post(\"/x\"), Public] public sealed record Request(int A); [Handle] static Decision<Order.Open> Handle(Request request) => new Refused(\"no\", \"No.\"); [Validate] static IEnumerable<Invalid> X(int r) => []; }")]
-    [InlineData("MJ117", "[Feature] public static partial class Bad { [Post(\"/x\"), Public] public sealed record Request(int A); [Handle] static Decision<Order.Open> Handle(Request request) => new Refused(\"no\", \"No.\"); [Respond] static int X(Request r) => 1; }")]
-    [InlineData("MJ117", "[Feature] public static partial class Bad { [Post(\"/x\"), Public] public sealed record Request(int A); [Handle] static Decision<Order.Open> Handle(Request request) => new Refused(\"no\", \"No.\"); [Respond] static void X(Order.Open o) { } }")]
-    [InlineData("MJ118", "[Feature] public static partial class Bad { [Post(\"/x\"), Public] public sealed record Request(int A); [Handle] static Decision<Order.Open> Handle(Request request) => new Refused(\"no\", \"No.\"); [Validate] static IEnumerable<Invalid> X(Request r) => []; [Validate] static IEnumerable<Invalid> Y(Request r) => []; }")]
+    [InlineData("MJ117", "[Post<Anyone>(\"/x\")] public static partial class Bad { public sealed record Request(int A); [Handle] static Decision<Order.Open> Handle(Request request) => new Refused(\"no\", \"No.\"); [Validate] static bool X(Request r) => true; }")]
+    [InlineData("MJ117", "[Post<Anyone>(\"/x\")] public static partial class Bad { public sealed record Request(int A); [Handle] static Decision<Order.Open> Handle(Request request) => new Refused(\"no\", \"No.\"); [Validate] static IEnumerable<Invalid> X(int r) => []; }")]
+    [InlineData("MJ117", "[Post<Anyone>(\"/x\")] public static partial class Bad { public sealed record Request(int A); [Handle] static Decision<Order.Open> Handle(Request request) => new Refused(\"no\", \"No.\"); [Respond] static int X(Request r) => 1; }")]
+    [InlineData("MJ117", "[Post<Anyone>(\"/x\")] public static partial class Bad { public sealed record Request(int A); [Handle] static Decision<Order.Open> Handle(Request request) => new Refused(\"no\", \"No.\"); [Respond] static void X(Order.Open o) { } }")]
+    [InlineData("MJ118", "[Post<Anyone>(\"/x\")] public static partial class Bad { public sealed record Request(int A); [Handle] static Decision<Order.Open> Handle(Request request) => new Refused(\"no\", \"No.\"); [Validate] static IEnumerable<Invalid> X(Request r) => []; [Validate] static IEnumerable<Invalid> Y(Request r) => []; }")]
     [InlineData("MJ118", "[ValueObject<string>] public sealed partial record Bad { [Normalize] static string X(string v) => v; [Normalize] static string Y(string v) => v; }")]
     [InlineData("MJ118", "public static class Bad { [Transition] static int X() => 1; }")]
     [InlineData("MJ118", "public static class Bad { [Invariant] static int X() => 1; }")]
     [InlineData("MJ118", "public static class Bad { [Rule] static int X() => 1; }")]
-    [InlineData("MJ118", "public static class Bad { [Handle] static int X() => 1; }")]
+    [InlineData("MJ320", "public static class Bad { [Handle] static int X() => 1; }")]
     [InlineData("MJ118", "public static class Bad { [Validate] static int X() => 1; }")]
     [InlineData("MJ118", "public static class Bad { static int X([Load] Order order) => 1; }")]
     [InlineData("MJ118", "[State(\"a\")] public sealed partial record Bad;")]
-    [InlineData("MJ118", "[Get(\"/x\"), Public] public sealed record Bad;")]
-    [InlineData("MJ118", "public sealed record Went(OrderId Id) : IDomainEvent; [Feature] public static partial class Bad { [On<Went>] static void Handle(Went went) { } [Validate] static IEnumerable<Invalid> X(Went went) => []; }")]
+    [InlineData("MJ320", "[Get<Anyone>(\"/x\")] public sealed record Bad;")]
+    [InlineData("MJ118", "public sealed record Went(OrderId Id) : IDomainEvent; [On<Went>] public static partial class Bad { [Handle] static void Handle(Went went) { } [Validate] static IEnumerable<Invalid> X(Went went) => []; }")]
     [InlineData("MJ119", "[Aggregate] public sealed partial record Bad { public OrderId Id { get; private init; } public Bad Same() => this; }")]
     [InlineData("MJ119", "[Aggregate] public closed partial record Bad { public OrderId Id { get; private init; } [State(\"a\")] public sealed partial record A : Bad { internal A Same() => this; } }")]
     [InlineData("MJ200", "[Id] public partial record struct Bad;")]
     [InlineData("MJ200", "[ValueObject<string>] public partial record Bad;")]
-    [InlineData("MJ300", "[Feature] public static partial class Bad;")]
-    [InlineData("MJ301", "[Feature] public static partial class Bad { [Get(\"/x\")] public sealed record Request; [Handle] static int Handle(Request request) => 1; }")]
-    [InlineData("MJ302", "[Feature] public static partial class Bad { [Get(\"/x\"), Public] public sealed record Request; [Handle] static int Handle([Load] string order) => 1; }")]
-    [InlineData("MJ303", "[Feature] public static partial class Bad { [Get(\"/x\"), Public] public sealed record Request; [Handle] static int Handle([Load] Order order) => 1; }")]
-    [InlineData("MJ304", "[Feature] public static partial class Bad { [Get(\"/x\"), Public] public sealed record Request { public int X { get; init; } } [Handle] static int Handle(Request request) => 1; }")]
-    [InlineData("MJ305", "[Feature] public static partial class Bad { [Get(\"/x\"), Public] public sealed record Request(OrderId Id); [Handle] static Decision<Order.Paid> Handle(Request request, [Load] Order.Open order) => order.Pay(PaymentId.New()); }")]
-    [InlineData("MJ306", "[Feature] public static partial class Bad { [Get(\"/x/{a}\"), Public] public sealed record Request(int A); [Handle] static int Handle(Request r) => 1; } [Feature] public static partial class Worse { [Get(\"X/{b}/\"), Public] public sealed record Request(int B); [Handle] static int Handle(Request r) => 1; }")]
-    [InlineData("MJ307", "[Feature] public static partial class Bad { [Get(\"/x/{order:guid}\"), Public] public sealed record Request(OrderId Id); [Handle] static int Handle(Request r) => 1; }")]
-    [InlineData("MJ308", "[Feature] public static partial class Bad { [Post(\"/x\"), Public, Authorize<Anyone>] public sealed record Request(int A); [Handle] static int Handle(Request r) => 1;  }")]
-    [InlineData("MJ309", "[Feature] public static partial class Bad { [Post(\"/x\"), Get(\"/x\"), Public] public sealed record Request(int A); [Handle] static int Handle(Request r) => 1;  }")]
-    [InlineData("MJ309", "[Feature] public static partial class Bad { [Post(\"/x\"), Public] public sealed record Request(int A); [Handle] static int Handle(Request r) => 1; [Get(\"/y\"), Public] public sealed record Other(int A); }")]
-    [InlineData("MJ309", "[Feature] public static partial class Bad { [Post(\"/x\"), Public] public sealed record Request(int A); [Handle] static int Handle(Request r) => 1; [On<Went>] static void On(Went went) { } } public sealed record Went(OrderId Id) : IDomainEvent;")]
-    [InlineData("MJ309", "[Feature] public static partial class Bad { [On<Went>, On<Left>] static void On(Went went) { } } public sealed record Went(OrderId Id) : IDomainEvent; public sealed record Left(OrderId Id) : IDomainEvent;")]
-    [InlineData("MJ118", "[Feature] public static partial class Bad { [On<Went>] static void On(Went went) { } [Handle] static void Handle(Went went) { } } public sealed record Went(OrderId Id) : IDomainEvent;")]
-    [InlineData("MJ304", "[Feature] public static partial class Bad { [Post(\"/x\"), Public] public sealed record Request(Part A); [Handle] static int Handle(Request r) => 1;  } public sealed record Part { public string City { get; init; } = \"\"; }")]
-    [InlineData("MJ304", "[Feature] public static partial class Bad { [Post(\"/x\"), Public] public sealed record Request(Part A); [Handle] static int Handle(Request r) => 1;  } public sealed record Part(string Street) { public string? City { get; init; } }")]
-    [InlineData("MJ304", "[Feature] public static partial class Bad { [Post(\"/x\"), Public] public sealed record Request(NonEmptyList<Part> A); [Handle] static int Handle(Request r) => 1;  } public sealed record Part(Inner? Inner); public sealed record Inner(int X) { public int Y { get; set; } }")]
-    [InlineData("MJ304", "[Feature] public static partial class Bad { [Post(\"/x\"), Public] public sealed record Request(Part? A); [Handle] static int Handle(Request r) => 1;  } public readonly record struct Part(int X);")]
-    [InlineData("MJ303", "[Feature] public static partial class Bad { [Post(\"/x\"), Public] public sealed record Request(OrderId Id); [Handle] static Decision<Order.Paid> Handle(Request r, [Load(Id = \"Nope\")] Order.Open order) => order.Pay(PaymentId.New());  }")]
-    [InlineData("MJ303", "[Feature] public static partial class Bad { [Post(\"/x\"), Public] public sealed record Request(OrderId Id, int Other); [Handle] static Decision<Order.Paid> Handle(Request r, [Load(Id = \"Other\")] Order.Open order) => order.Pay(PaymentId.New());  }")]
-    [InlineData("MJ310", "[Feature] public static partial class Bad { [Post(\"/x\"), Public] public sealed record Request(OrderId Id); [Handle] static Decision<Order.Paid> Handle(Request r, [Load(Version = \"Nope\")] Order.Open order) => order.Pay(PaymentId.New());  }")]
-    [InlineData("MJ310", "[Feature] public static partial class Bad { [Post(\"/x\"), Public] public sealed record Request(OrderId Id, string Version); [Handle] static Decision<Order.Paid> Handle(Request r, [Load(Version = \"Version\")] Order.Open order) => order.Pay(PaymentId.New());  }")]
-    [InlineData("MJ117", "[Feature] public static partial class Bad { [Post(\"/x\"), Public] public sealed record Request(OrderId Id); [Handle] static Decision<Order.Paid> Handle(Request r, [Load] Order.Open order) => order.Pay(PaymentId.New()); [Respond] static Task<int> X(Order.Paid order) => Task.FromResult(1); }")]
+    [InlineData("MJ300", "[Get<Anyone>(\"/x\")] public static partial class Bad { public sealed record Request; }")]
+    // Who may send a request is part of saying that there is one.
+    [InlineData("CS0305", "[Get(\"/x\")] public static partial class Bad { public sealed record Request; [Handle] static int Handle(Request request) => 1; }")]
+    [InlineData("MJ302", "[Get<Anyone>(\"/x\")] public static partial class Bad { public sealed record Request; [Handle] static int Handle([Load] string order) => 1; }")]
+    [InlineData("MJ303", "[Get<Anyone>(\"/x\")] public static partial class Bad { public sealed record Request; [Handle] static int Handle([Load] Order order) => 1; }")]
+    [InlineData("MJ304", "[Get<Anyone>(\"/x\")] public static partial class Bad { public sealed record Request { public int X { get; init; } } [Handle] static int Handle(Request request) => 1; }")]
+    [InlineData("MJ305", "[Get<Anyone>(\"/x\")] public static partial class Bad { public sealed record Request(OrderId Id); [Handle] static Decision<Order.Paid> Handle(Request request, [Load] Order.Open order) => order.Pay(PaymentId.New()); }")]
+    [InlineData("MJ306", "[Get<Anyone>(\"/x/{a}\")] public static partial class Bad { public sealed record Request(int A); [Handle] static int Handle(Request r) => 1; } [Get<Anyone>(\"X/{b}/\")] public static partial class Worse { public sealed record Request(int B); [Handle] static int Handle(Request r) => 1; }")]
+    [InlineData("MJ307", "[Get<Anyone>(\"/x/{order:guid}\")] public static partial class Bad { public sealed record Request(OrderId Id); [Handle] static int Handle(Request r) => 1; }")]
+    [InlineData("CS0311", "[Post<Anyone, Somebody>(\"/x\")] public static partial class Bad { public sealed record Request(int A); [Handle] static int Handle(Request r) => 1; }")]
+    [InlineData("MJ309", "[Post<Anyone>(\"/x\"), Get<Anyone>(\"/x\")] public static partial class Bad { public sealed record Request(int A); [Handle] static int Handle(Request r) => 1; public sealed partial record Input; } public sealed record Went(OrderId Id) : IDomainEvent; public sealed record Left(OrderId Id) : IDomainEvent;")]
+    [InlineData("MJ309", "[Post<Anyone>(\"/x\"), Post<Somebody>(\"/x\")] public static partial class Bad { public sealed record Request(int A); [Handle] static int Handle(Request r) => 1; public sealed partial record Input; } public sealed record Went(OrderId Id) : IDomainEvent; public sealed record Left(OrderId Id) : IDomainEvent;")]
+    [InlineData("MJ309", "[Post<Anyone>(\"/x\"), Job] public static partial class Bad { public sealed record Request(int A); [Handle] static int Handle(Request r) => 1; public sealed partial record Input; } public sealed record Went(OrderId Id) : IDomainEvent; public sealed record Left(OrderId Id) : IDomainEvent;")]
+    [InlineData("MJ309", "[Job, On<Went>] public static partial class Bad { public sealed record Request(int A); [Handle] static int Handle(Request r) => 1; public sealed partial record Input; } public sealed record Went(OrderId Id) : IDomainEvent; public sealed record Left(OrderId Id) : IDomainEvent;")]
+    [InlineData("MJ309", "[On<Went>, Reacts<Left>] public static partial class Bad { public sealed record Request(int A); [Handle] static int Handle(Request r) => 1; public sealed partial record Input; } public sealed record Went(OrderId Id) : IDomainEvent; public sealed record Left(OrderId Id) : IDomainEvent;")]
+    [InlineData("MJ309", "[On<Went>, On<Left>] public static partial class Bad { public sealed record Request(int A); [Handle] static int Handle(Request r) => 1; public sealed partial record Input; } public sealed record Went(OrderId Id) : IDomainEvent; public sealed record Left(OrderId Id) : IDomainEvent;")]
+    [InlineData("MJ309", "[On<Went, Left>] public static partial class Bad { public sealed record Request(int A); [Handle] static int Handle(Request r) => 1; public sealed partial record Input; } public sealed record Went(OrderId Id) : IDomainEvent; public sealed record Left(OrderId Id) : IDomainEvent;")]
+    [InlineData("MJ309", "[Reacts<Went, Left>, Post<Anyone>(\"/x\")] public static partial class Bad { public sealed record Request(int A); [Handle] static int Handle(Request r) => 1; public sealed partial record Input; } public sealed record Went(OrderId Id) : IDomainEvent; public sealed record Left(OrderId Id) : IDomainEvent;")]
+    [InlineData("MJ309", "[On<Went>] [Post<Anyone>(\"/x\")] public static partial class Bad { public sealed record Request(int A); [Handle] static int Handle(Request r) => 1; } public sealed record Went(OrderId Id) : IDomainEvent;")]
+    // The shape of a feature.
+    [InlineData("MJ320", "[On<Went>] public static partial class Bad { [Handle] static void Handle(IDomainEvent any) { } } public sealed record Went(OrderId Id) : IDomainEvent;")]
+    [InlineData("MJ320", "[Get<Anyone>(\"/x\")] public static partial class Bad { public sealed record Query; [Handle] static int Handle(Query request) => 1; }")]
+    [InlineData("MJ320", "[Job] public static partial class Bad { public sealed partial record Request; [Handle] static void Handle(Request request) { } }")]
+    [InlineData("MJ320", "[Get<Anyone>(\"/x\")] public sealed partial class Bad { public sealed record Request; [Handle] static int Handle(Request request) => 1; }")]
+    [InlineData("MJ320", "public static partial class Bad { [Job] public sealed partial record Input; [Handle] static void Handle(Input input) { } }")]
+    [InlineData("MJ320", "public static partial class Bad { [Post<Anyone>(\"/x\")] public sealed record Request(int A); [Handle] static int Handle(Request request) => 1; }")]
+    [InlineData("MJ320", "public static partial class Bad { public sealed record Request(int A); [Handle] static int Handle(Request request) => 1; }")]
+    [InlineData("MJ320", "[On<Went, Left>] public sealed partial class Bad; public sealed record Went(OrderId Id) : IDomainEvent; public sealed record Left(OrderId Id) : IDomainEvent;")]
+    [InlineData("MJ320", "[On<Went>] public static partial class Bad { [Handle] static void Handle(Left left) { } } public sealed record Went(OrderId Id) : IDomainEvent; public sealed record Left(OrderId Id) : IDomainEvent;")]
+    [InlineData("MJ320", "[Post<Anyone>(\"/x\")] public static partial class Bad { public sealed record Request(int A); [Handle] static int Handle(Request r, Went went) => 1; } public sealed record Went(OrderId Id) : IDomainEvent;")]
+    [InlineData("MJ100", "[Get<Anyone>(\"/x\")] public static class Bad { public sealed record Request; [Handle] static int Handle(Request request) => 1; }")]
+    [InlineData("MJ118", "public static partial class Bad { [On<Went>] static void Handle(Went went) { } } public sealed record Went(OrderId Id) : IDomainEvent;")]
+    [InlineData("MJ118", "[On<Went>(Id = \"Id\")] public static partial class Bad { [Handle] static void Handle(Went went) { } } public sealed record Went(OrderId Id) : IDomainEvent;")]
+    [InlineData("MJ300", "[On<Went>] public static partial class Bad { [Handle] static void On(Went went) { } [Handle] static void Handle(Went went) { } } public sealed record Went(OrderId Id) : IDomainEvent;")]
+    [InlineData("MJ304", "[Post<Anyone>(\"/x\")] public static partial class Bad { public sealed record Request(Part A); [Handle] static int Handle(Request r) => 1;  } public sealed record Part { public string City { get; init; } = \"\"; }")]
+    [InlineData("MJ304", "[Post<Anyone>(\"/x\")] public static partial class Bad { public sealed record Request(Part A); [Handle] static int Handle(Request r) => 1;  } public sealed record Part(string Street) { public string? City { get; init; } }")]
+    [InlineData("MJ304", "[Post<Anyone>(\"/x\")] public static partial class Bad { public sealed record Request(NonEmptyList<Part> A); [Handle] static int Handle(Request r) => 1;  } public sealed record Part(Inner? Inner); public sealed record Inner(int X) { public int Y { get; set; } }")]
+    [InlineData("MJ304", "[Post<Anyone>(\"/x\")] public static partial class Bad { public sealed record Request(Part? A); [Handle] static int Handle(Request r) => 1;  } public readonly record struct Part(int X);")]
+    [InlineData("MJ303", "[Post<Anyone>(\"/x\")] public static partial class Bad { public sealed record Request(OrderId Id); [Handle] static Decision<Order.Paid> Handle(Request r, [Load(Id = \"Nope\")] Order.Open order) => order.Pay(PaymentId.New());  }")]
+    [InlineData("MJ303", "[Post<Anyone>(\"/x\")] public static partial class Bad { public sealed record Request(OrderId Id, int Other); [Handle] static Decision<Order.Paid> Handle(Request r, [Load(Id = \"Other\")] Order.Open order) => order.Pay(PaymentId.New());  }")]
+    [InlineData("MJ310", "[Post<Anyone>(\"/x\")] public static partial class Bad { public sealed record Request(OrderId Id); [Handle] static Decision<Order.Paid> Handle(Request r, [Load(Version = \"Nope\")] Order.Open order) => order.Pay(PaymentId.New());  }")]
+    [InlineData("MJ310", "[Post<Anyone>(\"/x\")] public static partial class Bad { public sealed record Request(OrderId Id, string Version); [Handle] static Decision<Order.Paid> Handle(Request r, [Load(Version = \"Version\")] Order.Open order) => order.Pay(PaymentId.New());  }")]
+    [InlineData("MJ117", "[Post<Anyone>(\"/x\")] public static partial class Bad { public sealed record Request(OrderId Id); [Handle] static Decision<Order.Paid> Handle(Request r, [Load] Order.Open order) => order.Pay(PaymentId.New()); [Respond] static Task<int> X(Order.Paid order) => Task.FromResult(1); }")]
     public void Declaring_something_wrongly(string error, string code) => AssertError(error, "namespace Shop; " + code);
 
     private const string Specs = """
@@ -158,8 +178,8 @@ public sealed class IllegalProgramTests
         public sealed class MayPay : IPolicy<Order> { public bool Allows(System.Security.Claims.ClaimsPrincipal user, Order order) => true; }
         """;
 
-    private static string Loading(string input, string parameter, string access = "Public") =>
-        $"namespace Shop; [Feature] public static partial class Find {{ [Post(\"/find\"), {access}] public sealed record Request({input}); [Handle] static int Handle(Request r, {parameter}) => 1; }}";
+    private static string Loading(string input, string parameter, string access = "Anyone") =>
+        $"namespace Shop; [Post<{access}>(\"/find\")] public static partial class Find {{ public sealed record Request({input}); [Handle] static int Handle(Request r, {parameter}) => 1; }}";
 
     [Theory]
     // The specification has to fit the aggregate and the input.
@@ -180,7 +200,7 @@ public sealed class IllegalProgramTests
     [InlineData("MJ319", "string Note", "[Load<WithNote>] Batch<Order.Open> x", "a list needs a Limit")]
     // What holds for every load.
     [InlineData("MJ302", "OrderId Id", "[Load] Batch<Order.Open> x", "")]
-    [InlineData("MJ311", "string Note", "[Load<WithNote>(Limit = 5)] Batch<Order.Open> x", "", "Authorize<MayPay>")]
+    [InlineData("MJ311", "string Note", "[Load<WithNote>(Limit = 5)] Batch<Order.Open> x", "", "MayPay")]
     [InlineData("MJ302", "string Note", "[Load<WithNote>(Limit = 5)] List<Order.Open> x", "or with a specification an IReadOnlyList or Batch of them")]
     [InlineData("MJ302", "string Note", "[Load<WithNote>(Limit = 5)] IReadOnlyList<string> x", "")]
     [InlineData("MJ302", "OrderId Id", "[Load] IReadOnlyList<Order.Open> x", "")]
@@ -188,9 +208,9 @@ public sealed class IllegalProgramTests
     [InlineData("MJ118", "OrderId Id, string Note", "[Load, Load<WithNote>] Order.Open x", "only once on a parameter")]
     [InlineData("MJ118", "OrderId Id, string Note", "[Load<WithNote>, Load] Order.Open x", "only once on a parameter")]
     // An empty list, or none, would never ask the policy.
-    [InlineData("MJ311", "string Note", "[Load<WithNote>(Limit = 5)] IReadOnlyList<Order.Open> x", "", "Authorize<MayPay>")]
-    [InlineData("MJ311", "string Note", "[Load<WithNote>] Order.Open? x", "", "Authorize<MayPay>")]
-    public void Loading_by_a_specification_that_does_not_fit(string error, string input, string parameter, string why, string access = "Public")
+    [InlineData("MJ311", "string Note", "[Load<WithNote>(Limit = 5)] IReadOnlyList<Order.Open> x", "", "MayPay")]
+    [InlineData("MJ311", "string Note", "[Load<WithNote>] Order.Open? x", "", "MayPay")]
+    public void Loading_by_a_specification_that_does_not_fit(string error, string input, string parameter, string why, string access = "Anyone")
     {
         var problems = GeneratorHarness.Run(Shop.Domain, Specs, Loading(input, parameter, access)).Problems;
 
@@ -201,7 +221,7 @@ public sealed class IllegalProgramTests
 
     [Theory]
     [InlineData("string Note", "[Load<WithNote>] Order.Open x")]
-    [InlineData("string Note", "[Load<WithNote>] Order x", "Authorize<MayPay>")]
+    [InlineData("string Note", "[Load<WithNote>] Order x", "MayPay")]
     [InlineData("string Note", "[Load<WithNote>] Order.Open? x")]
     [InlineData("string Note, long? Seen", "[Load<WithNote>(Version = \"Seen\")] Order.Open x")]
     [InlineData("string Note", "[Load<WithNote>(Limit = 1)] IReadOnlyList<Order> x")]
@@ -211,8 +231,8 @@ public sealed class IllegalProgramTests
     [InlineData("OrderId? Id, int Size", "[Load<AnyOf>] Order.Open x")]
     [InlineData("int Other", "[Load<Every>(Limit = 5)] IReadOnlyList<Order.Open> x")]
     [InlineData("int Other", "[Load<Mine>] Order.Open x")]
-    [InlineData("OrderId Id, string Note", "[Load] Order.Open x, [Load<WithNote>(Limit = 5)] IReadOnlyList<Order.Open> others", "Authorize<MayPay>")]
-    public void Loading_by_a_specification_that_fits(string input, string parameter, string access = "Public") =>
+    [InlineData("OrderId Id, string Note", "[Load] Order.Open x, [Load<WithNote>(Limit = 5)] IReadOnlyList<Order.Open> others", "MayPay")]
+    public void Loading_by_a_specification_that_fits(string input, string parameter, string access = "Anyone") =>
         GeneratorHarness.Run(Shop.Domain, Specs, Loading(input, parameter, access)).AssertClean();
 
     [Fact]
@@ -226,6 +246,22 @@ public sealed class IllegalProgramTests
         var problems = GeneratorHarness.Run(Shop.Domain, elsewhere, Loading("string Note", "[Load<Wrong>] Order.Open x")).Problems;
 
         Assert.Equal("MJ318", Assert.Single(problems).Id);
+    }
+
+    /// <summary>A class with two triggers is found twice, and a trigger in the wrong place is wrong in more than one way.</summary>
+    [Theory]
+    [InlineData("MJ309", "[Post<Anyone>(\"/x\"), Job] public static partial class Bad { public sealed record Request(int A); public sealed partial record Input; [Handle] static int Handle(Request r) => 1; }")]
+    [InlineData("MJ100", "[Post<Anyone>(\"/x\"), On<Went, Left>] public static class Bad { public sealed record Request(int A); [Handle] static int Handle(Request r) => 1; }")]
+    [InlineData("MJ309", "[On<Went, Left>] public static partial class Bad { [Handle] static void Handle(Went went) { } }")]
+    [InlineData("MJ320", "public static partial class Bad { [Post<Anyone>(\"/x\")] public sealed record Request(int A); [Handle] static int Handle(Request r) => 1; }")]
+    [InlineData("MJ320", "public static partial class Bad { public sealed record Request(int A); [Handle] static int Handle(Request r) => 1; }")]
+    [InlineData("MJ118", "public static partial class Bad { [On<Went>] static void Handle(Went went) { } }")]
+    [InlineData("MJ118", "public static partial class Bad { [Handle, On<Went>] static void Handle(Went went) { } }")]
+    public void A_mistake_in_a_feature_is_said_once(string error, string code)
+    {
+        var problems = GeneratorHarness.Run(Shop.Domain, "namespace Shop; [Exposed] public sealed record Went(OrderId Id) : IDomainEvent; [Exposed] public sealed record Left(OrderId Id) : IDomainEvent; " + code).Problems;
+
+        Assert.Equal(error, Assert.Single(problems).Id);
     }
 
     [Fact]
@@ -249,7 +285,7 @@ public sealed class IllegalProgramTests
 
     [Theory]
     [InlineData("MJ400", "namespace Elsewhere { [Id] public readonly partial record struct AId; [Aggregate] public sealed partial record A { public AId Id { get; private init; } } }")]
-    [InlineData("MJ400", "namespace Shopping; [Feature] public static partial class Bad { [Get(\"/x\"), Public] public sealed record Request; [Handle] static int Handle(Request request) => 1; }")]
+    [InlineData("MJ400", "namespace Shopping; [Get<Anyone>(\"/x\")] public static partial class Bad { public sealed record Request; [Handle] static int Handle(Request request) => 1; }")]
     [InlineData("MJ401", "namespace Shop; [Module(\"other\")] public sealed partial class OtherModule;")]
     [InlineData("MJ402", "namespace Other; [Module(\"shop\")] public sealed partial class OtherModule;")]
     public void Placing_something_wrongly(string error, string code) => AssertError(error, code);

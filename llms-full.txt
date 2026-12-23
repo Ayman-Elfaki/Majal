@@ -27,10 +27,9 @@ public static class Till
 saving, transactions, events and HTTP status codes are the same for every feature, so you never write them:
 
 ```csharp [PayOrder.cs]
-[Feature]
+[Post<IsCashier>("/orders/{id}/pay")]
 public static partial class PayOrder
 {
-    [Post("/orders/{id}/pay"), Authorize<IsCashier>]
     public sealed record Request(OrderId Id, PaymentId Payment, Money Amount);
 
     [Handle]
@@ -239,20 +238,18 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Library;
 
-[Feature]
+[Post<Anyone>("/books")]
 public static partial class BuyBook
 {
-    [Post("/books"), Public]
     public sealed record Request(Title Title);
 
     [Handle]
     private static Decision<Book.OnShelf> Handle(Request request) => Book.Buy(request.Title);
 }
 
-[Feature]
+[Post<Anyone>("/books/{id}/lend")]
 public static partial class LendBook
 {
-    [Post("/books/{id}/lend"), Public]
     public sealed record Request(BookId Id, string Reader);
 
     [Handle]
@@ -260,10 +257,9 @@ public static partial class LendBook
         book.LendTo(request.Reader, DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime).AddDays(14));
 }
 
-[Feature]
+[Get<Anyone>("/books")]
 public static partial class ListBooks
 {
-    [Get("/books"), Public]
     public sealed record Request;
 
     public sealed record Item(BookId Id, Title Title, string? Reader);
@@ -276,7 +272,7 @@ public static partial class ListBooks
 
 A handler that returns a decision has it saved. One that returns data only reads, from the table behind the aggregate.
 
-`[Public]` lets anybody in. Without it, or an [`[Authorize<TPolicy>]`](https://ayman-elfaki.github.io/Majal/application/policies), the request does not compile.
+`Anyone` lets anybody in. In its place goes a [policy](https://ayman-elfaki.github.io/Majal/application/policies) of yours. With neither, it does not compile.
 
 ## A host
 
@@ -378,16 +374,18 @@ This project uses Majal 4 on .NET 11 and C# 15.
   Become.X(...), Stay(this with { ... }) or Refuse("code", "message"). Factories are [Factory] static, from Start.X(...).
 - Never throw for a business rule, and never look at a State property before a change: load the state you need.
 - Go on from the state a method returned. The one it was called on has not changed.
-- A feature is a [Feature] public static partial class in one file, with a positional request record and a static [Handle]
-  method. Load aggregates with a [Load] parameter of the state it needs. Do not write controllers, DTO mappers, repositories
-  or SaveChanges calls.
+- A feature is a public static partial class in one file, with one attribute that says when it runs and a static [Handle]
+  method: [Post<TPolicy>("/orders")] (or Get, Put, Delete) with a positional record Request, [Job] with a partial record
+  Input, or [Reacts<TEvent>] or [On<TEvent>]. Several policies go into one attribute, and Anyone makes an endpoint public.
+- Load aggregates with a [Load] parameter of the state the handler needs. Do not write controllers, DTO mappers,
+  repositories or SaveChanges calls.
 - Without an id, load with [Load<CouponWithCode>]: a record CouponWithCode(CouponCode Code) : ISpecification<CouponRow> whose
   Where is an expression. Its parameters are filled from the request by name and type. With a Limit, an
   IReadOnlyList<Coupon.Valid> is all of them (more are refused), and a Batch<Coupon.Valid> the first, with HasMore.
 - What may be there only once gets [Unique(nameof(Property), ...)] on the state or the aggregate. Checking first is not enough:
   two requests can come at the same moment. The second gets a 409.
 - Read with IQueryable<OrderRow>, a generated class. Never change a row.
-- What follows from a change is another feature with [Reacts<TEvent>] (same transaction) or [On<TEvent>] (after the commit).
+- What follows from a change is another feature: [Reacts<TEvent>] runs in the same transaction, [On<TEvent>] after the commit.
 - Modules use only [Exposed] types of modules they have [DependsOn<T>].
 - Test aggregates with Given.That(...).When(...), and features with TestApp from Majal.Testing.
 ```
@@ -948,10 +946,10 @@ public sealed partial record Points
 }
 
 /// <summary>In the same transaction: no payment without the points for it.</summary>
-[Feature]
+[Reacts<OrderPaid>]
 public static partial class EarnPoints
 {
-    [Reacts<OrderPaid>]
+    [Handle]
     private static Decision<Points> Handle(OrderPaid paid) => Points.Earn(paid.Order, paid.Amount);
 }
 
@@ -961,10 +959,10 @@ public interface IMailer
 }
 
 /// <summary>After the commit: the payment stands, whether or not the mail goes out.</summary>
-[Feature]
+[On<OrderPaid>]
 public static partial class ThankForPayment
 {
-    [On<OrderPaid>]
+    [Handle]
     private static Task Handle(OrderPaid paid, IMailer mailer, CancellationToken ct) => mailer.SendAsync($"Thank you for {paid.Amount}!", ct);
 }
 ```
@@ -1044,7 +1042,7 @@ its name. A type that needs a module and is in none is an error, so nothing gets
 
 ## Boundaries
 
-- A module uses another only when it says so, with `[DependsOn<TModule>]`.
+- A module uses another only when it says so, with `[DependsOn<TModule>]`, or `[DependsOn<A, B>]` for several.
 - Even then it sees only what the other marked `[Exposed]`.
 - Modules cannot depend on each other in a circle.
 
@@ -1092,14 +1090,14 @@ A module brings those it depends on. The `[Include<TModule>]` on a [`DbContext`]
 
 Source: https://github.com/Ayman-Elfaki/Majal/blob/main/docs/content/3.application/2.features.md
 
-A feature is a `static partial class` that does one thing. It has one trigger, which is one of:
+A feature is a `static partial class` that does one thing. The attribute on it says when it runs:
 
-| Trigger | Runs | |
+| Attribute | Runs | |
 | --- | --- | --- |
-| `[Get]`, `[Post]`, `[Put]`, `[Delete]` on a request record | When the request comes | [Endpoints](https://ayman-elfaki.github.io/Majal/application/endpoints) |
-| `[Reacts<TEvent>]` on the handler | Before the commit that raised the event | [Events](https://ayman-elfaki.github.io/Majal/domain/events) |
-| `[On<TEvent>]` on the handler | After it, in the background | [Events](https://ayman-elfaki.github.io/Majal/domain/events) |
-| `[Job]` on an input record | When asked to, or on a schedule | [Background work](https://ayman-elfaki.github.io/Majal/application/background-work) |
+| `[Get<TPolicy>("route")]`, and `Post`, `Put` or `Delete` | When the request comes | [Endpoints](https://ayman-elfaki.github.io/Majal/application/endpoints) |
+| `[Reacts<TEvent>]` | Before the commit that raised the event | [Events](https://ayman-elfaki.github.io/Majal/domain/events) |
+| `[On<TEvent>]` | After it, in the background | [Events](https://ayman-elfaki.github.io/Majal/domain/events) |
+| `[Job]` | When asked to, or on a schedule | [Background work](https://ayman-elfaki.github.io/Majal/application/background-work) |
 
 ```csharp [ChangeAddress.cs]
 [Id]
@@ -1119,10 +1117,9 @@ public sealed partial record Subscription
     public Decision<Subscription> MoveTo(Address address) => Stay(this with { Address = address });
 }
 
-[Feature]
+[Put<IsSignedIn>("/subscriptions/{id}/address")]
 public static partial class ChangeAddress
 {
-    [Put("/subscriptions/{id}/address"), Authorize<IsSignedIn>]
     public sealed record Request(SubscriptionId Id, Address Address);
 
     [Validate]
@@ -1135,6 +1132,9 @@ public static partial class ChangeAddress
     private static Decision<Subscription> Handle(Request request, [Load] Subscription subscription) => subscription.MoveTo(request.Address);
 }
 ```
+
+It has exactly one of them. What an endpoint takes is its record `Request`, and what a job takes is its record `Input`. A
+feature that follows an event takes the event itself.
 
 ## The pipeline
 
@@ -1180,10 +1180,9 @@ test.
 need:
 
 ```csharp [Loading.cs]
-[Feature]
+[Post<IsCashier>("/orders/{into}/merge")]
 public static partial class MergeOrders
 {
-    [Post("/orders/{into}/merge"), Authorize<IsCashier>]
     public sealed record Request(OrderId Into, OrderId From, long? Version = null);
 
     [Handle]
@@ -1211,10 +1210,9 @@ one place, whoever pays the order.
 When a handler has to do it itself, it takes repositories and returns the last decision:
 
 ```csharp [SplitOrder.cs]
-[Feature]
+[Post<IsCashier>("/orders/{id}/split")]
 public static partial class SplitOrder
 {
-    [Post("/orders/{id}/split"), Authorize<IsCashier>]
     public sealed record Request(OrderId Id);
 
     [Handle]
@@ -1262,10 +1260,9 @@ public sealed record CouponWithCode(CouponCode Code) : ISpecification<CouponRow>
     public Expression<Func<CouponRow, bool>> Where => row => row.Code == Code;
 }
 
-[Feature]
+[Post<IsCashier>("/coupons/{code}/redeem")]
 public static partial class RedeemCoupon
 {
-    [Post("/coupons/{code}/redeem"), Authorize<IsCashier>]
     public sealed record Request(CouponCode Code);
 
     [Handle]
@@ -1319,10 +1316,9 @@ Each parameter is filled from the property of the request, job or event with the
 not compile:
 
 ```csharp [Does not compile]
-[Feature]
+[Get<Anyone>("/coupons/check")]
 public static partial class CheckCoupon
 {
-    [Get("/coupons/check"), Public]
     public sealed record Request(string Text);
 
     [Handle]
@@ -1367,10 +1363,9 @@ public sealed record CouponsOf(CustomerId Customer) : ISpecification<CouponRow>
     public Expression<Func<CouponRow, bool>> Where => row => row.Customer == Customer;
 }
 
-[Feature]
+[Post<IsCashier>("/customers/{customer}/coupons/withdraw")]
 public static partial class WithdrawCoupons
 {
-    [Post("/customers/{customer}/coupons/withdraw"), Authorize<IsCashier>]
     public sealed record Request(CustomerId Customer);
 
     [Handle]
@@ -1400,10 +1395,9 @@ When there can be any number, ask for a `Batch<T>`. It has the first ones, up to
 not all. A [job](https://ayman-elfaki.github.io/Majal/application/background-work) deals with the rest in its next run:
 
 ```csharp [WithdrawAllCoupons.cs]
-[Feature]
+[Job]
 public static partial class WithdrawAllCoupons
 {
-    [Job]
     public sealed partial record Input(CustomerId Customer);
 
     [Handle]
@@ -1476,10 +1470,9 @@ Source: https://github.com/Ayman-Elfaki/Majal/blob/main/docs/content/3.applicati
 ```csharp [GetOrder.cs]
 using Microsoft.EntityFrameworkCore;
 
-[Feature]
+[Get<IsSignedIn>("/orders/{id}")]
 public static partial class GetOrder
 {
-    [Get("/orders/{id}"), Authorize<IsSignedIn>]
     public sealed record Request(OrderId Id);
 
     public sealed record Response(OrderId Id, string State, IReadOnlyList<OrderLine>? Lines);
@@ -1492,8 +1485,8 @@ public static partial class GetOrder
 }
 ```
 
-A request needs an `[Authorize<TPolicy>]`, or `[Public]` when anyone may send it. One that says neither does not compile, so
-nobody forgets.
+Who may use it is part of the route: a [policy](https://ayman-elfaki.github.io/Majal/application/policies), several, or `Anyone`. There is no `[Get("/orders")]`
+without one, so nobody forgets.
 
 `app.MapMajal("/api")` maps the endpoints of all modules and returns the route group, for rate limits and other conventions of
 ASP.NET Core.
@@ -1546,10 +1539,9 @@ To answer a change with more than an id, add a `[Respond]` method. It gets the s
 and 200 for one that was there:
 
 ```csharp [PayOrder.cs]
-[Feature]
+[Post<IsCashier>("/orders/{id}/pay")]
 public static partial class PayOrder
 {
-    [Post("/orders/{id}/pay"), Authorize<IsCashier>]
     public sealed record Request(OrderId Id, PaymentId Payment, Money Amount);
 
     [Handle]
@@ -1602,8 +1594,15 @@ public sealed class IsManager : IPolicy
 }
 ```
 
-`[Authorize<IsManager>]` on a request asks it, before the request is even read. When there are several, all have to agree. How users sign in
-is up to ASP.NET Core.
+An endpoint names it in its route, and it is asked before the request is even read:
+
+| | Who may |
+| --- | --- |
+| `[Get<IsManager>("/reports")]` | Managers |
+| `[Post<IsSignedIn, OwnsTicket>("/tickets/{id}/return")]` | Those whom all of them allow, up to three |
+| `[Get<Anyone>("/products")]` | Anybody, signed in or not. `Anyone` is part of Majal and does not go with others |
+
+How users sign in is up to ASP.NET Core.
 
 It is an ordinary class, so you can test it, find its uses, and give it services through its constructor.
 
@@ -1643,10 +1642,9 @@ public sealed class OwnsTicket : IPolicy<Ticket>
     public bool Allows(ClaimsPrincipal user, Ticket ticket) => user.FindFirstValue(ClaimTypes.NameIdentifier) == ticket.Owner;
 }
 
-[Feature]
+[Post<IsSignedIn, OwnsTicket>("/tickets/{id}/return")]
 public static partial class ReturnTicket
 {
-    [Post("/tickets/{id}/return"), Authorize<IsSignedIn>, Authorize<OwnsTicket>]
     public sealed record Request(TicketId Id);
 
     [Handle]
@@ -1701,7 +1699,7 @@ public interface IPaymentGateway
 }
 
 /// <summary>What plugs into it.</summary>
-[Adapter<IPaymentGateway>]
+[Service<IPaymentGateway>]
 public sealed class HttpGateway(HttpClient http) : IPaymentGateway
 {
     public async Task<bool> CaptureAsync(PaymentId payment, Money amount, CancellationToken cancellationToken) =>
@@ -1713,11 +1711,12 @@ public sealed class HttpGateway(HttpClient http) : IPaymentGateway
 | --- | --- | --- |
 | `[DomainService]` | Itself | Takes other domain services, interfaces of your own and `TimeProvider`. A `DbContext` or `HttpClient` is an error |
 | `[Service]` | Itself | Takes anything |
-| `[Adapter<TPort>]` | The port | One for each port |
+| `[Service<TPort>]` | The port, and only that | One for each port. A class may have several of these, and `[Service]` beside them |
 
-They live as long as the request. `Singleton = true` on a service or adapter makes it one for the application.
+They live as long as the request. `Singleton = true` on a service makes it one for the application. A class with several attributes is still
+one object, so it goes on all of them.
 
-What the host registers itself wins over what a module brings. So a host can replace an adapter, and so can a test.
+What the host registers itself wins over what a module brings. So a host can replace what is behind a port, and so can a test.
 
 A service that changes something saves through a repository and returns the refusal, if any. It does not commit: the feature
 that called it does.
@@ -1738,7 +1737,7 @@ Repositories are for finding what you want to change. To show data, [query the r
 
 Source: https://github.com/Ayman-Elfaki/Majal/blob/main/docs/content/3.application/7.background-work.md
 
-A job is a feature with an input record instead of a request:
+A job is a feature with a partial record `Input` instead of a request:
 
 ```csharp [RemindCustomer.cs]
 public interface IMailer
@@ -1746,10 +1745,9 @@ public interface IMailer
     Task SendAsync(OrderId order, string text, CancellationToken cancellationToken);
 }
 
-[Feature]
+[Job]
 public static partial class RemindCustomer
 {
-    [Job]
     public sealed partial record Input(OrderId Id);
 
     [Handle]
@@ -1757,10 +1755,10 @@ public static partial class RemindCustomer
         mailer.SendAsync(order.Id, "Your order is waiting.", ct);
 }
 
-[Feature]
+[Reacts<OrderPlaced>]
 public static partial class ScheduleReminder
 {
-    [Reacts<OrderPlaced>]
+    [Handle]
     private static void Handle(OrderPlaced placed, IJobs jobs) => jobs.Schedule(new RemindCustomer.Input(placed.Order), TimeSpan.FromHours(1));
 }
 ```
@@ -1774,10 +1772,9 @@ refuses and that is the end of it.
 ## On a schedule
 
 ```csharp [CloseDay.cs]
-[Feature]
+[Job(Cron = "0 2 * * *", TimeZone = "Africa/Khartoum")]
 public static partial class CloseDay
 {
-    [Job(Cron = "0 2 * * *", TimeZone = "Africa/Khartoum")]
     public sealed partial record Input;
 
     [Handle]
@@ -1851,10 +1848,10 @@ public closed partial record Checkout
 
 public sealed record CheckoutExpired(OrderId Order) : IDomainEvent;
 
-[Feature]
+[On<CheckoutExpired>]
 public static partial class CancelUnpaidOrder
 {
-    [On<CheckoutExpired>]
+    [Handle]
     private static Decision<Order.Cancelled> Handle(CheckoutExpired expired, [Load] Order.Open order) => order.Cancel("It was not paid in time.");
 }
 ```
@@ -1867,7 +1864,10 @@ An event finds its workflow by the id. So the workflow has the id of what it is 
 type. If it has several, name one: `[On<TEvent>(Id = nameof(...))]`.
 
 A static method starts it, and the others are steps. They follow with `[Reacts<TEvent>]` in the same transaction or with
-`[On<TEvent>]` after the commit, as [features do](https://ayman-elfaki.github.io/Majal/domain/events).
+`[On<TEvent>]` after the commit, as [features do](https://ayman-elfaki.github.io/Majal/domain/events). Here the attribute is on the method.
+
+A step may follow several events, as in `[Reacts<OrderPaid, OrderCancelled>]`, and a state may ignore several. An `Id` holds for all
+in the same attribute. When their properties have other names, give each event an attribute of its own.
 
 **Every state has to say what every followed event means there**: a step, or `[Ignores<TEvent>]`. A payment that arrives after
 the time ran out is exactly the case one forgets, so here it does not compile:
@@ -1923,18 +1923,17 @@ public interface IPaymentGateway
     Task<bool> CaptureAsync(PaymentId payment, CancellationToken cancellationToken);
 }
 
-[Feature]
+[On<CaptureDue>]
 public static partial class CapturePayment
 {
-    [On<CaptureDue>]
+    [Handle]
     private static async Task Handle(CaptureDue due, IPaymentGateway gateway, IJobs jobs, CancellationToken ct) =>
         jobs.Enqueue(new RecordCapture.Input(due.Order, await gateway.CaptureAsync(due.Payment, ct)));
 }
 
-[Feature]
+[Job]
 public static partial class RecordCapture
 {
-    [Job]
     public sealed partial record Input(OrderId Id, bool IsCaptured);
 
     [Handle]
@@ -2118,10 +2117,9 @@ To show something, do not load aggregates. Query the rows and select what you ne
 ```csharp [OrdersInCity.cs]
 using Microsoft.EntityFrameworkCore;
 
-[Feature]
+[Get<IsCashier>("/cities/{city}/orders")]
 public static partial class OrdersInCity
 {
-    [Get("/cities/{city}/orders"), Authorize<IsCashier>]
     public sealed record Request(string City);
 
     public sealed record Item(OrderId Id, string State, IReadOnlyList<OrderLine>? Lines);
@@ -2169,10 +2167,9 @@ query.
 ```csharp [ListOrders.cs]
 using Microsoft.EntityFrameworkCore;
 
-[Feature]
+[Get<IsSignedIn>("/orders")]
 public static partial class ListOrders
 {
-    [Get("/orders"), Authorize<IsSignedIn>]
     public sealed record Request(string? State = null, string? After = null, string? Before = null, int Size = 20);
 
     public sealed record Item(OrderId Id, string State, string City);
@@ -2233,7 +2230,7 @@ public sealed partial record Booking
     public static Decision<Booking> Make(BranchId branch) => Start.New(BookingId.New(), branch);
 }
 
-[Adapter<IScope<BranchId>>]
+[Service<IScope<BranchId>>]
 public sealed class OwnBranch(ICaller caller) : IScope<BranchId>
 {
     public Scope<BranchId> Current =>
@@ -2269,7 +2266,7 @@ If an aggregate has a `[ScopeKey]` and nothing registers the `IScope`, using it 
 
 ## Audit
 
-`[Auditable]` on an aggregate adds four columns to its row: `CreatedAt`, `CreatedBy`, `UpdatedAt` and `UpdatedBy`.
+`[Aggregate(Auditable = true)]`, and the same on a `[Workflow]`, adds four columns to its row: `CreatedAt`, `CreatedBy`, `UpdatedAt` and `UpdatedBy`.
 
 ```csharp [Note.cs]
 using Microsoft.EntityFrameworkCore;
@@ -2277,7 +2274,7 @@ using Microsoft.EntityFrameworkCore;
 [Id]
 public readonly partial record struct NoteId;
 
-[Aggregate, Auditable]
+[Aggregate(Auditable = true)]
 public sealed partial record Note
 {
     public NoteId Id { get; private init; }
@@ -2419,10 +2416,9 @@ and the commit, and the rows end up in an SQLite file of that test alone:
 ```csharp [CancelOrderTests.cs]
 using Majal.Testing;
 
-[Feature]
+[Post<IsCashier>("/orders/{id}/cancel")]
 public static partial class CancelOrder
 {
-    [Post("/orders/{id}/cancel"), Authorize<IsCashier>]
     public sealed record Request(OrderId Id, string? Reason);
 
     [Handle]
@@ -2474,20 +2470,19 @@ public interface IMailer
     Task SendAsync(OrderId order, CancellationToken cancellationToken);
 }
 
-[Feature]
+[Job]
 public static partial class Remind
 {
-    [Job]
     public sealed partial record Input(OrderId Id);
 
     [Handle]
     private static Task Handle(Input input, [Load] Order.Open order, IMailer mailer, CancellationToken ct) => mailer.SendAsync(order.Id, ct);
 }
 
-[Feature]
+[Reacts<OrderPlaced>]
 public static partial class ScheduleReminder
 {
-    [Reacts<OrderPlaced>]
+    [Handle]
     private static void Handle(OrderPlaced placed, IJobs jobs) => jobs.Schedule(new Remind.Input(placed.Order), TimeSpan.FromHours(1));
 }
 
@@ -2543,7 +2538,7 @@ Source: https://github.com/Ayman-Elfaki/Majal/blob/main/docs/content/4.infrastru
 | To | Use |
 | --- | --- |
 | Do something around every feature | An [`IBehavior`](https://ayman-elfaki.github.io/Majal/application/features#behaviors) |
-| Replace something from outside | An [`[Adapter<TPort>]`](https://ayman-elfaki.github.io/Majal/application/services), or a registration in the host |
+| Replace something from outside | An [`[Service<TPort>]`](https://ayman-elfaki.github.io/Majal/application/services), or a registration in the host |
 | Change how rows are stored | An [`IEntityTypeConfiguration<OrderRow>`](https://ayman-elfaki.github.io/Majal/infrastructure/ef-core#configuration), or an interceptor of EF Core |
 | Run background work elsewhere | An [`IOutbox`](https://ayman-elfaki.github.io/Majal/infrastructure/wolverine#another-runner) |
 | Add an attribute | A generator, below |
@@ -2574,6 +2569,7 @@ context.Contribute("Lookups", lookups.Where(t => t.Model is not null).Select((t,
 
 - `Read` finds the types with the attribute, and turns each into a model of yours. The model is a record of strings and other
   such records, never of symbols. That is what keeps the editor fast: when it is equal to the last one, nothing runs again.
+  To read features, give it `Targets.FeatureAttributes`, as several attributes make a class one.
 - `Emit` writes a file for each model, with a `SourceTemplate`.
 - `Contribute` adds to the module. A contribution is a call on the `IModuleVisitor`, like
   `visitor.Endpoint<global::Shop.Cities.Slice>();`. Endpoints, jobs, subscribers and services all come this way, so a package
@@ -2599,7 +2595,7 @@ Source: https://github.com/Ayman-Elfaki/Majal/blob/main/docs/content/5.reference
 
 | Attribute | On | |
 | --- | --- | --- |
-| `[Aggregate]` | `closed partial record`, or `sealed partial record` without a lifecycle | An [aggregate](https://ayman-elfaki.github.io/Majal/domain/aggregates) |
+| `[Aggregate]` | `closed partial record`, or `sealed partial record` without a lifecycle | An [aggregate](https://ayman-elfaki.github.io/Majal/domain/aggregates). `Auditable = true` adds [who and when](https://ayman-elfaki.github.io/Majal/infrastructure/scopes#audit) to its row |
 | `[State("name")]` | `sealed partial record` nested in it | One of its states. `Hidden = true` keeps it out of queries, `Final = true` lets a workflow stay in it |
 | `[Unique("property", …)]` | Aggregate or state | Only one may have [these values](https://ayman-elfaki.github.io/Majal/domain/aggregates#one-of-a-kind) |
 | `[Factory]` | Static method of an aggregate | Makes a new one |
@@ -2610,45 +2606,45 @@ Source: https://github.com/Ayman-Elfaki/Majal/blob/main/docs/content/5.reference
 | `[ValueObject<TValue>]` | `sealed partial record` | A [checked value](https://ayman-elfaki.github.io/Majal/domain/value-objects) |
 | `[Normalize]` | Private static method of a value object | Cleans the value before the rules |
 | `[Rule]` | Private static method of a value object that returns `Refused?` | Says what is allowed |
-| `[Auditable]` | Aggregate | Adds [who and when](https://ayman-elfaki.github.io/Majal/infrastructure/scopes#audit) to its row |
 | `[ScopeKey]` | Property of an aggregate | Says [whom it belongs to](https://ayman-elfaki.github.io/Majal/infrastructure/scopes) |
 
 ## Features
 
+One of the first four makes a `static partial class` a [feature](https://ayman-elfaki.github.io/Majal/application/features):
+
 | Attribute | On | |
 | --- | --- | --- |
-| `[Feature]` | `static partial class` | A [feature](https://ayman-elfaki.github.io/Majal/application/features) |
-| `[Get("route")]`, `[Post("route")]`, `[Put("route")]`, `[Delete("route")]` | Request record | Makes it an [endpoint](https://ayman-elfaki.github.io/Majal/application/endpoints) |
-| `[Authorize<TPolicy>]` | Request record | [Who](https://ayman-elfaki.github.io/Majal/application/policies) may send it |
-| `[Public]` | Request record | Anyone may |
+| `[Get<TPolicy>("route")]`, `[Post<TPolicy>("route")]`, `[Put<TPolicy>("route")]`, `[Delete<TPolicy>("route")]` | Class with a record `Request` | An [endpoint](https://ayman-elfaki.github.io/Majal/application/endpoints), for [those whom](https://ayman-elfaki.github.io/Majal/application/policies) up to three policies allow, or for `Anyone` |
+| `[Job]` | Class with a partial record `Input` | Runs in the [background](https://ayman-elfaki.github.io/Majal/application/background-work). `Cron` and `TimeZone` make a schedule |
+| `[Reacts<TEvent>]` | Class, or step of a workflow | Follows an [event](https://ayman-elfaki.github.io/Majal/domain/events) before the commit |
+| `[On<TEvent>]` | Class, or step of a workflow | Follows an event after the commit |
 | `[Validate]` | Static method that returns `IEnumerable<Invalid>` | Checks across fields |
 | `[Handle]` | Static method | Does the work |
 | `[Respond]` | Static method that takes the saved state | Makes the answer |
 | `[Load]` | Parameter of a handler | [Loads](https://ayman-elfaki.github.io/Majal/application/features#loading) an aggregate. `Id` and `Version` name properties of the request |
 | `[Load<TSpecification>]` | Parameter of a handler | Loads what a [specification](https://ayman-elfaki.github.io/Majal/application/specifications) means: one, or with a `Limit` all as an `IReadOnlyList<T>` or the first as a `Batch<T>` |
-| `[Job]` | Input record | Runs in the [background](https://ayman-elfaki.github.io/Majal/application/background-work). `Cron` and `TimeZone` make a schedule |
-| `[Reacts<TEvent>]` | Static method of a feature, step of a workflow | Follows an [event](https://ayman-elfaki.github.io/Majal/domain/events) before the commit |
-| `[On<TEvent>]` | Static method of a feature, step of a workflow | Follows an event after the commit |
 
 ## Workflows
 
 | Attribute | On | |
 | --- | --- | --- |
-| `[Workflow]` | `closed partial record` | An aggregate that [follows events and the clock](https://ayman-elfaki.github.io/Majal/application/workflows) |
+| `[Workflow]` | `closed partial record` | An aggregate that [follows events and the clock](https://ayman-elfaki.github.io/Majal/application/workflows). `Auditable` as above |
 | `[Timeout]` | Method of a state | Runs after `Days`, `Hours`, `Minutes` and `Seconds`, or at the moment in the named property |
 | `[Ignores<TEvent>]` | State, or the whole workflow | Says that the event means nothing there |
+
+On a step, `[Reacts<A, B>]` and `[On<A, B>]` take up to four events, and so does `[Ignores<A, B>]`.
 
 ## Modules and services
 
 | Attribute | On | |
 | --- | --- | --- |
 | `[Module("name")]` | `sealed partial class` | A [module](https://ayman-elfaki.github.io/Majal/application/modules) |
-| `[DependsOn<TModule>]` | Module | One that it may use |
+| `[DependsOn<TModule>]` | Module | What it may use, up to four in one attribute |
 | `[Exposed]` | Any type | Other modules may use it |
 | `[DomainService]` | Class | A [service](https://ayman-elfaki.github.io/Majal/application/services) without infrastructure |
 | `[Service]` | Class | A service. `Singleton = true` makes one for the application |
-| `[Adapter<TPort>]` | Class that implements the port | Registers it as the port |
-| `[Include<TModule>]` | `MajalDbContext` | Stores what is in the module |
+| `[Service<TPort>]` | Class that implements the port | A service that is asked for as the port |
+| `[Include<TModule>]` | `MajalDbContext` | Stores what is in the module, or in up to four |
 
 ---
 
@@ -2697,8 +2693,8 @@ For maintenance that really has to write rows in bulk, suppress `MJ116` at that 
 | `MJ122` | Entity is held twice | Its row can belong to one owner only |
 | `MJ123` | Event is not handled (warning) | Somebody may have forgotten the feature for it |
 | `MJ124` | Domain service takes infrastructure | It could no longer be tested or reasoned about by itself |
-| `MJ125` | Service cannot be registered | It is abstract, generic or the like |
-| `MJ127` | Port has two adapters | One would be ignored |
+| `MJ125` | Service cannot be registered | It is abstract, generic or the like, or `Singleton` on one attribute and not on another |
+| `MJ127` | Port has two services | One would be ignored |
 | `MJ128` | Scope key is in the wrong place | It has to be there in every state |
 | `MJ129` | Property cannot be unique | An index needs stored single values that the state has |
 
@@ -2714,14 +2710,12 @@ For maintenance that really has to write rows in bulk, suppress `MJ116` at that 
 | Rule | Says | Because |
 | --- | --- | --- |
 | `MJ300` | Feature has no single handler | It does one thing |
-| `MJ301` | Endpoint does not say who may use it | Forgetting it must not open the door |
 | `MJ302` | `[Load]` needs an aggregate | Nothing else can be loaded |
 | `MJ303` | Cannot tell which id to load | There is none, or several |
 | `MJ304` | Request must be a positional record | Its parameters are the fields |
 | `MJ305` | GET changes something | Nothing would be saved |
 | `MJ306` | Two endpoints answer the same request | Only one can |
 | `MJ307` | Route parameter is not read | It is misspelled, most likely |
-| `MJ308` | Endpoint is both public and guarded | It cannot be both |
 | `MJ309` | Feature has several triggers | It does one thing |
 | `MJ310` | Cannot tell which version to check | There is no such property, or it is no `long` |
 | `MJ311` | Policy has nothing to decide about | The feature does not load what the policy is about |
@@ -2733,6 +2727,10 @@ For maintenance that really has to write rows in bulk, suppress `MJ116` at that 
 | `MJ317` | GET asks for work in the background | It commits nothing, so nothing would go out |
 | `MJ318` | Specification does not fit | It is about another aggregate, or the input lacks one of its values |
 | `MJ319` | List is loaded without a limit | It could be the whole table |
+| `MJ320` | Feature has the wrong shape | It is a static class with a trigger, its `Request` or `Input`, and a handler for just that |
+
+Two mistakes with policies are errors of C# itself: `CS0305` when a route names none (say `[Get<Anyone>("/products")]` when that is what
+you mean), and `CS0311` when `Anyone` stands beside others.
 
 ## Modules
 

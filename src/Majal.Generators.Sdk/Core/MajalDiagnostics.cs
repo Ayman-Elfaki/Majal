@@ -92,8 +92,8 @@ internal static class MajalDiagnostics
     public static readonly DiagnosticDescriptor ServiceShape = Error("MJ125", "Service cannot be registered",
         "'{0}' cannot be a service: {1}");
 
-    public static readonly DiagnosticDescriptor PortTwice = Error("MJ127", "Port has two adapters",
-        "'{0}' and '{1}' are both the adapter of '{2}', and only one would be used");
+    public static readonly DiagnosticDescriptor PortTwice = Error("MJ127", "Port has two services",
+        "'{0}' and '{1}' are both [Service<{2}>], and only one would be used");
 
     public static readonly DiagnosticDescriptor ScopeKeyShape = Error("MJ128", "Scope key is in the wrong place",
         "'{0}.{1}' cannot be a [ScopeKey]: it must be a stored id or value object of the aggregate itself, not of one of its states");
@@ -112,10 +112,7 @@ internal static class MajalDiagnostics
         "This makes a '{0}' that identifies nothing; use '{0}.New()', or '{0}?' when there may be none");
 
     public static readonly DiagnosticDescriptor NoHandler = Error("MJ300", "Feature has no single handler",
-        "Feature '{0}' needs exactly one static method marked [Handle] with an endpoint request or a [Job], or one marked [On<TEvent>] or [Reacts<TEvent>]");
-
-    public static readonly DiagnosticDescriptor Unguarded = Error("MJ301", "Endpoint does not say who may use it",
-        "Request '{0}' needs [Authorize<TPolicy>], or [Public] when anyone may send it");
+        "Feature '{0}' needs exactly one static method marked [Handle]");
 
     public static readonly DiagnosticDescriptor LoadType = Error("MJ302", "[Load] needs an aggregate",
         "Parameter '{0}' must be an aggregate or one of its states, or with a specification an IReadOnlyList or Batch of them");
@@ -135,11 +132,8 @@ internal static class MajalDiagnostics
     public static readonly DiagnosticDescriptor RouteParameter = Error("MJ307", "Route parameter is not read",
         "The route of '{0}' has a parameter '{1}', but the request has no such field");
 
-    public static readonly DiagnosticDescriptor PublicAndGuarded = Error("MJ308", "Endpoint is both public and guarded",
-        "Request '{0}' has [Public] and [Authorize<TPolicy>]; keep one (until then only the policies count)");
-
     public static readonly DiagnosticDescriptor SeveralTriggers = Error("MJ309", "Feature has several triggers",
-        "Feature '{0}' needs exactly one trigger, a request with one verb, one [Job], one [On<TEvent>] or one [Reacts<TEvent>]; the others are ignored");
+        "Feature '{0}' needs exactly one trigger, and only one event; make another feature for the other, or a step of a [Workflow]");
 
     public static readonly DiagnosticDescriptor LoadVersion = Error("MJ310", "Cannot tell which version to check",
         "'{0}' has no property '{1}' that holds a version, a 'long' or 'long?'");
@@ -170,6 +164,9 @@ internal static class MajalDiagnostics
 
     public static readonly DiagnosticDescriptor ListShape = Error("MJ319", "List is loaded without a limit",
         "'{0}' cannot be loaded like this: {1}");
+
+    public static readonly DiagnosticDescriptor FeatureShape = Error("MJ320", "Feature has the wrong shape",
+        "'{0}' cannot be a feature: {1}");
 
     public static readonly DiagnosticDescriptor OutsideModule = Error("MJ400", "Not in any module",
         "'{0}' is in the namespace of no [Module], so the application would not have it");

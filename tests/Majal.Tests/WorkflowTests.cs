@@ -48,7 +48,7 @@ public sealed class WorkflowTests
                 [On<Settled>] private Decision<Done> Finish(Settled settled, IJobs jobs) => Become.Done();
             }
 
-            [State("done"), Ignores<Settled>, Ignores<Dropped>]
+            [State("done"), Ignores<Settled, Dropped>]
             public sealed partial record Done : Checkout;
         }
         """;
@@ -92,6 +92,13 @@ public sealed class WorkflowTests
     [InlineData("MJ502", "[On<Unrelated>] private Decision<Done> Go() => Become.Done();")]
     [InlineData("MJ502", "[On<Settled>(Id = \"Nope\")] private Decision<Done> Go() => Become.Done();")]
     [InlineData("MJ504", "[On<Settled>] private Decision<Done> Go() => Become.Done(); [On<Settled>] private Decision<Done> Leave() => Become.Done();")]
+    [InlineData("MJ504", "[On<Settled, Settled>] private Decision<Done> Go() => Become.Done();")]
+    [InlineData("MJ504", "[Reacts<Unrelated, Settled>] private Decision<Done> Go() => Become.Done(); [Reacts<Settled>] private Decision<Done> Leave() => Become.Done();")]
+    // The one name holds for each of the events.
+    [InlineData("MJ502", "[On<Settled, Dropped>] private Decision<Done> Go() => Become.Done();")]
+    [InlineData("MJ502", "[On<Settled, Dropped>(Id = \"Instead\")] private Decision<Done> Go() => Become.Done();")]
+    [InlineData("MJ501", "[On<Settled, Placed>] private Decision<Done> Go(Settled settled) => Become.Done();")]
+    [InlineData("MJ315", "[On<Settled, Odd>] private Decision<Done> Go() => Become.Done();")]
     [InlineData("MJ504", "[Timeout(Hours = 1)] private Decision<Done> Go() => Become.Done(); [Timeout(Hours = 2)] private Decision<Done> Leave() => Become.Done();")]
     [InlineData("MJ505", "[Timeout] private Decision<Done> Go() => Become.Done();")]
     [InlineData("MJ505", "[Timeout(Hours = 0)] private Decision<Done> Go() => Become.Done();")]
@@ -116,8 +123,41 @@ public sealed class WorkflowTests
 
     [Theory]
     [InlineData("MJ118", ", Ignores<Settled>", "")]
+    [InlineData("MJ118", ", Ignores<Settled, Settled>", "")]
     [InlineData("MJ118", ", Ignores<Dropped>", "[On<Dropped>(Id = \"Order\")] private Decision<Done> Go() => Become.Done(); ")]
     public void Ignoring_what_does_not_come(string error, string onWaiting, string waiting) => AssertError(error, Flow(waiting + Limit, onWaiting: onWaiting));
+
+    /// <summary>What stands behind the first event of an attribute counts as much as the first.</summary>
+    [Theory]
+    [InlineData("Settled, Dropped", "Settled, Dropped")]
+    [InlineData("Settled", "Settled", "Dropped", "Dropped")]
+    [InlineData("Settled, Dropped", "Settled", "MJ506")]
+    [InlineData("Settled, Dropped", "Dropped", "MJ506")]
+    public void Every_event_of_an_attribute_counts(string followed, string ignored, string? alsoFollowed = null, string? alsoIgnored = null)
+    {
+        var expected = alsoFollowed == "MJ506" ? alsoFollowed : null;
+        var second = expected is null && alsoFollowed is not null ? $", Reacts<{alsoFollowed}>(Id = \"Order\")" : "";
+        var more = alsoIgnored is null ? "" : $", Ignores<{alsoIgnored}>";
+        var code = Flow($"[Reacts<{followed}>(Id = \"Order\"){second}] private Decision<Done> Go() => Become.Done(); " + Limit)
+            .Replace("[State(\"done\")]", $"[State(\"done\"), Ignores<{ignored}>{more}]");
+
+        var result = GeneratorHarness.Run(Shop.Domain, code);
+
+        Assert.Equal(expected is null ? [] : [expected], result.Problems.Select(p => p.Id));
+        var module = result.GeneratedTrees.Single(t => t.FilePath.EndsWith("ShopModule.Module.g.cs")).ToString();
+        Assert.Contains("Flow.Step_Settled, ", module);
+        Assert.Contains("Flow.Step_Dropped, ", module);
+    }
+
+    /// <summary>An event that only a second place names is followed, so nothing says that nobody handles it.</summary>
+    [Fact]
+    public void The_second_event_is_handled()
+    {
+        var code = Flow("[Reacts<Settled, Dropped>(Id = \"Order\")] private Decision<Done> Go() => Become.Done(); " + Limit)
+            .Replace("[State(\"done\")]", "[State(\"done\"), Ignores<Settled, Dropped>]").Replace("[Exposed] public sealed record Dropped", "public sealed record Dropped");
+
+        GeneratorHarness.Run(Shop.Domain, code).AssertClean();
+    }
 
     [Theory]
     [InlineData("MJ500", "[Workflow] public sealed partial record Bad { public OrderId Id { get; private init; } }")]
@@ -125,7 +165,7 @@ public sealed class WorkflowTests
     [InlineData("MJ118", "[Aggregate] public closed partial record Bad { public OrderId Id { get; private init; } [State(\"a\"), Ignores<Settled>] public sealed partial record A : Bad; }")]
     [InlineData("MJ118", "[Aggregate] public closed partial record Bad { public OrderId Id { get; private init; } [State(\"a\")] public sealed partial record A : Bad { [On<Settled>] private Decision<A> Go() => Stay(this); } }")]
     [InlineData("MJ118", "[Aggregate] public closed partial record Bad { public OrderId Id { get; private init; } [State(\"a\")] public sealed partial record A : Bad { [Timeout(Hours = 1)] private Decision<A> Go() => Stay(this); } }")]
-    [InlineData("MJ118", "[Feature] public static partial class Bad { [On<Settled>(Id = \"Order\")] private static void Handle(Settled s) { } }")]
+    [InlineData("MJ118", "[On<Settled>(Id = \"Order\")] public static partial class Bad { [Handle] private static void Handle(Settled s) { } }")]
     [InlineData("MJ118", "[Workflow, Aggregate] public closed partial record Bad { public OrderId Id { get; private init; } [State(\"a\")] public sealed partial record A : Bad; }")]
     public void Using_workflow_attributes_elsewhere(string error, string code) => AssertError(error, Events + code);
 

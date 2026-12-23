@@ -4,10 +4,9 @@ namespace Majal.FunctionalTests.Left
     [Module("left")]
     public sealed partial class LeftModule;
 
-    [Feature]
+    [Get<Anyone>("/left/a")]
     public static partial class ListThings
     {
-        [Get("/left/a"), Public]
         public sealed record Request;
 
         public sealed record Item(int One);
@@ -16,10 +15,9 @@ namespace Majal.FunctionalTests.Left
         private static Page<Item> Handle(Request request) => new([], null, null);
     }
 
-    [Feature]
+    [Get<Anyone>("/left/b")]
     public static partial class ListOthers
     {
-        [Get("/left/b"), Public]
         public sealed record Request;
 
         public sealed record Item(int Two);
@@ -34,10 +32,9 @@ namespace Majal.FunctionalTests.Right
     [Module("right")]
     public sealed partial class RightModule;
 
-    [Feature]
+    [Get<Anyone>("/right/a")]
     public static partial class ListThings
     {
-        [Get("/right/a"), Public]
         public sealed record Request;
 
         public sealed record Item(int Three);

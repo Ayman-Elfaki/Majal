@@ -7,7 +7,7 @@ namespace Majal.FunctionalTests.Fit;
 public readonly partial record struct OrderId;
 
 /// <summary>A sale at the front desk.</summary>
-[Aggregate, Auditable]
+[Aggregate(Auditable = true)]
 public closed partial record Order
 {
     public OrderId Id { get; private init; }
@@ -86,20 +86,18 @@ public sealed class OwnsOrder : IPolicy<Order>
         user.IsInRole("staff") || order.Customer?.ToString() == user.FindFirstValue(ClaimTypes.NameIdentifier);
 }
 
-[Feature]
+[Put<OwnsOrder>("/orders/{id}/notes")]
 public static partial class NoteOrder
 {
-    [Put("/orders/{id}/notes"), Authorize<OwnsOrder>]
     public sealed record Request(OrderId Id, string? Notes);
 
     [Handle]
     private static Decision<Order> Handle(Request request, [Load] Order order) => order.Note(request.Notes);
 }
 
-[Feature]
+[Post<OwnsOrder, IsStaff>("/orders/{id}/cancel")]
 public static partial class CancelOrder
 {
-    [Post("/orders/{id}/cancel"), Authorize<OwnsOrder>, Authorize<IsStaff>]
     public sealed record Request(OrderId Id);
 
     [Handle]
@@ -112,16 +110,15 @@ public interface IInvoicing
     InvoiceId Next();
 }
 
-[Adapter<IInvoicing>(Singleton = true)]
+[Service<IInvoicing>(Singleton = true)]
 public sealed class Invoicing : IInvoicing
 {
     public InvoiceId Next() => InvoiceId.New();
 }
 
-[Feature]
+[Post<IsStaff>("/orders")]
 public static partial class PlaceOrder
 {
-    [Post("/orders"), Authorize<IsStaff>]
     public sealed record Request(BranchId Branch, CustomerId? Customer, CouponId? Coupon, EntityList<OrderItem> Items);
 
     [Handle]
@@ -131,10 +128,9 @@ public static partial class PlaceOrder
 
 public sealed record OrderView(OrderId Id, string State, int Items, DateTimeOffset PlacedAt);
 
-[Feature]
+[Get<IsStaff>("/orders")]
 public static partial class ListOrders
 {
-    [Get("/orders"), Authorize<IsStaff>]
     public sealed record Request(string? After, string? Before, int Size = 20);
 
     [Handle]

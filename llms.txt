@@ -24,7 +24,7 @@
 - [Specifications](https://ayman-elfaki.github.io/Majal/application/specifications): Loading aggregates by something else than their id, one or several.
 - [Endpoints](https://ayman-elfaki.github.io/Majal/application/endpoints): How requests are read, what is answered, and the OpenAPI document.
 - [Policies](https://ayman-elfaki.github.io/Majal/application/policies): Who may use a feature, decided about the user alone or about the aggregate as well.
-- [Services and repositories](https://ayman-elfaki.github.io/Majal/application/services): Domain services, application services, adapters for ports, and repositories.
+- [Services and repositories](https://ayman-elfaki.github.io/Majal/application/services): Domain services, application services, ports and what plugs into them, and repositories.
 - [Background work](https://ayman-elfaki.github.io/Majal/application/background-work): Jobs that a feature asks for or that run on a schedule, and what happens when they fail.
 - [Workflows](https://ayman-elfaki.github.io/Majal/application/workflows): Processes that take longer than one request, as aggregates that follow events and do not wait forever.
 
@@ -35,7 +35,7 @@
 - [Scopes and audit](https://ayman-elfaki.github.io/Majal/infrastructure/scopes): Rows that only some may see, and who wrote them when.
 - [Wolverine](https://ayman-elfaki.github.io/Majal/infrastructure/wolverine): Background work that is stored with the commit and survives a restart.
 - [Testing](https://ayman-elfaki.github.io/Majal/infrastructure/testing): Given, when and then for aggregates, features and workflows, with a clock that you turn.
-- [Extending](https://ayman-elfaki.github.io/Majal/infrastructure/extending): Behaviors, ports and adapters, and generators that add attributes of their own.
+- [Extending](https://ayman-elfaki.github.io/Majal/infrastructure/extending): Behaviors, ports, and generators that add attributes of their own.
 
 ## Reference
 

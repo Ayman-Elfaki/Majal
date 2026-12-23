@@ -3,17 +3,17 @@ using EShop.Catalog;
 namespace EShop.Sales.Orders;
 
 /// <summary>An order and its stock change in one commit: when something is sold out, there is no order either.</summary>
-[Feature]
+[Reacts<OrderPlaced>]
 public static partial class TakeStock
 {
-    [Reacts<OrderPlaced>]
+    [Handle]
     private static Task<Refused?> Handle(OrderPlaced placed, Shelf shelf, CancellationToken ct) => shelf.TakeAsync(placed.Lines.ToGoods(), ct);
 }
 
-[Feature]
+[Reacts<OrderCancelled>]
 public static partial class ReturnStock
 {
-    [Reacts<OrderCancelled>]
+    [Handle]
     private static Task<Refused?> Handle(OrderCancelled cancelled, Shelf shelf, CancellationToken ct) => shelf.PutBackAsync(cancelled.Lines.ToGoods(), ct);
 }
 

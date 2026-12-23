@@ -81,6 +81,21 @@ public sealed class CheckoutTests
         Assert.Equal([10m], await app.RowsAsync((IQueryable<ReceiptRow> receipts) => receipts.Select(r => r.Amount.Value)));
     }
 
+    /// <summary>One step follows both events, whichever comes.</summary>
+    [Fact]
+    public async Task Paid_at_the_desk_or_cancelled()
+    {
+        await using var app = await Shop.StartAsync();
+        await app.GivenTeaAsync();
+        var (paid, cancelled) = (await app.PlaceAsync(), await app.PlaceAsync());
+
+        (await app.WhenAsync(new PayOrder.Request(paid, PaymentId.New(), Money.Create(10m)), Shop.AsCashier)).Succeeded();
+        (await app.WhenAsync(new CancelOrder.Request(cancelled, "Coffee instead."), Shop.AsCustomer)).Succeeded();
+
+        await app.ThenAsync<Checkout.Closed>(paid);
+        await app.ThenAsync<Checkout.Closed>(cancelled);
+    }
+
     /// <summary>A gateway that is down costs an attempt, not the payment.</summary>
     [Fact]
     public async Task The_gateway_is_down_for_a_moment()

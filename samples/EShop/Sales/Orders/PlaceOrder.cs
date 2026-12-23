@@ -4,10 +4,9 @@ using EShop.Shared;
 
 namespace EShop.Sales.Orders;
 
-[Feature]
+[Post<IsCustomer>("/orders")]
 public static partial class PlaceOrder
 {
-    [Post("/orders"), Authorize<IsCustomer>]
     public sealed record Request(Address Address, NonEmptyList<Item> Lines);
 
     public sealed record Item(Sku Sku, Quantity Quantity);

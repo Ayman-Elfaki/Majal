@@ -49,10 +49,9 @@ public closed partial record Order
 **A feature is one file.** Loading, saving, transactions, events and HTTP status codes are the same for all of them:
 
 ```csharp
-[Feature]
+[Post<IsCashier>("/orders/{id}/pay")]
 public static partial class PayOrder
 {
-    [Post("/orders/{id}/pay"), Authorize<IsCashier>]
     public sealed record Request(OrderId Id, PaymentId Payment, Money Amount);
 
     [Handle]

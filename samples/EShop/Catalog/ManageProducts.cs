@@ -3,10 +3,9 @@ using EShop.Shared;
 
 namespace EShop.Catalog;
 
-[Feature]
+[Post<IsManager>("/products")]
 public static partial class AddProduct
 {
-    [Post("/products"), Authorize<IsManager>]
     public sealed record Request(ProductName Name);
 
     [Handle]
@@ -19,10 +18,9 @@ public sealed record OtherWithSku(ProductId Id, Sku Sku) : ISpecification<Produc
     public Expression<Func<ProductRow, bool>> Where => row => row.Id != Id && row.Variants.Any(v => v.Sku == Sku);
 }
 
-[Feature]
+[Post<IsManager>("/products/{id}/variants")]
 public static partial class AddVariant
 {
-    [Post("/products/{id}/variants"), Authorize<IsManager>]
     public sealed record Request(ProductId Id, Sku Sku, ProductName Name, Money Price);
 
     [Handle]
@@ -32,10 +30,9 @@ public static partial class AddVariant
             : new Refused("sku_taken", $"Another product has the SKU {request.Sku}.", RefusalKind.Conflict);
 }
 
-[Feature]
+[Post<IsManager>("/products/{id}/stock")]
 public static partial class ReceiveStock
 {
-    [Post("/products/{id}/stock"), Authorize<IsManager>]
     public sealed record Request(ProductId Id, Sku Sku, Quantity Quantity);
 
     [Handle]
@@ -44,20 +41,18 @@ public static partial class ReceiveStock
 }
 
 /// <summary>It disappears from every query, but stays where it is: <c>Discontinued</c> is a hidden state.</summary>
-[Feature]
+[Delete<IsManager>("/products/{id}")]
 public static partial class DiscontinueProduct
 {
-    [Delete("/products/{id}"), Authorize<IsManager>]
     public sealed record Request(ProductId Id);
 
     [Handle]
     private static Decision<Product.Discontinued> Handle(Request request, [Load] Product.Listed product) => product.Discontinue();
 }
 
-[Feature]
+[Post<IsManager>("/products/{id}/relist")]
 public static partial class RelistProduct
 {
-    [Post("/products/{id}/relist"), Authorize<IsManager>]
     public sealed record Request(ProductId Id);
 
     [Handle]

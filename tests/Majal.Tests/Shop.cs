@@ -45,7 +45,7 @@ internal static class Shop
             }
         }
 
-        public sealed class Anyone : IPolicy
+        public sealed class Somebody : IPolicy
         {
             public bool Allows(System.Security.Claims.ClaimsPrincipal user) => true;
         }
@@ -54,10 +54,9 @@ internal static class Shop
     public const string PayOrder = """
         namespace Shop;
 
-        [Feature]
+        [Post<Somebody>("/orders/{id}/pay")]
         public static partial class PayOrder
         {
-            [Post("/orders/{id}/pay"), Authorize<Anyone>]
             public sealed record Request(OrderId Id, PaymentId Payment);
 
             [Handle] private static Decision<Order.Paid> Handle(Request request, [Load] Order.Open order) => order.Pay(request.Payment);

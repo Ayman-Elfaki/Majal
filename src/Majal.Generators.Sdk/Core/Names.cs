@@ -39,5 +39,9 @@ public static class Names
     public static AttributeData? MajalAttribute(this ISymbol symbol, string name) => symbol.GetAttributes()
         .FirstOrDefault(a => a.AttributeClass?.Name == name && a.AttributeClass.ContainingNamespace.ToDisplayString() == nameof(Majal));
 
+    /// <summary>The types in <c>[Name&lt;T1, T2&gt;]</c>, each with the attribute it is in. One attribute can name several, so nobody should look at the first only.</summary>
+    public static IEnumerable<(AttributeData Attribute, INamedTypeSymbol Type)> TypesInMajal(this ISymbol symbol, string name) => symbol.GetAttributes()
+        .Where(a => Signatures.IsMajal(a.AttributeClass, name)).SelectMany(a => a.AttributeClass!.TypeArguments.OfType<INamedTypeSymbol>().Select(t => (a, t)));
+
     public static bool HasMajalAttribute(this ISymbol symbol, string name) => symbol.MajalAttribute(name) is not null;
 }

@@ -82,18 +82,18 @@ public sealed class Warehouse(IRepository<Stock, StockId, StockRow> stocks, Time
 }
 
 /// <summary>An order and its stock change together, or neither does.</summary>
-[Feature]
+[Reacts<OrderPlaced>]
 public static partial class TakeStock
 {
-    [Reacts<OrderPlaced>]
+    [Handle]
     private static Task<Refused?> Handle(OrderPlaced placed, Warehouse warehouse, CancellationToken ct) =>
         warehouse.MoveAsync(placed.Order, placed.Branch, placed.Items, isReturn: false, ct);
 }
 
-[Feature]
+[Reacts<OrderCanceled>]
 public static partial class ReturnStock
 {
-    [Reacts<OrderCanceled>]
+    [Handle]
     private static Task<Refused?> Handle(OrderCanceled canceled, Warehouse warehouse, CancellationToken ct) =>
         warehouse.MoveAsync(canceled.Order, canceled.Branch, canceled.Items, isReturn: true, ct);
 }

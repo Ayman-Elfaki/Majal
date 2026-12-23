@@ -107,7 +107,6 @@ public sealed class ModuleBoundaryAnalyzer : DiagnosticAnalyzer
         public INamedTypeSymbol? OwnerOf(INamedTypeSymbol? type) => type is null ? null
             : ModuleNamespaces.OwnerOf(Source.NamespaceOf(type), _byNamespace.Keys) is { } ns ? _byNamespace[ns] : null;
 
-        public static IEnumerable<INamedTypeSymbol> DependenciesOf(INamedTypeSymbol module) => module.GetAttributes()
-            .Where(a => Signatures.IsMajal(a.AttributeClass, "DependsOnAttribute")).Select(a => a.AttributeClass!.TypeArguments[0]).OfType<INamedTypeSymbol>();
+        public static IEnumerable<INamedTypeSymbol> DependenciesOf(INamedTypeSymbol module) => module.TypesInMajal("DependsOnAttribute").Select(t => t.Type);
     }
 }

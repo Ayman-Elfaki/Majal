@@ -45,7 +45,7 @@ public sealed class TestApp<TContext> : IAsyncDisposable
     {
         var clock = new FakeTimeProvider(now ?? new DateTimeOffset(2030, 1, 7, 9, 0, 0, TimeSpan.Zero));
         var file = Path.Combine(Path.GetTempPath(), $"majal-test-{Guid.NewGuid():N}.db");
-        // What is registered first stays, so these win over the adapters in the modules.
+        // What is registered first stays, so these win over the services in the modules.
         var all = new ServiceCollection().AddSingleton<TimeProvider>(clock).AddScoped<Recorder>().AddScoped<IBehavior>(s => s.GetRequiredService<Recorder>());
         services?.Invoke(all);
         all.AddMajal(majal => modules(majal.UseEntityFrameworkCore<TContext>(db => db.UseSqlite($"Data Source={file}"))));

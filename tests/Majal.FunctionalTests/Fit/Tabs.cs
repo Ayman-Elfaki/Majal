@@ -103,10 +103,9 @@ public sealed class ServesTab : IPolicy<Tab>
 public sealed record TabView(TabId Id, int Rounds);
 
 /// <summary>Goes on with the open tab, or starts one.</summary>
-[Feature]
+[Post<IsStaff>("/tabs")]
 public static partial class OrderRound
 {
-    [Post("/tabs"), Authorize<IsStaff>]
     public sealed record Request(BranchId Branch, GuestName Guest);
 
     [Handle]
@@ -116,20 +115,18 @@ public static partial class OrderRound
     private static TabView View(Tab.Open tab) => new(tab.Id, tab.Rounds);
 }
 
-[Feature]
+[Post<IsStaff, ServesTab>("/tabs/rounds")]
 public static partial class AddRound
 {
-    [Post("/tabs/rounds"), Authorize<IsStaff>, Authorize<ServesTab>]
     public sealed record Request(BranchId Branch, GuestName Guest, long? Version = null);
 
     [Handle]
     private static Decision<Tab.Open> Handle(Request request, [Load<TabOf>(Version = nameof(Request.Version))] Tab.Open tab) => tab.AddRound();
 }
 
-[Feature]
+[Post<IsStaff>("/tabs/{id}/void")]
 public static partial class VoidTab
 {
-    [Post("/tabs/{id}/void"), Authorize<IsStaff>]
     public sealed record Request(TabId Id);
 
     [Handle]
@@ -137,10 +134,9 @@ public static partial class VoidTab
 }
 
 /// <summary>As many events in one commit as there are tabs.</summary>
-[Feature]
+[Post<IsStaff>("/tabs/void")]
 public static partial class VoidAll
 {
-    [Post("/tabs/void"), Authorize<IsStaff>]
     public sealed record Request(BranchId Branch);
 
     [Handle]
@@ -156,10 +152,9 @@ public static partial class VoidAll
 }
 
 /// <summary>Leaves the old tab and starts another one, so what it answers is new although it loads one.</summary>
-[Feature]
+[Post<IsStaff>("/tabs/{id}/restart")]
 public static partial class StartOver
 {
-    [Post("/tabs/{id}/restart"), Authorize<IsStaff>]
     public sealed record Request(TabId Id);
 
     [Handle]
@@ -167,17 +162,16 @@ public static partial class StartOver
         repository.Save(tab.Settle()).Then(_ => Tab.For(tab.Branch, tab.Guest));
 }
 
-[Feature]
+[Reacts<TabVoided>]
 public static partial class CountVoided
 {
-    [Reacts<TabVoided>]
+    [Handle]
     private static Decision<Tally> Handle(TabVoided voided, [Load<TallyOf>] Tally? tally) => tally is null ? Tally.First(voided.Branch) : tally.Count();
 }
 
-[Feature]
+[Post<IsStaff>("/tabs/restore")]
 public static partial class RestoreTab
 {
-    [Post("/tabs/restore"), Authorize<IsStaff>]
     public sealed record Request(BranchId Branch, GuestName Guest);
 
     [Handle]
@@ -185,20 +179,18 @@ public static partial class RestoreTab
 }
 
 /// <summary>In whatever state it is.</summary>
-[Feature]
+[Get<IsStaff>("/tabs")]
 public static partial class ShowTab
 {
-    [Get("/tabs"), Authorize<IsStaff>]
     public sealed record Request(BranchId Branch, GuestName Guest);
 
     [Handle]
     private static TabView Handle(Request request, [Load<TabOf>] Tab tab) => new(tab.Id, tab.Rounds);
 }
 
-[Feature]
+[Get<IsStaff>("/tabs/mine")]
 public static partial class ShowOwnTab
 {
-    [Get("/tabs/mine"), Authorize<IsStaff>]
     public sealed record Request;
 
     [Handle]
@@ -206,20 +198,18 @@ public static partial class ShowOwnTab
 }
 
 /// <summary>Whoever may see this tab still has to be allowed to see all the others. It needs all of them, or none.</summary>
-[Feature]
+[Get<ServesTab>("/tabs/{id}/others")]
 public static partial class ListNextTo
 {
-    [Get("/tabs/{id}/others"), Authorize<ServesTab>]
     public sealed record Request(TabId Id, BranchId Branch);
 
     [Handle]
     private static List<TabId> Handle(Request request, [Load] Tab.Open tab, [Load<TabsAt>(Limit = 3)] IReadOnlyList<Tab.Open> tabs) => [.. tabs.Where(t => t.Id != tab.Id).Select(t => t.Id)];
 }
 
-[Feature]
+[Post<IsStaff>("/tabs/settle")]
 public static partial class CloseBar
 {
-    [Post("/tabs/settle"), Authorize<IsStaff>]
     public sealed record Request(BranchId Branch);
 
     [Handle]
@@ -227,10 +217,9 @@ public static partial class CloseBar
 }
 
 /// <summary>Two at a time change together, or neither does, until all are done.</summary>
-[Feature]
+[Job]
 public static partial class SettleTabs
 {
-    [Job]
     public sealed partial record Input(BranchId Branch);
 
     [Handle]

@@ -97,10 +97,9 @@ public sealed record StampOf(Label Label) : ISpecification<StampRow>
     public System.Linq.Expressions.Expression<Func<StampRow, bool>> Where => row => row.Label == Label;
 }
 
-[Feature]
+[Post<Anyone>("/stamps")]
 public static partial class UseStamp
 {
-    [Post("/stamps"), Public]
     public sealed record Request(Label Label, bool Looks);
 
     [Handle]
@@ -108,10 +107,9 @@ public static partial class UseStamp
 }
 
 /// <summary>Goes on with the stamp or starts it. One that does not look can only start another.</summary>
-[Feature]
+[Job]
 public static partial class CountStamp
 {
-    [Job]
     public sealed partial record Input(Label Label, bool Looks);
 
     [Handle]
@@ -150,10 +148,9 @@ public sealed class Trouble
     }
 }
 
-[Feature]
+[Post<Anyone>("/parcels")]
 public static partial class PackParcel
 {
-    [Post("/parcels"), Public]
     public sealed record Request(Label Label, bool Refuse = false);
 
     [Handle]
@@ -166,10 +163,9 @@ public static partial class PackParcel
     }
 }
 
-[Feature]
+[Post<Anyone>("/parcels/{parcel}/label")]
 public static partial class RelabelParcel
 {
-    [Post("/parcels/{parcel}/label"), Public]
     public sealed record Request(ParcelId Parcel, Label Label);
 
     [Handle]
@@ -181,20 +177,19 @@ public static partial class RelabelParcel
     }
 }
 
-[Feature]
+[Post<Anyone>("/reminders")]
 public static partial class RemindLater
 {
-    [Post("/reminders"), Public]
     public sealed record Request(string Text, int Milliseconds);
 
     [Handle]
     private static void Handle(Request request, IJobs jobs) => jobs.Schedule(new WriteNote.Input(request.Text), TimeSpan.FromMilliseconds(request.Milliseconds));
 }
 
-[Feature]
+[On<ParcelPacked>]
 public static partial class ListParcel
 {
-    [On<ParcelPacked>]
+    [Handle]
     private static async Task<Decision<Note>> Handle(ParcelPacked packed, Trouble trouble, IServiceProvider services)
     {
         await trouble.RunAsync($"list {packed.Label.Value}", services);
@@ -203,10 +198,10 @@ public static partial class ListParcel
 }
 
 /// <summary>Raises an event and asks for a job while it is background work itself.</summary>
-[Feature]
+[On<ParcelPacked>]
 public static partial class SendParcel
 {
-    [On<ParcelPacked>]
+    [Handle]
     private static async Task<Decision<Parcel.Sent>> Handle(ParcelPacked packed, [Load(Id = "Parcel")] Parcel.Packed parcel, IJobs jobs, Trouble trouble, IServiceProvider services)
     {
         jobs.Enqueue(new WriteNote.Input($"asked by sending {packed.Label.Value}"));
@@ -215,10 +210,10 @@ public static partial class SendParcel
     }
 }
 
-[Feature]
+[On<ParcelSent>]
 public static partial class NoteSent
 {
-    [On<ParcelSent>]
+    [Handle]
     private static async Task<Decision<Note>> Handle(ParcelSent sent, Trouble trouble, IServiceProvider services)
     {
         await trouble.RunAsync("note sent", services);
@@ -226,10 +221,9 @@ public static partial class NoteSent
     }
 }
 
-[Feature]
+[Job]
 public static partial class WriteNote
 {
-    [Job]
     public sealed partial record Input(string Text);
 
     [Handle]
@@ -240,10 +234,9 @@ public static partial class WriteNote
     }
 }
 
-[Feature]
+[Job(Cron = "*/2 * * * * *")]
 public static partial class Tick
 {
-    [Job(Cron = "*/2 * * * * *")]
     public sealed partial record Input;
 
     [Handle]

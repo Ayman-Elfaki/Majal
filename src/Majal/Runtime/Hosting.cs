@@ -111,7 +111,7 @@ namespace Majal
 
     /// <summary>
     /// Registers the services that modules contain. What the application registered itself stays, so tests and hosts can
-    /// replace an adapter.
+    /// replace what is behind a port.
     /// </summary>
     internal sealed class ServiceRegistration(IServiceCollection services) : IModuleVisitor
     {
@@ -119,7 +119,7 @@ namespace Majal
         {
             var lifetime = isSingleton ? ServiceLifetime.Singleton : ServiceLifetime.Scoped;
             services.TryAdd(new ServiceDescriptor(typeof(TImplementation), typeof(TImplementation), lifetime));
-            // An adapter of two ports is still one object.
+            // A service for two ports is still one object.
             if (typeof(TService) != typeof(TImplementation)) services.TryAdd(new ServiceDescriptor(typeof(TService), provider => provider.GetRequiredService<TImplementation>(), lifetime));
         }
     }
