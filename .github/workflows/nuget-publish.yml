@@ -35,9 +35,11 @@ jobs:
         if: ${{ steps.release.outputs.pr }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          PR: ${{ fromJSON(steps.release.outputs.pr).number }}
-          BRANCH: ${{ fromJSON(steps.release.outputs.pr).headBranchName }}
+          # Not taken apart here: this is evaluated even when the step is skipped, and then there is nothing to read.
+          RELEASE_PR: ${{ steps.release.outputs.pr }}
         run: |
+          PR="$(jq -r .number <<< "$RELEASE_PR")"
+          BRANCH="$(jq -r .headBranchName <<< "$RELEASE_PR")"
           body="$RUNNER_TEMP/body.md"
           gh pr view "$PR" --json body --jq .body > "$body"
           version="$(bash ./scripts/stamp-release.sh "$(date -u +%Y%m%d%H%M%S)" "$body" CHANGELOG.md Directory.Build.props .release-please-manifest.json)"
