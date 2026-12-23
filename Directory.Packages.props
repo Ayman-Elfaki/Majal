@@ -2,7 +2,7 @@
   <!--
     Central package management: versions are pinned here only, and projects reference packages without versions.
 
-    Majal 4.0 targets net11.0 and C# 15 only (closed hierarchies and unions). The generators build against Roslyn 5.9,
+    Majal targets net11.0 and C# 15 only (closed hierarchies and unions). The generators build against Roslyn 5.9,
     which knows both features and is older than the compiler of every .NET 11 SDK.
   -->
   <PropertyGroup>

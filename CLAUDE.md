@@ -1,7 +1,7 @@
 # Majal
 
 Typed-state aggregates and self-contained feature slices for .NET 11 and C# 15, written as an attribute DSL and completed
-by source generators. This is the 4.0 redesign; nothing carries over from 2.x.
+by source generators. It starts at 0.1.0; the versions 1.x, 2.x and 4.0.0-alpha.1 on NuGet are older and deprecated.
 
 ## Commands
 
