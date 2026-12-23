@@ -1,357 +1,381 @@
+using System.Globalization;
+using System.Linq.Expressions;
+using System.Reflection;
+using Humanizer;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Metadata;
+using Microsoft.EntityFrameworkCore.Metadata.Builders;
+using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
+using Microsoft.Extensions.DependencyInjection;
+
 namespace Majal;
 
-#nullable enable
-
-/// <summary>Base DbContext that applies Majal's conventions and interceptors with a translatable locale.</summary>
-public abstract partial class MajalDbContext<TLocale> : Microsoft.EntityFrameworkCore.DbContext, ITranslatableDbContext<TLocale>, IMajalServicesContext, IMajalReadOnlyContext, IMajalUnitOfWork, IMajalClockContext
+/// <summary>Stores the aggregates of these modules, and of the modules they depend on, in this context.</summary>
+public sealed class IncludeAttribute<TModule> : IncludeAttribute
+    where TModule : IModule
 {
-    /// <summary>Initializes a new instance of the <see cref="MajalDbContext{TLocale}"/> class.</summary>
-    protected MajalDbContext()
+    internal override void AddTo(MajalModules modules) => modules.Add<TModule>();
+}
+
+/// <inheritdoc cref="IncludeAttribute{TModule}"/>
+public sealed class IncludeAttribute<TModule1, TModule2> : IncludeAttribute
+    where TModule1 : IModule
+    where TModule2 : IModule
+{
+    internal override void AddTo(MajalModules modules)
     {
-    }
-
-    /// <summary>Initializes a new instance of the <see cref="MajalDbContext{TLocale}"/> class.</summary>
-    /// <param name="options">The EF Core options for the context.</param>
-    protected MajalDbContext(Microsoft.EntityFrameworkCore.DbContextOptions options)
-        : base(ReadOnlyAware(options))
-    {
-        _defaultTracking = TrackingOf(options);
-        _applicationServices = ApplicationServicesOf(options);
-        StartReadOnlyIfHinted();
-        MajalContextGuard.Track(this, _applicationServices);
-    }
-
-    /// <summary>Initializes a new instance of the <see cref="MajalDbContext{TLocale}"/> class.</summary>
-    /// <param name="options">The EF Core options for the context.</param>
-    /// <param name="locale">The current locale used for translatable entity filtering.</param>
-    protected MajalDbContext(Microsoft.EntityFrameworkCore.DbContextOptions options, TLocale locale)
-        : base(ReadOnlyAware(options))
-    {
-        Locale = locale;
-        _defaultTracking = TrackingOf(options);
-        _applicationServices = ApplicationServicesOf(options);
-        StartReadOnlyIfHinted();
-        MajalContextGuard.Track(this, _applicationServices);
-    }
-
-    /// <summary>Gets or sets the current locale used when applying translatable query filters.</summary>
-    public virtual TLocale Locale { get; set; } = default!;
-
-    /// <summary>
-    /// Gets or sets the service provider of the current scope, which domain event reactions and the cache invalidator
-    /// are resolved from. Leave it unset with <c>AddDbContext</c>; set it for pooled contexts (whose own provider is
-    /// the root one) and for contexts created with <see langword="new"/>.
-    /// </summary>
-    public global::System.IServiceProvider? Services
-    {
-        get => _servicesLease == ContextId.Lease ? _services : null;
-        set
-        {
-            _services = value;
-            _servicesLease = ContextId.Lease;
-            ApplyReadOnlyHint(value);
-            MajalContextGuard.Track(this, value);
-        }
-    }
-
-    private global::System.IServiceProvider? _services;
-    private int? _servicesLease;
-    private readonly global::System.IServiceProvider? _applicationServices;
-    private bool _isReadOnly;
-    private int? _readOnlyLease;
-    private readonly Microsoft.EntityFrameworkCore.QueryTrackingBehavior _defaultTracking = Microsoft.EntityFrameworkCore.QueryTrackingBehavior.TrackAll;
-
-    /// <summary>
-    /// Gets or sets whether the context only reads: its queries don't track what they load, and <c>SaveChanges</c>
-    /// throws a <see cref="MajalReadOnlyException"/>. It starts as the scope's <see cref="IMajalReadOnlyHint"/> says
-    /// (read when the context is created with <c>AddDbContext</c>, or when <see cref="Services"/> is set), and is
-    /// <see langword="false"/> without one.
-    /// </summary>
-    /// <remarks>
-    /// A pooled context gets a new lease when it leaves the pool, which ends any read-only state from the previous lease.
-    /// </remarks>
-    public bool IsReadOnly
-    {
-        get => _isReadOnly && _readOnlyLease == ContextId.Lease;
-        set
-        {
-            if (IsReadOnly == value) return;
-            _readOnlyLease = ContextId.Lease;
-            if (value)
-            {
-                _isReadOnly = true;
-                ChangeTracker.QueryTrackingBehavior = Microsoft.EntityFrameworkCore.QueryTrackingBehavior.NoTracking;
-            }
-            else
-            {
-                _isReadOnly = false;
-                ChangeTracker.QueryTrackingBehavior = _defaultTracking;
-            }
-        }
-    }
-
-    // The constructor can't touch ChangeTracker: that builds the model before the derived constructor's body has run.
-    // A read-only scope gets options that don't track by default instead.
-    private static Microsoft.EntityFrameworkCore.DbContextOptions ReadOnlyAware(Microsoft.EntityFrameworkCore.DbContextOptions options)
-    {
-        if (MajalReadOnly.HintFrom(ApplicationServicesOf(options)) != true) return options;
-
-        var core = options.FindExtension<Microsoft.EntityFrameworkCore.Infrastructure.CoreOptionsExtension>();
-        if (core is null || core.QueryTrackingBehavior == Microsoft.EntityFrameworkCore.QueryTrackingBehavior.NoTracking) return options;
-        return options.WithExtension(core.WithQueryTrackingBehavior(Microsoft.EntityFrameworkCore.QueryTrackingBehavior.NoTracking));
-    }
-
-    private static Microsoft.EntityFrameworkCore.QueryTrackingBehavior TrackingOf(Microsoft.EntityFrameworkCore.DbContextOptions? options) =>
-        options?.FindExtension<Microsoft.EntityFrameworkCore.Infrastructure.CoreOptionsExtension>()?.QueryTrackingBehavior
-        ?? Microsoft.EntityFrameworkCore.QueryTrackingBehavior.TrackAll;
-
-    private void StartReadOnlyIfHinted()
-    {
-        if (MajalReadOnly.HintFrom(_applicationServices) != true) return;
-
-        _isReadOnly = true;
-        _readOnlyLease = ContextId.Lease;
-    }
-
-    private void ApplyReadOnlyHint(global::System.IServiceProvider? services)
-    {
-        if (MajalReadOnly.HintFrom(services) is { } readOnly) IsReadOnly = readOnly;
-    }
-
-    private static global::System.IServiceProvider? ApplicationServicesOf(Microsoft.EntityFrameworkCore.DbContextOptions options) =>
-        options?.FindExtension<Microsoft.EntityFrameworkCore.Infrastructure.CoreOptionsExtension>()?.ApplicationServiceProvider;
-
-    /// <summary>
-    /// Gets the clock used to stamp audit and deletion times. Resolves <see cref="global::System.TimeProvider"/> from
-    /// <see cref="Services"/> or the application service provider when registered, falling back to
-    /// <see cref="global::System.TimeProvider.System"/>. Override it to supply a custom clock.
-    /// </summary>
-    protected virtual global::System.TimeProvider TimeProvider =>
-        ((Services ?? _applicationServices)?.GetService(typeof(global::System.TimeProvider)) as global::System.TimeProvider)
-        ?? global::System.TimeProvider.System;
-
-    global::System.TimeProvider IMajalClockContext.Clock => TimeProvider;
-
-    /// <inheritdoc />
-    void IMajalUnitOfWork.AfterCommit(global::System.Func<global::System.Threading.CancellationToken, global::System.Threading.Tasks.Task> action) =>
-        this.AfterCommit(action);
-
-    /// <inheritdoc />
-    protected override void ConfigureConventions(Microsoft.EntityFrameworkCore.ModelConfigurationBuilder configurationBuilder)
-    {
-        base.ConfigureConventions(configurationBuilder);
-        configurationBuilder.UseMajalInternal(this, options =>
-        {
-            ConfigureMajal(options);
-            if (options.Uses(MajalConventions.TranslationFilter))
-                configurationBuilder.UseMajalTranslatables(this);
-        }, includeTranslatableReflection: false);
-    }
-
-    /// <summary>
-    /// Chooses which of Majal's conventions the model uses, and their options. Every convention is on unless turned
-    /// off here: <c>options.Conventions &amp;= ~MajalConventions.EnumsAsNames;</c>
-    /// </summary>
-    /// <param name="options">The options to change.</param>
-    protected virtual void ConfigureMajal(MajalConventionOptions options)
-    {
-    }
-
-    /// <inheritdoc />
-    protected override void OnConfiguring(Microsoft.EntityFrameworkCore.DbContextOptionsBuilder optionsBuilder)
-    {
-        base.OnConfiguring(optionsBuilder);
-        if (optionsBuilder.Options.FindExtension<MajalDbContextOptionsExtension>() is null)
-            optionsBuilder.AddMajalInterceptors();
+        modules.Add<TModule1>();
+        modules.Add<TModule2>();
     }
 }
 
-/// <summary>Convenience DbContext for string-based locales.</summary>
-public class MajalDbContext : MajalDbContext<string>
+/// <inheritdoc cref="IncludeAttribute{TModule}"/>
+public sealed class IncludeAttribute<TModule1, TModule2, TModule3> : IncludeAttribute
+    where TModule1 : IModule
+    where TModule2 : IModule
+    where TModule3 : IModule
 {
-    /// <summary>Initializes a new instance of the <see cref="MajalDbContext"/> class.</summary>
-    public MajalDbContext()
+    internal override void AddTo(MajalModules modules)
     {
-    }
-
-    /// <summary>Initializes a new instance of the <see cref="MajalDbContext"/> class.</summary>
-    /// <param name="options">The EF Core options for the context.</param>
-    /// <param name="locale">The current locale used for translatable entity filtering.</param>
-    public MajalDbContext(Microsoft.EntityFrameworkCore.DbContextOptions options, string locale = "en-US")
-        : base(options, locale)
-    {
+        modules.Add<TModule1>();
+        modules.Add<TModule2>();
+        modules.Add<TModule3>();
     }
 }
 
-/// <summary>Registers the Majal conventions and interceptors on an EF Core DbContext.</summary>
-public static class MajalEfCoreExtensions
+/// <inheritdoc cref="IncludeAttribute{TModule}"/>
+public sealed class IncludeAttribute<TModule1, TModule2, TModule3, TModule4> : IncludeAttribute
+    where TModule1 : IModule
+    where TModule2 : IModule
+    where TModule3 : IModule
+    where TModule4 : IModule
 {
-    /// <summary>
-    /// Adds Majal's interceptors to the EF Core options, in order: <see cref="MajalDomainEventInterceptor"/> (domain
-    /// event reactions), <see cref="MajalSaveChangesInterceptor"/> (soft deletes, audit times, versions) and
-    /// <see cref="MajalCacheInvalidationInterceptor"/> (cache tags after commit) and <see cref="MajalAfterCommitInterceptor"/>
-    /// (<c>AfterCommit</c> actions). Reactions and the cache invalidator
-    /// are resolved from the context's application service provider. Calling it again is a no-op, so with
-    /// <c>AddDbContextPool</c> call it in the pool's options (the clock given there then replaces the context's
-    /// <c>TimeProvider</c>).
-    /// </summary>
-    /// <param name="optionsBuilder">The options builder to configure.</param>
-    /// <param name="timeProvider">The clock for audit and deletion times; the system clock when <see langword="null"/>.</param>
-    /// <returns>The same options builder instance.</returns>
-    public static Microsoft.EntityFrameworkCore.DbContextOptionsBuilder AddMajalInterceptors(this Microsoft.EntityFrameworkCore.DbContextOptionsBuilder optionsBuilder, global::System.TimeProvider? timeProvider = null)
+    internal override void AddTo(MajalModules modules)
     {
-        if (optionsBuilder is null)
-            throw new System.ArgumentNullException(nameof(optionsBuilder));
-
-        // Registering twice would run every rule twice (a version would grow by two), and a pooled context must not
-        // change its options in OnConfiguring, so a second call is a no-op.
-        var core = optionsBuilder.Options.FindExtension<Microsoft.EntityFrameworkCore.Infrastructure.CoreOptionsExtension>();
-        if (core?.Interceptors is { } existing && global::System.Linq.Enumerable.Any(existing, i => i is MajalSaveChangesInterceptor))
-            return optionsBuilder;
-
-        optionsBuilder.AddInterceptors(
-            new MajalDomainEventInterceptor(),
-            new MajalSaveChangesInterceptor(timeProvider),
-            new MajalCacheInvalidationInterceptor(),
-            new MajalAfterCommitInterceptor());
-        return optionsBuilder;
+        modules.Add<TModule1>();
+        modules.Add<TModule2>();
+        modules.Add<TModule3>();
+        modules.Add<TModule4>();
     }
+}
+
+[AttributeUsage(AttributeTargets.Class, AllowMultiple = true)]
+public abstract class IncludeAttribute : Attribute
+{
+    internal abstract void AddTo(MajalModules modules);
+}
+
+/// <summary>
+/// A context that maps the rows of the modules named by its <see cref="IncludeAttribute{TModule}"/>s: a table per aggregate
+/// in the module's schema (a prefix on SQLite, which has none), snake case names, and a check constraint that keeps rows in a valid state. Configure indexes
+/// and exceptions with an <c>IEntityTypeConfiguration&lt;OrderRow&gt;</c> as usual.
+/// </summary>
+public abstract class MajalDbContext(DbContextOptions options) : DbContext(options)
+{
+    static MajalDbContext() => RowQueries.Hidden = new HiddenRows();
+
+    private readonly IServiceProvider? _services = options.FindExtension<CoreOptionsExtension>()?.ApplicationServiceProvider;
+
+    private IServiceProvider Services => _services
+        ?? throw new InvalidOperationException($"{GetType().Name} was not created by AddMajal, so it does not know its caller.");
+
+    private bool IsSqlite => Database.ProviderName?.EndsWith(".Sqlite", StringComparison.Ordinal) == true;
+
+    private bool IsNpgsql => Database.ProviderName?.StartsWith("Npgsql", StringComparison.Ordinal) == true;
+
+    /// <summary>For the query filters, which read it from the context they run in.</summary>
+    internal bool SeesAll<TKey>()
+        where TKey : notnull =>
+        Services.GetRequiredService<ICaller>().IsSystem || ScopeOf<TKey>().IsAll;
+
+    internal IReadOnlyList<TKey> ScopeKeys<TKey>()
+        where TKey : notnull =>
+        SeesAll<TKey>() ? [] : ScopeOf<TKey>().Keys;
+
+    private Scope<TKey> ScopeOf<TKey>()
+        where TKey : notnull =>
+        (Services.GetService<IScope<TKey>>()
+            ?? throw new InvalidOperationException($"Register an IScope<{typeof(TKey).Name}> that says which {typeof(TKey).Name} the caller may see.")).Current;
+
+    private readonly List<(string Name, object Row, Func<CancellationToken, Task<bool>> IsStored)> _added = [];
+
+    /// <summary>Remembers a new aggregate, and how to look for another with its id.</summary>
+    internal void Added(string name, object row, Func<CancellationToken, Task<bool>> isStored) => _added.Add((name, row, isStored));
 
     /// <summary>
-    /// Applies the Majal conventions <paramref name="configure"/> keeps (every one by default) to any context: the model
-    /// conventions, enums stored as names, declared string lengths, value object and timeline conversions,
-    /// soft-delete-aware unique indexes, and the soft-delete, scope and locale query filters. The scope filter needs an
-    /// <see cref="IScopedDbContext{TKey}"/> and the locale filter an <see cref="ITranslatableDbContext{TLocale}"/> as
-    /// <paramref name="dbContext"/>, so both are left out without one. <see cref="MajalDbContext{TLocale}"/> calls it for you.
-    /// <code>
-    /// protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder) =>
-    ///     configurationBuilder.UseMajal(this, majal => majal.Conventions &amp;= ~MajalConventions.EnumsAsNames);
-    /// </code>
+    /// What a failed save means to the caller, if anything: somebody else changed the aggregate, made one with the same id, or
+    /// has what only one may have.
     /// </summary>
-    /// <param name="configurationBuilder">The EF Core model configuration builder.</param>
-    /// <param name="dbContext">The context being configured, for its scope and locale filters.</param>
-    /// <param name="configure">Turns conventions off and sets their options.</param>
-    /// <returns>The same configuration builder instance.</returns>
-    public static Microsoft.EntityFrameworkCore.ModelConfigurationBuilder UseMajal(
-        this Microsoft.EntityFrameworkCore.ModelConfigurationBuilder configurationBuilder,
-        Microsoft.EntityFrameworkCore.DbContext? dbContext = null,
-        global::System.Action<MajalConventionOptions>? configure = null) =>
-        UseMajalInternal(configurationBuilder, dbContext, configure, includeTranslatableReflection: true);
-
-    internal static Microsoft.EntityFrameworkCore.ModelConfigurationBuilder UseMajalInternal(
-        this Microsoft.EntityFrameworkCore.ModelConfigurationBuilder configurationBuilder,
-        Microsoft.EntityFrameworkCore.DbContext? dbContext,
-        global::System.Action<MajalConventionOptions>? configure,
-        bool includeTranslatableReflection)
+    internal async Task<Refused?> RefusalOfAsync(DbUpdateException exception, CancellationToken cancellationToken)
     {
-        if (configurationBuilder is null)
-            throw new System.ArgumentNullException(nameof(configurationBuilder));
-
-        var options = new MajalConventionOptions();
-        if (dbContext is not null)
+        if (exception is DbUpdateConcurrencyException) return SliceContext.Changed;
+        foreach (var (name, row, isStored) in _added)
         {
-            var extension = ((global::Microsoft.EntityFrameworkCore.Infrastructure.IInfrastructure<global::System.IServiceProvider>)dbContext)
-                .Instance.GetService(typeof(global::Microsoft.EntityFrameworkCore.Infrastructure.IDbContextOptions))
-                is global::Microsoft.EntityFrameworkCore.Infrastructure.IDbContextOptions contextOptions
-                ? contextOptions.FindExtension<MajalDbContextOptionsExtension>()
-                : null;
-            extension?.Options.ApplyConventionDefaults(options);
-            extension?.Options.ConfigureConventions?.Invoke(options);
+            if (Entry(row).State == EntityState.Added && await isStored(cancellationToken)) return SliceContext.Exists(name);
         }
 
-        configure?.Invoke(options);
-        Apply(configurationBuilder, options, dbContext, includeTranslatableReflection);
+        if (await UniqueRules.FindTakenAsync(this, cancellationToken) is not { } taken) return null;
+        if (_services?.GetService<SliceRun>() is { IsFinishing: true } run) run.IsTaken = true;
+        return SliceContext.Exists(taken);
+    }
 
-        if (dbContext is not null && MajalApplicationServices.Of(dbContext) is { } appServices)
+    public override int SaveChanges(bool acceptAllChangesOnSuccess)
+    {
+        Audit();
+        return base.SaveChanges(acceptAllChangesOnSuccess);
+    }
+
+    public override Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
+    {
+        Audit();
+        return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+    }
+
+    /// <summary>Every save of an aggregate changes its version, so its row is always among the changed ones.</summary>
+    internal void Audit()
+    {
+        var changed = ChangeTracker.Entries<IAuditedRow>().Where(e => e.State is EntityState.Added or EntityState.Modified).ToList();
+        if (changed.Count == 0) return;
+        var now = Services.GetRequiredService<TimeProvider>().GetUtcNow();
+        var by = Services.GetRequiredService<ICaller>().Id;
+        foreach (var row in changed)
         {
-            var contributors = (global::System.Collections.Generic.IEnumerable<IMajalModelContributor>?)
-                appServices.GetService(typeof(global::System.Collections.Generic.IEnumerable<IMajalModelContributor>));
-            if (contributors is not null)
+            if (row.State == EntityState.Added)
             {
-                foreach (var contributor in contributors)
-                    contributor.ConfigureConventions(configurationBuilder, appServices);
+                row.Property(r => r.CreatedAt).CurrentValue = now;
+                row.Property(r => r.CreatedBy).CurrentValue = by;
+            }
+
+            row.Property(r => r.UpdatedAt).CurrentValue = now;
+            row.Property(r => r.UpdatedBy).CurrentValue = by;
+        }
+    }
+
+    protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
+    {
+        // PostgreSQL stores moments in UTC and refuses others; SQLite can only sort and compare them as texts.
+        if (IsSqlite) configurationBuilder.Properties<DateTimeOffset>().HaveConversion<SortableMomentConverter>();
+        else configurationBuilder.Properties<DateTimeOffset>().HaveConversion<UtcMomentConverter>();
+        IncludedModules.Of(GetType()).Accept(new ConventionShape(configurationBuilder));
+    }
+
+    protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
+    {
+        // Most contexts need no configurations of their own, so finding none is fine.
+        // The rows of entities are only read through their aggregate, whose filters then count for them too.
+        optionsBuilder.ConfigureWarnings(w => w.Ignore(CoreEventId.NoEntityTypeConfigurationsWarning, CoreEventId.PossibleIncorrectRequiredNavigationWithQueryFilterInteractionWarning));
+        ((IDbContextOptionsBuilderInfrastructure)optionsBuilder).AddOrUpdateExtension(new MajalExtension());
+    }
+
+    /// <summary>Maps the rows. Call it first when overriding, so that your configuration wins.</summary>
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
+    {
+        IncludedModules.Of(GetType()).Accept(new RowMapping(modelBuilder, this));
+        modelBuilder.ApplyConfigurationsFromAssembly(GetType().Assembly);
+    }
+
+    /// <summary>Registers the converters of value types and the composites, before the model is built.</summary>
+    private sealed class ConventionShape(ModelConfigurationBuilder configuration) : IModuleVisitor, IRowShape
+    {
+        private readonly HashSet<Type> _seen = [];
+
+        void IModuleVisitor.Aggregate<TAggregate, TId, TRow>() => TAggregate.Describe(this);
+
+        void IRowShape.Entities<TEntity, TId, TRow>(string property, bool isLoaded) => TEntity.Describe(this);
+
+        void IRowShape.ValueObject<TSelf, TValue>()
+        {
+            if (_seen.Add(typeof(TSelf))) configuration.Properties<TSelf>().HaveConversion<ValueObjectConverter<TSelf, TValue>>();
+        }
+
+        void IRowShape.Composite<T>()
+        {
+            if (_seen.Add(typeof(T))) configuration.ComplexProperties<T>();
+        }
+
+        void IRowShape.Json<T>()
+        {
+            if (_seen.Add(typeof(T))) configuration.Properties<T>().HaveConversion<StoredJsonConverter<T>>();
+        }
+    }
+
+    private sealed class RowMapping(ModelBuilder model, MajalDbContext db) : IModuleVisitor
+    {
+        private readonly ModelBuilder _model = model;
+
+        private string? _schema;
+
+        void IModuleVisitor.Module<TModule>() => _schema = TModule.Name;
+
+        void IModuleVisitor.Aggregate<TAggregate, TId, TRow>()
+        {
+            var row = _model.Entity<TRow>();
+            row.HasKey("Id");
+            row.Property("Id").ValueGeneratedNever().HasColumnName("id");
+            row.Property(r => r.State).HasMaxLength(64);
+            row.Property(r => r.Version).IsConcurrencyToken();
+
+            var shape = new RowShape<TRow>(row);
+            TAggregate.Describe(shape);
+            TAggregate.Describe(new Children<TId, TRow>(this, row, TAggregate.Name));
+            TAggregate.Describe(new Filters<TRow>(row, db));
+            NameColumns(row);
+
+            var (table, schema) = TableOf(TAggregate.Name.Pluralize(inputIsKnownToBeSingular: false));
+            row.ToTable(table, schema, t => t.HasCheckConstraint($"ck_{table}_state", shape.Check()));
+        }
+
+        private (string Table, string? Schema) TableOf(string name) => db.IsSqlite ? ($"{_schema}_{name}", null) : (name, _schema);
+
+        private void NameColumns<TRow>(EntityTypeBuilder<TRow> row)
+            where TRow : class
+        {
+            foreach (var composite in row.Metadata.GetComplexProperties().Where(IsAmbiguous).ToList())
+                row.ComplexProperty(composite.ClrType, composite.Name).HasDiscriminator("Exists", typeof(bool)).HasValue(true);
+            foreach (var property in row.Metadata.GetProperties().ToList())
+            {
+                property.SetColumnName(Snake(property.Name));
+                if (db.IsNpgsql && property.GetProviderClrType() is null && IsStoredJson(property)) property.SetColumnType("jsonb");
+                if (property.GetElementType() is { ClrType: var element } items && element == typeof(DateTimeOffset))
+                    items.SetValueConverter(db.IsSqlite ? new SortableMomentConverter() : new UtcMomentConverter());
+            }
+
+            foreach (var composite in row.Metadata.GetComplexProperties().Where(c => !c.IsCollection).ToList()) NameColumns(composite, Snake(composite.Name));
+        }
+
+        private static bool IsStoredJson(IMutableProperty property) =>
+            property.GetValueConverter()?.GetType() is { IsGenericType: true } converter && converter.GetGenericTypeDefinition() == typeof(StoredJsonConverter<>);
+
+        /// <summary>When every part is optional, the columns alone do not tell an empty value from none.</summary>
+        private static bool IsAmbiguous(IMutableComplexProperty composite) =>
+            composite is { IsCollection: false, IsNullable: true } && composite.ComplexType.GetProperties().All(p => p.IsNullable);
+
+        private static void NameColumns(IMutableComplexProperty composite, string prefix)
+        {
+            foreach (var property in composite.ComplexType.GetProperties().ToList()) property.SetColumnName($"{prefix}_{Snake(property.Name)}");
+        }
+
+        /// <summary>
+        /// A table for each kind of entity. Its key starts with the aggregate's id, so an entity's id only has to be unique
+        /// among its own, and the rows of one aggregate lie together.
+        /// </summary>
+        private sealed class Children<TParentId, TParent>(RowMapping mapping, EntityTypeBuilder<TParent> parent, string aggregate) : IRowShape
+            where TParentId : notnull
+            where TParent : class
+        {
+            void IRowShape.Entities<TEntity, TId, TRow>(string property, bool isLoaded)
+            {
+                var row = mapping._model.Entity<TRow>();
+                row.Property<TParentId>("ParentId").ValueGeneratedNever();
+                row.Property("Id").ValueGeneratedNever();
+                row.HasKey("ParentId", "Id");
+                parent.HasMany<TRow>(property).WithOne().HasForeignKey("ParentId").IsRequired().OnDelete(DeleteBehavior.Cascade);
+                if (isLoaded) parent.Navigation(property).AutoInclude();
+                TEntity.Describe(new RowShape<TRow>(row));
+                mapping.NameColumns(row);
+                var (table, schema) = mapping.TableOf($"{aggregate}_{Snake(property)}");
+                row.ToTable(table, schema);
             }
         }
-
-        return configurationBuilder;
     }
 
-    /// <summary>
-    /// Adds the <see cref="MajalQueryFilters.Translation"/> filter for an <see cref="ITranslatableDbContext{TLocale}"/>
-    /// without reflection. <see cref="MajalDbContext{TLocale}"/> calls it automatically.
-    /// </summary>
-    public static Microsoft.EntityFrameworkCore.ModelConfigurationBuilder UseMajalTranslatables<TLocale>(
-        this Microsoft.EntityFrameworkCore.ModelConfigurationBuilder configurationBuilder,
-        ITranslatableDbContext<TLocale> dbContext)
+    private sealed class Filters<TRow>(EntityTypeBuilder<TRow> row, MajalDbContext db) : IRowShape
+        where TRow : class, IRow
     {
-        if (configurationBuilder is null)
-            throw new System.ArgumentNullException(nameof(configurationBuilder));
-        if (dbContext is null)
-            throw new System.ArgumentNullException(nameof(dbContext));
+        private readonly List<string> _hidden = [];
 
-        configurationBuilder.Conventions.Add(_ => new TranslatableFilterConvention<TLocale>(dbContext));
-        return configurationBuilder;
+        void IRowShape.Hidden(string name)
+        {
+            _hidden.Add(name);
+            var parameter = Expression.Parameter(typeof(TRow), "row");
+            var shown = _hidden.Select(state => Expression.NotEqual(Expression.Property(parameter, nameof(IRow.State)), Expression.Constant(state))).Aggregate(Expression.AndAlso);
+            row.HasQueryFilter(MajalFilters.Hidden, Expression.Lambda<Func<TRow, bool>>(shown, parameter));
+        }
+
+        private Expression<Func<TRow, bool>>? _scope;
+
+        void IRowShape.ScopeKey<TKey>(string property)
+        {
+            var filter = ScopeKey<TKey>.Filter<TRow>(db, property);
+            // Several keys have to be right at once.
+            _scope = _scope is null ? filter : Expression.Lambda<Func<TRow, bool>>(
+                Expression.AndAlso(_scope.Body, new Rename(filter.Parameters[0], _scope.Parameters[0]).Visit(filter.Body)), _scope.Parameters);
+            row.HasQueryFilter(MajalFilters.Scope, _scope);
+        }
     }
 
-    private static void Apply(
-        Microsoft.EntityFrameworkCore.ModelConfigurationBuilder configurationBuilder,
-        MajalConventionOptions options,
-        Microsoft.EntityFrameworkCore.DbContext? dbContext,
-        bool includeTranslatableReflection)
+    private sealed class RowShape<TRow>(EntityTypeBuilder<TRow> row) : IRowShape
+        where TRow : class
     {
-        if (options.Uses(MajalConventions.ValueConversions))
+        private readonly List<(string Name, string[] Required)> _states = [];
+
+        void IRowShape.State(string name, params string[] requiredColumns) => _states.Add((name, requiredColumns));
+
+        void IRowShape.Unique(string[] properties, string[] states)
         {
-            configurationBuilder.Properties<global::System.Collections.Generic.IReadOnlyList<TimelineEntry>>()
-                .HaveConversion<MajalJsonConverter<global::System.Collections.Generic.IReadOnlyList<TimelineEntry>>, MajalJsonComparer<global::System.Collections.Generic.IReadOnlyList<TimelineEntry>>>();
+            var index = row.HasIndex(properties).IsUnique();
+            if (states.Length > 0) index.HasFilter($"\"state\" IN ({string.Join(", ", states.Select(Literal))})");
         }
 
-        var versionToken = options.Uses(MajalConventions.VersionToken);
-        if (options.Uses(MajalConventions.Model) || versionToken)
-        {
-            var model = options.Uses(MajalConventions.Model);
-            configurationBuilder.Conventions.Add(_ => model ? new MajalModelConvention(versionToken) : MajalModelConvention.VersionOnly());
-        }
+        private static string Literal(string text) => $"'{text.Replace("'", "''")}'";
 
-        if (options.Uses(MajalConventions.EnumsAsNames))
-            configurationBuilder.Conventions.Add(_ => new EnumStorageConvention());
-        if (options.Uses(MajalConventions.LocalizedValues))
-            configurationBuilder.Conventions.Add(_ => new LocalizedValueConvention());
-        if (options.Uses(MajalConventions.EncapsulatedCollections))
-            configurationBuilder.Conventions.Add(_ => new EncapsulatedCollectionConvention(options.Collections));
-        if (options.Uses(MajalConventions.DeclaredMaxLengths))
-            configurationBuilder.Conventions.Add(_ => new DeclaredMaxLengthConvention());
-        if (options.Uses(MajalConventions.InferredIndexes))
-            configurationBuilder.Conventions.Add(_ => new InferredIndexConvention(options.Indexes));
-        if (options.Uses(MajalConventions.TableNaming))
-            configurationBuilder.Conventions.Add(_ => new TableNamingConvention(options.Tables));
-        if (options.Uses(MajalConventions.Settings))
-            configurationBuilder.Conventions.Add(_ => new SettingsConvention(options.Settings));
-        if (options.Uses(MajalConventions.SoftDeleteFilter))
-            configurationBuilder.Conventions.Add(_ => new SoftDeleteFilterConvention());
-        if (options.Uses(MajalConventions.SoftDeleteUniqueIndexes))
-            configurationBuilder.Conventions.Add(services => new SoftDeleteUniqueIndexConvention(services));
-#if NET11_0_OR_GREATER
-        if (options.Uses(MajalConventions.Unions))
-            configurationBuilder.Conventions.Add(_ => new UnionConvention(options.Unions));
-#endif
-        if (options.Uses(MajalConventions.ScopeFilters) && dbContext is not null)
-        {
-            foreach (var scopeConvention in MajalScopes.ConventionsFor(dbContext))
-                configurationBuilder.Conventions.Add(_ => scopeConvention);
-        }
+        void IRowShape.CompositeList<T>(string property) => row.ComplexCollection<List<T>, T>(property, list => list.ToJson(Snake(property)));
 
-        if (includeTranslatableReflection && options.Uses(MajalConventions.TranslationFilter) && dbContext is not null)
-        {
-            foreach (var contract in dbContext.GetType().GetInterfaces())
-            {
-                if (!contract.IsGenericType || contract.GetGenericTypeDefinition() != typeof(ITranslatableDbContext<>))
-                    continue;
+        void IRowShape.ValueObjectList<TSelf, TValue>(string property) =>
+            row.PrimitiveCollection<List<TSelf>>(property).ElementType().HasConversion(typeof(ValueObjectConverter<TSelf, TValue>));
 
-                var conventionType = typeof(TranslatableFilterConvention<>).MakeGenericType(contract.GetGenericArguments());
-                var convention = (global::Microsoft.EntityFrameworkCore.Metadata.Conventions.IConvention)
-                    global::System.Activator.CreateInstance(conventionType, dbContext)!;
-                configurationBuilder.Conventions.Add(_ => convention);
-            }
+        /// <summary>The state is a known one, and the columns it needs have a value.</summary>
+        public string Check() => string.Join(" OR ", _states.Select(state =>
+            $"(\"state\" = {Literal(state.Name)}{string.Concat(state.Required.SelectMany(ColumnsOf).Select(c => $" AND \"{c}\" IS NOT NULL"))})"));
+
+        private IEnumerable<string> ColumnsOf(string property)
+        {
+            if (row.Metadata.FindComplexProperty(property) is not { } composite) return [Snake(property)];
+            return composite.IsCollection
+                ? [Snake(property)]
+                : composite.ComplexType.GetProperties().Where(p => !p.IsNullable).Select(p => $"{Snake(property)}_{Snake(p.Name)}");
         }
     }
+
+    internal static string Snake(string name) => name.Underscore();
+}
+
+/// <summary>Puts one expression's parameter in the place of another's, to join them.</summary>
+internal sealed class Rename(ParameterExpression from, Expression to) : ExpressionVisitor
+{
+    protected override Expression VisitParameter(ParameterExpression node) => node == from ? to : base.VisitParameter(node);
+}
+
+internal sealed class UtcMomentConverter() : ValueConverter<DateTimeOffset, DateTimeOffset>(v => v.ToUniversalTime(), v => v);
+
+internal sealed class SortableMomentConverter() : ValueConverter<DateTimeOffset, string>(
+    v => v.UtcDateTime.ToString("yyyy-MM-dd HH:mm:ss.fffffff'+00:00'", CultureInfo.InvariantCulture),
+    v => DateTimeOffset.Parse(v, CultureInfo.InvariantCulture));
+
+/// <summary>The modules of a context type, read once from its attributes.</summary>
+internal static class IncludedModules
+{
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<Type, MajalModules> Cache = new();
+
+    public static MajalModules Of(Type context) => Cache.GetOrAdd(context, static type =>
+    {
+        var modules = new MajalModules();
+        foreach (var include in type.GetCustomAttributes<IncludeAttribute>()) include.AddTo(modules);
+        return modules;
+    });
+}
+
+internal sealed class ValueObjectConverter<TSelf, TValue>() : ValueConverter<TSelf, TValue>(v => v.Value, v => Trusted.Of<TSelf, TValue>(v))
+    where TSelf : IValueObject<TSelf, TValue>
+    where TValue : notnull;
+
+internal static class Trusted
+{
+    /// <summary>Expression trees cannot call a static abstract member, but they can call this.</summary>
+    public static TSelf Of<TSelf, TValue>(TValue value)
+        where TSelf : IValueObject<TSelf, TValue>
+        where TValue : notnull =>
+        TSelf.Trust(value);
 }

@@ -1,54 +1,48 @@
 # Majal
 
-> C# Roslyn source generator library for Domain-Driven Design (DDD) patterns in .NET.
+> An opinionated library for the domain and application layer of .NET 11: aggregates with one type per state, features in one file, modules and workflows, from attributes and source generators.
 
-Majal simplifies DDD in .NET applications by generating boilerplate at compile time using Roslyn source generators. It provides UUID v7 entity identity, aggregate root domain events and invariants, value objects, state machines, timelines, soft deletion, audit timestamps, multi-language translatables, scopes, sortables, modular monolith boundary enforcement, EF Core conventions, ASP.NET Core ProblemDetails helpers, and Data Protection column encryption.
+## Getting Started
 
-Docs site: https://ayman-elfaki.github.io/Majal/
+- [Introduction](https://ayman-elfaki.github.io/Majal/getting-started): What Majal is, what it guarantees at compile time, and what it asks of you in return.
+- [Installation](https://ayman-elfaki.github.io/Majal/getting-started/installation): The packages, what each one depends on, and the few lines that a host needs.
+- [Your first slice](https://ayman-elfaki.github.io/Majal/getting-started/first-slice): From an empty web project to an endpoint that lends books, with its rules, its table and its test.
+- [AI agents](https://ayman-elfaki.github.io/Majal/getting-started/ai-agents): The documentation as plain text, and the rules that keep an assistant on the right path.
 
-## Documentation
+## Domain
 
-### Getting Started
-- [Project Overview & Introduction](https://ayman-elfaki.github.io/Majal/getting-started): Introduction to Majal, design principles, generated building blocks, and the full-stack EShop sample.
-- [Installation](https://ayman-elfaki.github.io/Majal/getting-started/installation): Installation via .NET CLI, PackageReference, or NuGet, first domain model walkthrough, and building from source.
-- [Packages & Compatibility](https://ayman-elfaki.github.io/Majal/getting-started/packages): Package matrix (Majal, EntityFrameworkCore, AspNetCore, DataProtection, Modularity) and .NET 10 / .NET 11 target frameworks.
-- [AI Agents & Coding Skill](https://ayman-elfaki.github.io/Majal/getting-started/ai-agents): Comprehensive guidelines and common patterns for AI coding assistants implementing DDD with Majal.
+- [Aggregates](https://ayman-elfaki.github.io/Majal/domain/aggregates): Immutable records with one type per state, and the generated Start, Become and Stay.
+- [Decisions](https://ayman-elfaki.github.io/Majal/domain/decisions): A new state with its events, or a refusal. How to chain, read and test them.
+- [Value objects and ids](https://ayman-elfaki.github.io/Majal/domain/value-objects): Values that are checked once, when they are made, and ids that cannot be mixed up.
+- [Entities](https://ayman-elfaki.github.io/Majal/domain/entities): Parts of an aggregate with an identity of their own, in a list or in a history.
+- [Events](https://ayman-elfaki.github.io/Majal/domain/events): What happened, who follows it before the commit, and who after.
 
-### Domain Modeling
-- [Entities Guide](https://ayman-elfaki.github.io/Majal/domain-modeling/entities): Time-ordered UUID v7 ids assigned in code, identity equality, [Encapsulated] collections, and [References<T>].
-- [Aggregates Guide](https://ayman-elfaki.github.io/Majal/domain-modeling/aggregates): Aggregate roots, IDomainEvent, Raise, DequeueDomainEvents, IDomainEventReaction, Touch, Version, AssertVersion, and EnsureInvariants.
-- [Value Objects Guide](https://ayman-elfaki.github.io/Majal/domain-modeling/value-objects): Generic [ValueObject<T>], enum-based value objects, multi-property [ValueObject], structural equality, and converters.
-- [State Machines Guide](https://ayman-elfaki.github.io/Majal/domain-modeling/state-machines): [StateMachine] status enums with [TransitionsTo], TransitionTo, TryTransitionTo, CanTransitionTo, NextStates, and IsFinal.
-- [Timelines Guide](https://ayman-elfaki.github.io/Majal/domain-modeling/timelines): [Timeline] append-only lifecycle history with Actor tracking stored in a single JSON column.
-- [Errors & Outcome<T> Guide](https://ayman-elfaki.github.io/Majal/domain-modeling/errors-and-outcomes): Guard checks, DomainException hierarchy, error code catalogs, and .NET 11 C# 15 union Outcome<T>.
+## Application
 
-### Entity Traits
-- [Auditables Guide](https://ayman-elfaki.github.io/Majal/entity-traits/auditables): CreatedAt and UpdatedAt timestamps stamped once per save from a TimeProvider.
-- [Soft Deletes Guide](https://ayman-elfaki.github.io/Majal/entity-traits/soft-deletes): Soft deletion with DeletedAt, Delete/Restore, named query filters, cascade safety, and filtered unique indexes.
-- [Translatables Guide](https://ayman-elfaki.github.io/Majal/entity-traits/translatables): Translation rows with [Translatable<TLocale>] and inline LocalizedText / Localized<T> JSON value records.
-- [Scopes Guide](https://ayman-elfaki.github.io/Majal/entity-traits/scopes): Multi-tenant, branch, and owner isolation using [ScopeKey], [ScopeRoot], named scope filters, and GetOwnedAsync.
-- [Sortables Guide](https://ayman-elfaki.github.io/Majal/entity-traits/sortables): User-defined ordering with SortOrder, MoveTo(int), and batched single-statement ReorderAsync.
+- [Modules](https://ayman-elfaki.github.io/Majal/application/modules): Boundaries inside one application, enforced by the compiler.
+- [Features](https://ayman-elfaki.github.io/Majal/application/features): Trigger, input, guard and handler in one file, and the pipeline around them.
+- [Specifications](https://ayman-elfaki.github.io/Majal/application/specifications): Loading aggregates by something else than their id, one or several.
+- [Endpoints](https://ayman-elfaki.github.io/Majal/application/endpoints): How requests are read, what is answered, and the OpenAPI document.
+- [Policies](https://ayman-elfaki.github.io/Majal/application/policies): Who may use a feature, decided about the user alone or about the aggregate as well.
+- [Services and repositories](https://ayman-elfaki.github.io/Majal/application/services): Domain services, application services, ports and what plugs into them, and repositories.
+- [Background work](https://ayman-elfaki.github.io/Majal/application/background-work): Jobs that a feature asks for or that run on a schedule, and what happens when they fail.
+- [Workflows](https://ayman-elfaki.github.io/Majal/application/workflows): Processes that take longer than one request, as aggregates that follow events and do not wait forever.
 
-### Integrations
-- [EF Core Setup & Conventions](https://ayman-elfaki.github.io/Majal/integrations/ef-core): MajalDbContext, UseMajal, MajalConventionOptions, model conventions, save pipeline, interceptors, and C# 15 union columns.
-- [EF Core Querying & Caching](https://ayman-elfaki.github.io/Majal/integrations/ef-core-querying): Named filters, GetAsync/TryGetAsync, EnsureUniqueAsync, EnsureReferencesExistAsync, LikePattern, [Searchable], ToKeysetPageAsync, and [Cached].
-- [Modularity & Settings](https://ayman-elfaki.github.io/Majal/integrations/modularity): [Module] declarations, schema binding, boundary diagnostics (MJ022–MJ026), [Settings], and attribute-based DI registration.
-- [ASP.NET Core Integration](https://ayman-elfaki.github.io/Majal/integrations/aspnetcore): MajalExceptionHandler RFC 7807 ProblemDetails, Outcome<T>.ToHttpResult(), and AddReadOnlyRequests().
-- [Data Protection Integration](https://ayman-elfaki.github.io/Majal/integrations/data-protection): Transparent column-level encryption for [Protected] string properties with ASP.NET Core Data Protection.
+## Infrastructure
 
-### Tutorials
-- [Tutorials Overview](https://ayman-elfaki.github.io/Majal/tutorials): Overview of the 5-part hands-on tutorial series and mapping to samples/EShop.
-- [Tutorial 1: Build Your First Domain](https://ayman-elfaki.github.io/Majal/tutorials/build-your-first-domain): Model an Order aggregate with value objects, Guard rules, EnsureInvariants(), and unit tests.
-- [Tutorial 2: EF Core & Minimal APIs](https://ayman-elfaki.github.io/Majal/tutorials/ef-core-and-api): Connect MajalDbContext, AddMajal, RFC 7807 ProblemDetails, Outcome<T>.ToHttpResult(), and keyset pagination.
-- [Tutorial 3: Order Workflow & Reactions](https://ayman-elfaki.github.io/Majal/tutorials/order-workflow-state-machine): Add [StateMachine], [Timeline], in-save IDomainEventReaction, and AfterCommit publishing.
-- [Tutorial 4: Multi-Tenant Localized SaaS](https://ayman-elfaki.github.io/Majal/tutorials/multi-tenant-localized-saas): Build a scoped, localized catalog with [ScopeKey], LocalizedText, [SoftDeletable], [Sortable], and [Cached].
-- [Tutorial 5: Modular Monolith Architecture](https://ayman-elfaki.github.io/Majal/tutorials/modular-monolith): Architect a modular monolith with [Module], schema isolation, boundary diagnostics, [Settings], and [Protected].
+- [EF Core](https://ayman-elfaki.github.io/Majal/infrastructure/ef-core): How immutable aggregates are stored, updated and migrated.
+- [Queries](https://ayman-elfaki.github.io/Majal/infrastructure/queries): Reading rows with LINQ, by state, with hidden ones, and page by page.
+- [Scopes and audit](https://ayman-elfaki.github.io/Majal/infrastructure/scopes): Rows that only some may see, and who wrote them when.
+- [Wolverine](https://ayman-elfaki.github.io/Majal/infrastructure/wolverine): Background work that is stored with the commit and survives a restart.
+- [Testing](https://ayman-elfaki.github.io/Majal/infrastructure/testing): Given, when and then for aggregates, features and workflows, with a clock that you turn.
+- [Extending](https://ayman-elfaki.github.io/Majal/infrastructure/extending): Behaviors, ports, and generators that add attributes of their own.
 
-### Reference
-- [Attributes & Interfaces](https://ayman-elfaki.github.io/Majal/reference/attributes): Complete cheat sheet of all Majal attributes and interfaces.
-- [Compiler Diagnostics (MJ001–MJ030)](https://ayman-elfaki.github.io/Majal/reference/diagnostics): Complete list of Roslyn analyzer and generator diagnostics with severities and .editorconfig examples.
-- [Migration Guide](https://ayman-elfaki.github.io/Majal/reference/migration): Upgrading from earlier Majal alpha APIs to the current conventions and unified AddMajal builder.
+## Reference
+
+- [Attributes](https://ayman-elfaki.github.io/Majal/reference/attributes): Every attribute, where it goes and what it does.
+- [Diagnostics](https://ayman-elfaki.github.io/Majal/reference/diagnostics): Every rule that the analyzers check, why it is there and what to do.
+- [Limits](https://ayman-elfaki.github.io/Majal/reference/limits): What Majal does not do, and what to do about it.
 
 ## Optional
 
-- [Full Documentation](https://ayman-elfaki.github.io/Majal/llms-full.txt): Complete concatenated documentation for LLM consumption in a single file
+- [Everything in one file](https://ayman-elfaki.github.io/Majal/llms-full.txt)

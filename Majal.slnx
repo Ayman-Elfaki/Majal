@@ -1,55 +1,31 @@
 <Solution>
-
-    <Folder Name="/.solution items/">
-        <File Path=".github/workflows/nuget-publish.yml" />
-        <File Path=".editorconfig" />
-        <File Path=".gitignore" />
-        <File Path="CLAUDE.md" />
-        <File Path="Directory.Build.props" />
-        <File Path="Directory.Packages.props" />
-        <File Path="Readme.md" />
-    </Folder>
-    <Folder Name="/docs/">
-        <File Path="docs/aggregates.md" />
-        <File Path="docs/scopes.md" />
-        <File Path="docs/soft-deletes.md" />
-        <File Path="docs/auditables.md" />
-        <File Path="docs/ef-core.md" />
-        <File Path="docs/entities.md" />
-        <File Path="docs/errors.md" />
-        <File Path="docs/getting-started.md" />
-        <File Path="docs/majal.skill.md" />
-        <File Path="docs/modules.md" />
-        <File Path="docs/sortables.md" />
-        <File Path="docs/state-machines.md" />
-        <File Path="docs/timelines.md" />
-        <File Path="docs/translatables.md" />
-        <File Path="docs/value-objects.md" />
-    </Folder>
-    <Folder Name="/samples/">
-        <Project Path="samples/EShop/EShop.csproj" />
-        <Project Path="samples/EShop.Web/EShop.Web.esproj" />
-    </Folder>
-    <Folder Name="/scripts/">
-        <File Path="scripts/build.ps1" />
-        <File Path="scripts/build.sh" />
-    </Folder>
-    <Folder Name="/src/">
-        <Project Path="src/Majal.Abstractions/Majal.Abstractions.csproj" />
-        <Project Path="src/Majal.AspNetCore/Majal.AspNetCore.csproj" />
-        <Project Path="src/Majal.DataProtection/Majal.DataProtection.csproj" />
-        <Project Path="src/Majal.EntityFrameworkCore.Generators/Majal.EntityFrameworkCore.Generators.csproj" />
-        <Project Path="src/Majal.EntityFrameworkCore/Majal.EntityFrameworkCore.csproj" />
-        <Project Path="src/Majal.Generators/Majal.Generators.csproj" />
-        <Project Path="src/Majal.Modularity.Generators/Majal.Modularity.Generators.csproj" />
-        <Project Path="src/Majal.Modularity/Majal.Modularity.csproj" />
-        <Project Path="src/Majal.SourceGeneration.Common/Majal.SourceGeneration.Common.csproj" />
-        <Project Path="src/Majal/Majal.csproj" />
-    </Folder>
-    <Folder Name="/tests/">
-        <Project Path="tests/EShop.E2ETests/EShop.E2ETests.csproj" />
-        <Project Path="tests/Majal.EntityFrameworkCore.Tests/Majal.EntityFrameworkCore.Tests.csproj" />
-        <Project Path="tests/Majal.FunctionalTests/Majal.FunctionalTests.csproj" />
-        <Project Path="tests/Majal.Tests/Majal.Tests.csproj" />
-    </Folder>
+  <Folder Name="/.solution items/">
+    <File Path=".editorconfig" />
+    <File Path=".gitignore" />
+    <File Path="CLAUDE.md" />
+    <File Path="Directory.Build.props" />
+    <File Path="Directory.Packages.props" />
+    <File Path="global.json" />
+    <File Path="Readme.md" />
+  </Folder>
+  <Folder Name="/samples/">
+    <Project Path="samples/EShop.Tests/EShop.Tests.csproj" />
+    <Project Path="samples/EShop/EShop.csproj" />
+    <Project Path="samples/Lookups/Lookups.csproj" />
+  </Folder>
+  <Folder Name="/src/">
+    <Project Path="src/Majal.Abstractions/Majal.Abstractions.csproj" />
+    <Project Path="src/Majal.AspNetCore/Majal.AspNetCore.csproj" />
+    <Project Path="src/Majal.CodeFixes/Majal.CodeFixes.csproj" />
+    <Project Path="src/Majal.EntityFrameworkCore/Majal.EntityFrameworkCore.csproj" />
+    <Project Path="src/Majal.Generators/Majal.Generators.csproj" />
+    <Project Path="src/Majal.Generators.Sdk/Majal.Generators.Sdk.csproj" />
+    <Project Path="src/Majal.Testing/Majal.Testing.csproj" />
+    <Project Path="src/Majal.Wolverine/Majal.Wolverine.csproj" />
+    <Project Path="src/Majal/Majal.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Majal.FunctionalTests/Majal.FunctionalTests.csproj" />
+    <Project Path="tests/Majal.Tests/Majal.Tests.csproj" />
+  </Folder>
 </Solution>

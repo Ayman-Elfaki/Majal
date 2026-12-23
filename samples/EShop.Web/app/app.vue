@@ -9,7 +9,7 @@ useHead({
 })
 
 const title = 'EShop'
-const description = 'A Nuxt UI sample app driving the EShop API through nuxt-api-party.'
+const description = 'A small shop on top of the EShop sample API.'
 
 useSeoMeta({
   title,
@@ -31,6 +31,8 @@ useSeoMeta({
       <AppNav />
 
       <template #right>
+        <RoleSwitch />
+
         <UColorModeButton />
 
         <UButton
@@ -53,11 +55,11 @@ useSeoMeta({
     <UFooter>
       <template #left>
         <p class="text-sm text-muted">
-          EShop.Web -- a Nuxt UI + nuxt-api-party sample for the
+          The web application of the sample for
           <a
             href="https://github.com/Ayman-Elfaki/Majal"
             class="underline"
-          >Majal</a> source generators.
+          >Majal</a>.
         </p>
       </template>
     </UFooter>

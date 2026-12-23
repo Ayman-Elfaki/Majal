@@ -1,54 +1,32 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
-
-    <PropertyGroup>
-        <TargetFramework>net11.0</TargetFramework>
-        <Nullable>enable</Nullable>
-        <ImplicitUsings>enable</ImplicitUsings>
-        <GenerateDocumentationFile>true</GenerateDocumentationFile>
-        <IsPackable>false</IsPackable>
-        <NoWarn>$(NoWarn);CS1591</NoWarn>
-        <EmitCompilerGeneratedFiles>true</EmitCompilerGeneratedFiles>
-        <CompilerGeneratedFilesOutputPath>$(BaseIntermediateOutputPath)Generated</CompilerGeneratedFilesOutputPath>
-    </PropertyGroup>
-
-    <ItemGroup>
-        <Using Include="Majal" />
-    </ItemGroup>
-
-    <ItemGroup>
-        <PackageReference Include="FluentValidation.DependencyInjectionExtensions" />
-        <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
-        <PackageReference Include="Scalar.AspNetCore" />
-        <PackageReference Include="Swashbuckle.AspNetCore.SwaggerGen" />
-        <PackageReference Include="WolverineFx.Http.FluentValidation" />
-        <!-- Lifts Wolverine's Roslyn 5.0.0 to the 5.9.0 that EF Core Design 11 needs (see Directory.Packages.props). -->
-        <PackageReference Include="Microsoft.CodeAnalysis" />
-        <PackageReference Include="Microsoft.CodeAnalysis.Scripting" />
-        <PackageReference Include="Microsoft.EntityFrameworkCore.Design">
-            <PrivateAssets>all</PrivateAssets>
-            <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
-        </PackageReference>
-        <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" />
-        <PackageReference Include="SQLitePCLRaw.lib.e_sqlite3" />
-    </ItemGroup>
-
-    <ItemGroup Condition="'$(UsePackedMajal)' == 'true'">
-        <PackageReference Include="Majal" />
-        <PackageReference Include="Majal.EntityFrameworkCore" />
-        <PackageReference Include="Majal.AspNetCore" />
-        <PackageReference Include="Majal.DataProtection" />
-    </ItemGroup>
-
-    <ItemGroup Condition="'$(UsePackedMajal)' != 'true'">
-        <ProjectReference Include="..\..\src\Majal.Abstractions\Majal.Abstractions.csproj" />
-        <ProjectReference Include="..\..\src\Majal.Modularity\Majal.Modularity.csproj" />
-        <ProjectReference Include="..\..\src\Majal.EntityFrameworkCore\Majal.EntityFrameworkCore.csproj" />
-        <ProjectReference Include="..\..\src\Majal.AspNetCore\Majal.AspNetCore.csproj" />
-        <ProjectReference Include="..\..\src\Majal.DataProtection\Majal.DataProtection.csproj" />
-        <ProjectReference Include="..\..\src\Majal.Generators\Majal.Generators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
-        <ProjectReference Include="..\..\src\Majal.Modularity.Generators\Majal.Modularity.Generators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
-        <ProjectReference Include="..\..\src\Majal.EntityFrameworkCore.Generators\Majal.EntityFrameworkCore.Generators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
-        <ProjectReference Include="..\..\src\Majal.SourceGeneration.Common\Majal.SourceGeneration.Common.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
-    </ItemGroup>
-
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <Using Include="Majal" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" />
+    <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" />
+    <PackageReference Include="WolverineFx.Postgresql" />
+  </ItemGroup>
+  <!-- What an application has; the build scripts and CI use it to check the packages. -->
+  <ItemGroup Condition="'$(UsePackedMajal)' == 'true'">
+    <PackageReference Include="Majal.AspNetCore" />
+    <PackageReference Include="Majal.EntityFrameworkCore" />
+    <PackageReference Include="Majal.Wolverine" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(UsePackedMajal)' != 'true'">
+    <ProjectReference Include="..\..\src\Majal.AspNetCore\Majal.AspNetCore.csproj" />
+    <ProjectReference Include="..\..\src\Majal.EntityFrameworkCore\Majal.EntityFrameworkCore.csproj" />
+    <ProjectReference Include="..\..\src\Majal.Wolverine\Majal.Wolverine.csproj" />
+    <!-- From the package this comes along by itself; from source it has to be named. -->
+    <ProjectReference Include="..\..\src\Majal.Generators\Majal.Generators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="..\..\src\Majal.CodeFixes\Majal.CodeFixes.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="..\..\src\Majal.Generators.Sdk\Majal.Generators.Sdk.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+    <Analyzer Include="..\..\src\Majal.Generators\bin\$(Configuration)\netstandard2.0\Cronos.dll" />
+  </ItemGroup>
 </Project>

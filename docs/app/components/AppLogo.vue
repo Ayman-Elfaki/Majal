@@ -88,7 +88,7 @@
     </svg>
     <span class="text-lg">Majal</span>
     <UBadge
-      label="v1.0 alpha"
+      label="v4.0 alpha"
       color="primary"
       variant="subtle"
       size="xs"

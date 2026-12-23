@@ -1,91 +1,32 @@
-﻿using System.Text.Json.Serialization;
-using EShop.Persistence;
-using FluentValidation;
-using JasperFx;
-using Microsoft.Data.Sqlite;
+using EShop;
 using Microsoft.EntityFrameworkCore;
-using Scalar.AspNetCore;
-using Wolverine;
-using Wolverine.Http;
-using Wolverine.Http.FluentValidation;
+using Wolverine.Postgresql;
 
 var builder = WebApplication.CreateBuilder(args);
+var connection = builder.Configuration.GetConnectionString("Shop") ?? "Data Source=shop.db";
 
-builder.Services.AddSingleton(TimeProvider.System);
+var isPostgres = connection.StartsWith("Host=");
 
-builder.Services.AddDataProtection();
-builder.Services.AddHttpContextAccessor();
-
-// Unified Majal registration: generated assembly conventions + reactions, Data Protection,
-// read-only GET/HEAD/OPTIONS requests, single-context-per-scope guard, and ProblemDetails exception mapping.
-builder.Services.AddMajal(majal => majal
-    .AddEShop()
-    .AddDataProtection()
-    .AddReadOnlyRequests()
-    .AddContextGuard()
-    .AddExceptionHandler(options => options.Map<DbUpdateException>(ex =>
-        ex.InnerException is SqliteException { SqliteExtendedErrorCode: 2067 } // SQLITE_CONSTRAINT_UNIQUE
-            ? new MajalProblem(StatusCodes.Status409Conflict, "duplicate", ex.Message)
-            : null)));
-
-builder.Services.AddDbContext<EShopDbContext>(option =>
+builder.Services.AddDemoAuthentication();
+builder.Services.AddMajal(majal =>
 {
-    var connectionString = builder.Configuration.GetConnectionString("DefaultConnection");
-
-    // SQLite opens the database file but won't create a missing containing directory.
-    var dataSource = new SqliteConnectionStringBuilder(connectionString).DataSource;
-    var directory = Path.GetDirectoryName(dataSource);
-    if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
-
-    option.UseSqlite(connectionString);
-});
-
-builder.Host.UseWolverine(options =>
-{
-    options.Policies.AutoApplyTransactions();
-    options.Policies.UseDurableLocalQueues();
-    options.Discovery.IncludeAssembly(typeof(EShopDbContext).Assembly);
-    options.CodeGeneration.AlwaysUseServiceLocationFor<DbContextOptions<EShopDbContext>>();
-});
-
-builder.Services.AddWolverineHttp();
-
-builder.Services.AddValidatorsFromAssemblyContaining<EShopDbContext>();
-
-builder.Services.AddValidation();
-
-builder.Services.AddEndpointsApiExplorer();
-
-builder.Services.AddOpenApi();
-
-builder.Services.ConfigureHttpJsonOptions(options =>
-{
-    options.SerializerOptions.Converters.Add(new JsonStringEnumConverter());
+    majal.UseEntityFrameworkCore<ShopDb>(db => _ = isPostgres ? db.UseNpgsql(connection) : db.UseSqlite(connection))
+        .UseOpenApi();
+    // Without it, jobs, subscribers and timeouts run in memory, and a restart forgets those that wait.
+    if (isPostgres) majal.UseWolverine(wolverine => wolverine.PersistMessagesWithPostgresql(connection));
 });
 
 var app = builder.Build();
-
-app.UseExceptionHandler();
-
-using (var scope = app.Services.CreateScope())
+await using (var scope = app.Services.CreateAsyncScope())
 {
-    await scope.ServiceProvider.GetRequiredService<EShopDbContext>().Database.MigrateAsync();
+    // A sample keeps no migrations; a real application does.
+    await scope.ServiceProvider.GetRequiredService<ShopDb>().Database.EnsureCreatedAsync();
+    if (app.Configuration.GetValue<bool>("Shop:Seed")) await Seed.AddAsync(scope.ServiceProvider);
 }
 
-if (app.Environment.IsDevelopment())
-{
-    app.MapOpenApi();
-    app.MapScalarApiReference();
-}
+app.UseAuthentication();
+app.MapMajal("/api");
+app.MapOpenApi();
+await app.RunAsync();
 
-app.MapWolverineEndpoints(opt => { opt.UseFluentValidationProblemDetailMiddleware(); });
-
-if (app.Environment.IsEnvironment("Testing"))
-{
-    await app.RunAsync();
-    return 0;
-}
-
-return await app.RunJasperFxCommands(args);
-
-public partial class Program { }
+public partial class Program;

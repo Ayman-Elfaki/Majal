@@ -1,41 +1,38 @@
 <Project Sdk="Microsoft.NET.Sdk">
-
-    <PropertyGroup>
-        <TargetFramework>net10.0</TargetFramework>
-        <Nullable>enable</Nullable>
-        <IsPackable>false</IsPackable>
-        <ImplicitUsings>true</ImplicitUsings>
-        <RootNamespace>Majal.Tests</RootNamespace>
-    </PropertyGroup>
-
-    <ItemGroup>
-        <PackageReference Include="xunit.v3"/>
-        <PackageReference Include="Microsoft.NET.Test.Sdk" />
-        <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Workspaces"/>
-        <PackageReference Include="Microsoft.CodeAnalysis.CSharp.SourceGenerators.Testing"/>
-        <PackageReference Include="xunit.runner.visualstudio">
-            <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
-            <PrivateAssets>all</PrivateAssets>
-        </PackageReference>
-    </ItemGroup>
-
-    <ItemGroup>
-        <!-- Snapshots of generated code are compared as text, not compiled. -->
-        <Compile Remove="Snapshots/Verified/**" />
-        <None Include="Snapshots/Verified/**" />
-    </ItemGroup>
-
-    <ItemGroup>
-        <Using Include="Xunit" />
-    </ItemGroup>
-
-    <ItemGroup>
-        <ProjectReference Include="..\..\src\Majal.Generators\Majal.Generators.csproj" />
-        <ProjectReference Include="..\..\src\Majal.Modularity\Majal.Modularity.csproj" />
-        <ProjectReference Include="..\..\src\Majal.Modularity.Generators\Majal.Modularity.Generators.csproj" />
-        <ProjectReference Include="..\..\src\Majal.EntityFrameworkCore.Generators\Majal.EntityFrameworkCore.Generators.csproj" />
-        <ProjectReference Include="..\..\src\Majal.Abstractions\Majal.Abstractions.csproj" />
-        <ProjectReference Include="..\..\src\Majal.SourceGeneration.Common\Majal.SourceGeneration.Common.csproj" />
-    </ItemGroup>
-
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" />
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Workspaces" />
+    <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" />
+    <PackageReference Include="WolverineFx.Postgresql" />
+    <PackageReference Include="xunit.runner.visualstudio" PrivateAssets="all" />
+    <PackageReference Include="xunit.v3" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Snapshots of generated code are compared as text, not compiled. -->
+    <Compile Remove="Verified/**" />
+    <None Include="Verified/**" />
+    <Using Include="Xunit" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\samples\Lookups\Lookups.csproj" />
+    <ProjectReference Include="..\..\src\Majal\Majal.csproj" />
+    <ProjectReference Include="..\..\src\Majal.CodeFixes\Majal.CodeFixes.csproj" />
+    <!-- The examples in the documentation use all of it. -->
+    <ProjectReference Include="..\..\src\Majal.AspNetCore\Majal.AspNetCore.csproj" />
+    <ProjectReference Include="..\..\src\Majal.Testing\Majal.Testing.csproj" />
+    <ProjectReference Include="..\..\src\Majal.Wolverine\Majal.Wolverine.csproj" />
+    <!-- Probes that query rows compile against the real EF Core. -->
+    <ProjectReference Include="..\..\src\Majal.EntityFrameworkCore\Majal.EntityFrameworkCore.csproj" />
+    <ProjectReference Include="..\..\src\Majal.Generators\Majal.Generators.csproj" />
+    <ProjectReference Include="..\..\src\Majal.Generators.Sdk\Majal.Generators.Sdk.csproj" />
+  </ItemGroup>
 </Project>

@@ -1,0 +1,105 @@
+// What the examples in docs/content take for granted. A page that declares one of these types itself gets its own.
+using System.Security.Claims;
+using Microsoft.EntityFrameworkCore;
+
+namespace Shop;
+
+[Module("shop")]
+public sealed partial class ShopModule;
+
+[Include<ShopModule>]
+public sealed class ShopDb(DbContextOptions<ShopDb> options) : MajalDbContext(options);
+
+[Id]
+public readonly partial record struct OrderId;
+
+[Id]
+public readonly partial record struct PaymentId;
+
+[Id]
+public readonly partial record struct CustomerId;
+
+[Id]
+public readonly partial record struct BranchId;
+
+[ValueObject<decimal>]
+public sealed partial record Money
+{
+    [Rule]
+    private static Refused? NotNegative(decimal value) => value >= 0 ? null : new Refused("money_negative", "An amount cannot be negative.");
+}
+
+[ValueObject<string>]
+public sealed partial record Sku;
+
+[ValueObject<int>]
+public sealed partial record Quantity
+{
+    [Rule]
+    private static Refused? InRange(int value) => value is >= 1 and <= 999 ? null : new Refused("quantity_range", "A quantity is from 1 to 999.");
+}
+
+public sealed record Address(string Street, string City);
+
+public sealed record OrderLine(Sku Sku, Quantity Quantity, Money Price);
+
+[Aggregate]
+public closed partial record Order
+{
+    public OrderId Id { get; private init; }
+
+    public Address Address { get; private init; }
+
+    [Factory]
+    public static Decision<Open> Place(Address address, NonEmptyList<OrderLine> lines) =>
+        Start.Open(OrderId.New(), address, lines).Raise(order => new OrderPlaced(order.Id, order.Total));
+
+    [State("open")]
+    public sealed partial record Open : Order
+    {
+        public NonEmptyList<OrderLine> Lines { get; private init; }
+
+        public Money Total => Money.Create(Lines.Sum(line => line.Price.Value * line.Quantity.Value));
+
+        [Transition]
+        public Decision<Open> AddLine(OrderLine line) => Stay(this with { Lines = Lines.Add(line) });
+
+        [Transition]
+        public Decision<Paid> Pay(PaymentId payment, Money amount) => amount == Total
+            ? Become.Paid(payment).Raise(new OrderPaid(Id, amount))
+            : Refuse("wrong_amount", $"The order costs {Total}.");
+
+        [Transition]
+        public Decision<Cancelled> Cancel(string? reason) => Become.Cancelled(reason).Raise(new OrderCancelled(Id));
+    }
+
+    [State("paid")]
+    public sealed partial record Paid : Order
+    {
+        public NonEmptyList<OrderLine> Lines { get; private init; }
+
+        public PaymentId Payment { get; private init; }
+    }
+
+    [State("cancelled")]
+    public sealed partial record Cancelled : Order
+    {
+        public string? Reason { get; private init; }
+    }
+}
+
+public sealed record OrderPlaced(OrderId Order, Money Total) : IDomainEvent;
+
+public sealed record OrderPaid(OrderId Order, Money Amount) : IDomainEvent;
+
+public sealed record OrderCancelled(OrderId Order) : IDomainEvent;
+
+public sealed class IsSignedIn : IPolicy
+{
+    public bool Allows(ClaimsPrincipal user) => user.Identity?.IsAuthenticated == true;
+}
+
+public sealed class IsCashier : IPolicy
+{
+    public bool Allows(ClaimsPrincipal user) => user.IsInRole("cashier");
+}

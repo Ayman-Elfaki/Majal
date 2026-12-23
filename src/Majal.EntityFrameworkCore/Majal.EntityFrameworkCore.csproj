@@ -1,38 +1,23 @@
 <Project Sdk="Microsoft.NET.Sdk">
-
-    <PropertyGroup>
-        <!-- One build per EF Core major version: EF Core's convention interfaces change between majors, so an assembly
-             built against EF Core 10 fails to bind on EF Core 11 (MissingMethodException). -->
-        <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
-        <Nullable>enable</Nullable>
-        <ImplicitUsings>enable</ImplicitUsings>
-        <GenerateDocumentationFile>true</GenerateDocumentationFile>
-        <RootNamespace>Majal</RootNamespace>
-        <NoWarn>$(NoWarn);NU5128</NoWarn>
-    </PropertyGroup>
-
-    <PropertyGroup>
-        <PackageId>Majal.EntityFrameworkCore</PackageId>
-        <Description>EF Core integration (interceptors, conventions, value converters) for Majal DDD source generators.</Description>
-        <PackageTags>Domain-Driven Design;DDD;Source Generator;EF Core;EntityFrameworkCore</PackageTags>
-        <IsPackable>true</IsPackable>
-    </PropertyGroup>
-
-    <ItemGroup>
-        <PackageReference Include="Humanizer.Core" />
-        <PackageReference Include="Microsoft.EntityFrameworkCore" />
-        <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" />
-    </ItemGroup>
-
-    <ItemGroup>
-        <ProjectReference Include="..\Majal.Modularity\Majal.Modularity.csproj" />
-        <ProjectReference Include="..\Majal.Abstractions\Majal.Abstractions.csproj" />
-        <ProjectReference Include="..\Majal.EntityFrameworkCore.Generators\Majal.EntityFrameworkCore.Generators.csproj" SetTargetFramework="TargetFramework=netstandard2.0" ReferenceOutputAssembly="false" SkipGetTargetFrameworkProperties="true" PrivateAssets="All" />
-    </ItemGroup>
-
-    <ItemGroup>
-        <None Include="..\Majal.EntityFrameworkCore.Generators\bin\$(Configuration)\netstandard2.0\Majal.EntityFrameworkCore.Generators.dll" Pack="true" PackagePath="analyzers/dotnet/cs" Visible="false" />
-        <None Include="..\Majal.EntityFrameworkCore.Generators\bin\$(Configuration)\netstandard2.0\Majal.SourceGeneration.Common.dll" Pack="true" PackagePath="analyzers/dotnet/cs" Visible="false" />
-    </ItemGroup>
-
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>Majal</RootNamespace>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);CS1591;CS1573</NoWarn>
+    <PackageId>Majal.EntityFrameworkCore</PackageId>
+    <Description>EF Core persistence for Majal: immutable aggregates stored through generated rows.</Description>
+    <PackageTags>DDD;EF Core;Immutable;Aggregate</PackageTags>
+    <IsPackable>true</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Majal.Wolverine" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Humanizer.Core" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" />
+    <!-- The generators in it have to reach whoever installs this package. -->
+    <ProjectReference Include="..\Majal\Majal.csproj" PrivateAssets="none" />
+  </ItemGroup>
 </Project>

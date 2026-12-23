@@ -20,19 +20,19 @@ const headerItems = computed<NavigationMenuItem[]>(() => [
     active: route.path.startsWith('/getting-started')
   },
   {
-    label: 'Domain Modeling',
-    to: '/domain-modeling/entities',
-    active: route.path.startsWith('/domain-modeling') || route.path.startsWith('/entity-traits')
+    label: 'Domain',
+    to: '/domain/aggregates',
+    active: route.path.startsWith('/domain')
   },
   {
-    label: 'Integrations',
-    to: '/integrations/ef-core',
-    active: route.path.startsWith('/integrations')
+    label: 'Application',
+    to: '/application/modules',
+    active: route.path.startsWith('/application')
   },
   {
-    label: 'Tutorials',
-    to: '/tutorials',
-    active: route.path.startsWith('/tutorials')
+    label: 'Infrastructure',
+    to: '/infrastructure/ef-core',
+    active: route.path.startsWith('/infrastructure')
   },
   {
     label: 'Reference',

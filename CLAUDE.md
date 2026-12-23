@@ -1,100 +1,115 @@
 # Majal
 
-Roslyn source generators for DDD building blocks (`src/Majal.Generators`, exposed via the `Majal` meta-package), with opt-in EF Core integration
-(`src/Majal.EntityFrameworkCore` + `src/Majal.EntityFrameworkCore.Generators`), ASP.NET Core integration (`src/Majal.AspNetCore`), and Data Protection (`src/Majal.DataProtection`). The attributes and interfaces
-users write against live in `src/Majal.Abstractions`, all in the `Majal`
-namespace. `samples/EShop` (API) and `samples/EShop.Web` (Nuxt) exercise every feature.
+Typed-state aggregates and self-contained feature slices for .NET 11 and C# 15, written as an attribute DSL and completed
+by source generators. This is the 4.0 redesign; nothing carries over from 2.x.
 
 ## Commands
 
 ```bash
-dotnet build Majal.slnx
-dotnet test Majal.slnx                 # unit, functional, EF Core (SQLite) and EShop E2E tests
-./scripts/build.sh                     # packs to .artifacts and builds the sample against those packages
+dotnet build Majal.slnx -warnaserror
+dotnet test tests/Majal.Tests              # generators, snapshots, programs that must not compile
+dotnet test tests/Majal.FunctionalTests    # the sample, Fit and Depot modules, on SQLite and PostgreSQL (needs Docker)
+dotnet test samples/EShop.Tests            # the sample's own tests, written with Majal.Testing
+./scripts/build.ps1                        # packs, then builds and tests the samples against the packages (or build.sh)
 ```
 
-The sample references the packed packages at `$(PackageVersion)` (`Directory.Build.props`). NuGet caches a version
-once extracted, so bump the version (or clear `~/.nuget/packages/majal*`) before re-packing a change the sample needs.
+Accept an intended change of generated code, or of the sample's OpenAPI document, by running the tests with
+`MAJAL_UPDATE_SNAPSHOTS=1`. After the latter, run `bun run typecheck` in `samples/EShop.Web`.
 
-In `samples/EShop.Web`: `bun install`, `bun run typecheck`.
+After a change in `docs/content`, run `bun scripts/generate-llms.mjs`. `DocsTests` compiles every C# example there: a page is
+one program together with `tests/Majal.Tests/Docs/Shop.txt`, and a block labelled `[Does not compile]` names its error.
 
-In `docs/` (Nuxt 4 + Nuxt UI v4 + Nuxt Content v3 documentation site, single source of truth in `docs/content/`):
-`bun install`, `bun run dev`, `bun run typecheck`, `bun run lint`, `NUXT_APP_BASE_URL=/Majal/ bun run generate`.
+## Layout
 
-After a change to `docs/content/`, run `node scripts/generate-llms.mjs` to refresh `llms.txt` and `llms-full.txt` (in both the repo root and `docs/public/`).
+- `src/Majal.Abstractions`: attributes, `Decision<T>`, value types, ports. The BCL only.
+- `src/Majal`: the slice pipeline, `FieldReader`, modules, hosting and the in-memory runner for background work. Its
+  package carries the generators, and Cronos.dll next to them for the check of cron expressions.
+- `src/Majal.Generators.Sdk/Model`: what generators read from the source. `src/Majal.Generators`: what they write.
+- `src/Majal.Generators/Analyzers`: checks on declarations and on usage. `src/Majal.CodeFixes`: quick fixes, apart because the
+  compiler loads analyzers without the editor libraries.
+- `src/Majal.EntityFrameworkCore`, `src/Majal.AspNetCore`: integrations, each an `IModuleVisitor` over the modules.
+- `src/Majal.Wolverine`: background work stored with the commit. It uses hand-written message handlers and an
+  `IEnvelopeTransaction` of its own, so neither Wolverine's code generation nor its EF Core package is needed.
+- `src/Majal.Testing`: Given/When/Then and `TestApp<TContext>`, on SQLite and on a clock that the test turns.
+- `src/Majal.Generators.Sdk` is also a package, for generators of others. They add to a module with `context.Contribute`,
+  which writes an attribute that `MajalModules` reads at the start. `samples/Lookups` is the example.
+- `samples/EShop`: the sample, in the modules Catalog, Sales and Billing with a host. The functional tests run it.
+- `samples/EShop.Web`: its Nuxt application, typed from `schemas/eshop.json`, which `ShopDocumentTests` compares to the API.
+- `tests/Majal.FunctionalTests/Fit`: orders, stock and coupons of a real booking system in the DSL. A new domain feature
+  has to be of use there first, and to survive a round trip on both databases.
+- `tests/Majal.FunctionalTests/Depot`: what background work and workflows promise, as one suite for every runner.
+  `OnlinePayments.cs` is the payment of a real booking system, on a clock that the tests turn.
+- `samples/EShop/Billing/Checkouts`: the workflow to copy from: a gateway that may answer late, a time limit, compensation.
 
-## Design
+## Design rules
 
-The generated model follows the Hotel project's domain kernel:
-
-- **Entities** get a `Guid` id assigned in code, time-ordered (UUID v7), with a `protected init` setter (`private` on
-  sealed types). Equality is by runtime type and id.
-- **Aggregates** (`[Aggregate]`, which implies `[Entity]` when `[Entity]` is omitted) raise `IDomainEvent`s through a protected `Raise`, mark child-only changes with a protected `Touch()`,
-  and carry a `Version` concurrency token. Callers dequeue events after saving.
-- **Invariants are checked at the boundary.** Aggregates implement the generated `partial void EnsureInvariants()`;
-  `MajalSaveChangesInterceptor` calls `IAggregate.EnsureInvariants()` for every added, modified or touched aggregate
-  before it changes any entry. Save plumbing (`ConsumeTouched`, `EnsureInvariants`, `IncrementVersion`) is implemented
-  explicitly, and MJ021 reports navigations to another aggregate root (reference it by id with `[References<T>]`).
-- **Persistence state is never set by callers.** `CreatedAt`/`UpdatedAt`, `DeletedAt` and `Version` have private
-  setters and change through explicit methods (`IAuditable.StampCreated`, `Delete(now)`, `IAggregate.IncrementVersion`)
-  that `MajalSaveChangesInterceptor` calls with one time per save from an injected `TimeProvider`.
-- **Query filters are named** (`MajalQueryFilters`), so one can be lifted without the others.
-- **Rules throw `DomainException` with a stable code** (`Guard.*`), lookups throw `NotFoundException`, and
-  `GetAsync`/`TryGetAsync`/`GetOwnedAsync`/`TryGetOwnedAsync`/`EnsureUniqueAsync` replace hand-written queries.
-  Named filter helpers `IncludeDeleted()`/`OnlyDeleted()`/`AllScopes()`/`AllLocales()`/`IgnoreMajalFilters()` lift filters selectively.
-- **Scopes** (`[ScopeKey]`, `IScopedDbContext<TKey>`) are a named query filter read per query from the context.
-- **Domain event reactions** (`IDomainEventReaction<TEvent>`, or `IDomainEventReaction<TEvent, TContext>` which is
-  handed the saving context) run inside the save through zero-reflection `IMajalEventDispatcher`s; events stay on the
-  aggregate for publishing after the commit. `[Cached]` entities invalidate their tags through `ICacheInvalidator` after the commit.
-- **Status enums are state machines** (`[StateMachine]`, `[TransitionsTo]`): `TransitionTo` throws a `DomainException`
-  with code `invalid_<enum>_transition`; staying in the same state is allowed.
-- **Timelines** (`[Timeline]`) are an append-only `IReadOnlyList<TimelineEntry>` that `Log` replaces on every append,
-  stored as one JSON column through `MajalJsonConverter`/`MajalJsonComparer` (also offered as `HasJsonConversion()`).
-- **After-commit work** goes through `context.AfterCommit(...)`, which runs once the save or the explicit transaction
-  commits and is dropped on failure or rollback.
-- **Unified DI registration is generated**: call `services.AddMajal(majal => majal.Add<Assembly>()...)`. Each project gets
-  one `majal.Add<Assembly>()` registering both its `IMajalEventDispatcher`s/reactions and its value-object `IMajalModelContributor`.
-  `Majal.AspNetCore` adds `AddReadOnlyRequests()`, `AddExceptionHandler(...)`, and `Outcome<T>.ToHttpResult()`;
-  `Majal.DataProtection` adds `AddDataProtection()`. Any `DbContext` can also compose
-  Majal without inheriting `MajalDbContext` via `options.UseMajal(...)` and `configurationBuilder.UseMajal(this)`
-  (which auto-resolves `TimeProvider` from DI and applies `TranslationFilter` parity).
-- **Paging is keyset-based** (`ToKeysetPageAsync`): opaque cursors carry the edge row's key values, the id is the final
-  tie breaker, and nullable keys are refused.
-- **Edge cases are pinned by tests** in `tests/Majal.EntityFrameworkCore.Tests/DesignGapTests.cs`: reaction retries and
-  re-entrant saves, scope writes, pooling, double registration, soft-delete cascades and uniqueness.
-- **No unexpected package dependencies.** `Majal.Abstractions` has zero external dependencies; `Majal.EntityFrameworkCore` depends only on `Majal.Abstractions`, EF Core, and `Humanizer.Core`; `Majal.AspNetCore` and `Majal.DataProtection` isolate ASP.NET Core and Data Protection integrations.
-- **No EF Core attributes in generated code.** Mapping lives in `MajalModelConvention` and the other conventions, so
-  the generated members compile in any project, EF Core or not.
-
-`tests/Majal.Tests/ArchitectureTests.cs` enforces the public-surface rules.
-
-## Conventions
-
-- Generators are `sealed` and built on the shared core in `Majal.SourceGeneration.Common/Core`:
-  - `DomainEntityGenerator` consolidates class-level entity and trait generation (`[Entity]`, `[Aggregate]`, `[Auditable]`,
-    `[SoftDeletable]`, `[Sortable]`, `[Timeline]`, `[Translatable]`, and derived foreign keys) into one `{HintName}.Majal.g.cs`
-    per type. Standalone features (`ValueObjectGenerator`, `StateMachineGenerator`, `ScopeKeyGenerator`,
-    `EncapsulatedGenerator`, `ErrorCodeCatalogGenerator`) use `FeaturePipeline.Register(Feature<TFacts, TOptions, TModel>)`:
-    **Extract** (the only step that touches symbols) -> **Resolve** (with the feature's slice of `MajalOptions`) ->
-    **Render** (a pure function of the model). No `Collect()` unless the output really lists every target (e.g. `ValueObjectExtensions`).
-  - `TypeShape` is a target's identity: namespace, containing types, keyword and a unique hint name. Templates open
-    their partial with `OpenPartialType(shape, ...)`, which writes no accessibility modifier, so the user's declaration
-    decides it, and handles nesting.
-  - Type references go through `ToFullyQualifiedName()` (`global::`-qualified, keywords for special types).
-  - `KnownAttributes` and `DomainTraitReader` are the only way to recognise Majal attributes; don't compare names.
-  - Models are equatable records (`EquatableList<T>`) of strings, bools and other models: never `ISymbol`,
-    `Location` or `AttributeData` (`IncrementalityTests` checks). They hold decisions (`EmitId`, `DeclaresCreate`),
-    not member lists for a template to inspect.
-  - When a target can't be generated into, extraction returns a diagnostic from `MajalDiagnostics` (MJ008 not
-    partial, MJ009 record, MJ010 generic single-value value object) instead of emitting code that won't compile.
-- Templates derive from `BaseTemplate`; write fixed code as raw string literals through `WriteLines`, and use
-  `Block(...)` rather than paired `PushIndent`/`PopIndent`.
-- Input-free EF Core runtime code lives as compiled C# in `src/Majal.EntityFrameworkCore/` (`*.cs`); add runtime helpers and conventions there rather than as generator templates.
-- Generators target Roslyn 4.8 and `netstandard2.0`; tests run on newer Roslyn. Package versions are in
-  `Directory.Packages.props`, never in a project file.
-- Every generator change gets a unit test on the generated text (`tests/Majal.Tests`, including the committed
-  snapshots in `Snapshots/Verified`; accept an intended change with `MAJAL_UPDATE_SNAPSHOTS=1 dotnet test`), a row in
-  `ShapeMatrixTests` for a new feature, and a behavior test that compiles and runs it (`tests/Majal.FunctionalTests`, or `tests/Majal.EntityFrameworkCore.Tests` for EF Core).
-- A change to a generated member's name or type is a breaking change: update the docs' migration table
-  (`docs/content/6.reference/3.migration.md`) and the EShop sample, and add a sample migration.
-- Private fields are `_camelCase` (`.editorconfig`).
+- **Illegal states do not compile.** Every state is a type; `Start`, `Become` and `Stay` are the only ways to a new one.
+  A new guarantee gets a case in `IllegalProgramTests`.
+- **The markers can be trusted.** A decision method others can call must be `[Factory]` or `[Transition]` (MJ107, MJ108).
+- **EF Core never sees an aggregate.** It tracks the generated row, `EfRepository` copies snapshots onto it, and only
+  generated code writes rows, through `UnsafeAccessor`.
+- **Who reports what.** The generator reports only what keeps it from generating: the compiler skips analyzers once a
+  declaration is wrong, and a missing generated type makes it wrong. Every other check is in an analyzer, where it can be
+  suppressed and fixed. A new check needs a row in `AnalyzerReleases.Unshipped.md`, a rejected program, and a near miss
+  when it could raise a false alarm.
+- **What belongs together is one attribute.** The one on a feature's class says when it runs and who may (`[Post<IsManager>("/x")]`);
+  no route exists without a policy, so forgetting it is C#'s error CS0305. Several events, policies or modules go into one
+  attribute as well, so read all type arguments (`TypesInMajal`, `FeatureModel.EventsOf`), never the first. A feature is found
+  by any of `Targets.FeatureAttributes`, and `Majal.Anyone` by its symbol, never by its name.
+- **What can only mean one thing is not said.** The handler is the static method named `Handle` (`FeatureModel.IsHandler`), and an
+  aggregate that it takes is loaded (`IsLoaded`), so ask those two and never look for an attribute. A bare `[Load]` is MJ118.
+  `[Validate]` and `[Respond]` stay, as nobody would notice a misspelled name of something optional. A forgotten trigger is
+  told by its shape (`LooksLikeFeature`); a public `Handle` for an event may belong to Wolverine.
+- **The `DbContext` names the modules**, and `AddMajal` takes them from there. A host that names some runs only those. An
+  aggregate that nothing stores stops the start, with or without a context (`StoreCheck`).
+- **Business refusals are values** (`Refused` with a stable code); exceptions are for bugs and corrupt data. A call that returns
+  `Refused?` cannot be ignored, nor returned as a plain `Task` (MJ114).
+- **Generated code is thin.** Behavior belongs in the runtime, where it can be read and debugged.
+- **Generators cannot see each other's output**, so each reads the user's source through the shared model. Models are
+  equatable records of strings and other models, never symbols.
+- **A specification is a record over the row** (`ISpecification<TRow>`), and the only way to find by something else than the
+  id. `[Load<T>]` fills it from the input by name and type (MJ318); the runtime adds the state, so it never says one itself. A
+  list has a `Limit` (MJ319) and does not count for a policy, as an empty one would not ask it. An `IReadOnlyList<T>` is all or
+  refused (`{name}_too_many`), a `Batch<T>` says whether there are more; nothing is cut off in silence.
+- **`IRepository<TAggregate>` has one type.** Finding is in extension methods, where C# takes the id's type from
+  `IAggregate<TId>` and the row's from `IStoredAs<TRow>`; a member could not tell. `ChangeAsync` refuses through
+  `SliceContext.AnswerFor` like every load.
+- **A repository finds what its unit of work has saved**, committed or not. `EfRepository` asks the database about the rest and
+  checks changed rows itself with `RowCondition`, which has to mean what EF Core's SQL means, null included. A new kind of
+  condition needs a line in `SpecificationTests.A_condition_means_the_same_before_the_commit_as_in_the_database`.
+- **`[Unique]` is a unique index**, filtered by the states it holds in. After a failed save `UniqueRules` looks for the other row,
+  as no two databases have the same error; the answer is `{name}_exists`, and `SliceRun.IsTaken` lets background work run again.
+  An HTTP request never runs twice by itself. `UpdateOrder` saves the row that leaves such a state before the one that enters it.
+- **201 is for what is new when it is saved** (`Version == 1`). What the generator says about it (`CreatedType`,
+  `OnlyCreates`) is only for the OpenAPI document.
+- **Storage follows the shape.** Flat records are columns, records with records or lists inside are one JSON column, an
+  `EntityList<T>` is a child table matched by id, and an `AppendOnly<T>` is a child table that is written but never loaded.
+- **The caller's scope is a query filter** that reads `ICaller` and `IScope<TKey>` from the context it runs in: the EF Core
+  model is shared, so a value captured in a filter would be the first caller's for everybody. Saving checks it again.
+- **A reaction acts for the user but as the application** (`[Reacts<TEvent>]`): in the same commit, outside the caller's
+  scope. A refusal undoes the whole slice.
+- **Background work** (`[On<TEvent>]` and `[Job]`) runs as the application, each feature for itself, at least once. It goes
+  out with the commit and only then: publishing follows `SliceRun.IsCommitted`, not the answer of the slice. A refusal is
+  its answer and is logged; an exception runs it again (`RetryAfter`), a lost race at once; what is committed never runs
+  again. A new runner implements `IOutbox` and has to pass the Depot suite.
+- **Waiting work is stored as `{module}.{Feature}`** with its input as JSON, so both are a contract with the last release.
+- **A workflow is an aggregate** (`[Workflow]` in place of `[Aggregate]`) whose id is that of what it is about. Its steps
+  (`[On<TEvent>]`, `[Reacts<TEvent>]`, `[Timeout]`) only decide; calls to others belong in features.
+  - It starts in the commit of what it is about, by a static `[Reacts<TEvent>]` or a `[Factory]`. So a missing one means that
+    there never was one, and the event is passed over. A second start is refused with `{name}_exists`.
+  - Every state says what each followed event means, final ones too: a step or `[Ignores<TEvent>]` (MJ506). A state that
+    can go on has a `[Timeout]` or is `Final = true` (MJ507).
+  - A timer carries the deadline it was set for and does nothing when the row has another. It leaves with the commit. A
+    timeout that is refused, or leaves state and deadline alone, has failed: it runs again, then goes to the dead letters.
+  - What a call answers is recorded by a second job that loads the workflow in any state, as it may have moved on.
+- **Limits of workflows.** The runner in memory forgets timers when it stops. A commit by hand (`IUnitOfWork`) sends no
+  timers. A `[Timeout(nameof(X))]` whose `X` is null waits without a limit, and no rule warns of it. Only a refused timeout
+  is run again: when a step for an `[On<TEvent>]`, or a reaction to it, refuses, that is logged and the event is gone. A
+  workflow that a background feature starts passes over the events that came before it. A `[Timeout]` added later does not
+  reach rows that are in the state already. Renaming a workflow or its module strands its timers. An event that a state
+  ignores is not kept for the next.
+- **A policy about an aggregate** (`IPolicy<Order>`) is asked after the load and before the state or version is looked at. When
+  nothing is loaded for sure, nobody is allowed.
+- Do not test a nullable union with a pattern like `{ }`: it looks at the value inside. Use `HasValue`.
+- Loading does not run value object rules again: rules tighten over time, and old rows must still load.
+- Package versions are in `Directory.Packages.props` only. Generators target Roslyn 5.9 and `netstandard2.0`.

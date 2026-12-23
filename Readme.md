@@ -12,119 +12,99 @@
 </div>
 
 
-## Overview
-Majal is a **C# source generator library** that helps you implement Domain-Driven Design (DDD) patterns with minimal boilerplate. It provides source generators for:
+Majal is an opinionated library for the domain and the application layer of a .NET system: aggregates, features, modules and
+workflows, written as plain C# with attributes and completed by source generators.
 
-- **Entities** (time-ordered UUID v7 ids, identity equality and comparison helpers)
-- **Aggregates** (raised domain events, reactions that run inside the save, child-change tracking and an optimistic concurrency version)
-- **Value Objects** (with equality and comparison helpers)
-- **Soft deletes** (`DeletedAt`, `Delete`/`Restore` and a named query filter)
-- **Auditables** (`CreatedAt`/`UpdatedAt`, stamped on save from a `TimeProvider`)
-- **Translatables** (translation rows, and inline `LocalizedText` and `Localized<T>` values)
-- **Sortables** (`SortOrder`, `MoveTo` and one-statement reordering)
-- **Scopes** (`[ScopeKey]` tenant, branch or owner keys with a named query filter, and `GetOwnedAsync`)
-- **State machines** (`[StateMachine]` status enums with `TransitionTo`, `CanTransitionTo` and `NextStates`)
-- **Timelines** (an append-only `Timeline` of lifecycle steps with `Log`, stored as one JSON column)
-- **Domain errors** (`Guard`, `DomainException` with stable codes, `NotFoundException`, `ConflictException`, `ForbiddenException`)
-- **EF Core helpers** (keyset pagination with `ToKeysetPageAsync`, `[Cached]` tag invalidation and `AfterCommit` work after commit, `AssertVersion`, JSON columns, `LikePattern`, and generated registration of domain event reactions)
-
-The library ships as a set of Roslyn analyzer/source generator packages that can be referenced from any .NET project.
-
-The design follows a production modular monolith's domain kernel: ids assigned in code, rules inside the domain,
-persistence concerns (timestamps, soft deletes, versions) applied in one place on save, and named query filters that
-can be lifted one at a time. Upgrading from an earlier alpha? See
-[Migration Guide](https://ayman-elfaki.github.io/Majal/reference/migration).
-
-## NuGet Packages
-
-The core generators live in `Majal`. EF Core integration is a separate, opt-in package so you only take the dependencies you need:
-
-```xml
-<PackageReference Include="Majal" Version="<VERSION>" />
-
-<!-- optional: EF Core interceptors, conventions, and value converters -->
-<PackageReference Include="Majal.EntityFrameworkCore" Version="<VERSION>" />
-```
-
-Each package contains its generators and the required analyzer DLLs.
-
-## Building the Project
-
-The solution targets **.NET Standard 2.0** and can be built with the .NET CLI:
-
-```bash
-# Restore packages
-dotnet restore
-
-# Build the generators
-dotnet build src/Majal/Majal.csproj -c Release
-```
-
-The generated analyzer DLL will be placed in `src/Majal/bin/Debug/netstandard2.0/` (or `Release` folder).
-
-To build the samples against locally generated packages, run this from the repository root:
-
-```powershell
-./scripts/build.ps1
-```
-
-The script writes the packages to `.artifacts`, restores the sample from that local feed, and builds it in Release configuration.
-
-## Running Tests
-
-The repository contains three test projects: `Majal.Tests` (generator/analyzer unit tests), `Majal.FunctionalTests` (compiled runtime behavior), and `Majal.EntityFrameworkCore.Tests` (EF Core interceptor/convention/value-converter integration tests against a real SQLite database), plus `EShop.E2ETests`. Run them all with:
-
-```bash
-dotnet test Majal.slnx
-```
-
-## Samples
-
-- [`samples/EShop`](samples/EShop) -- an ASP.NET Core + Wolverine.Http API exercising every Majal generator
-  feature (entities, aggregates, value objects, translatables, soft-deletables, auditables, sort orders, an order
-  status state machine with a timeline, a domain event reaction with generated registration, after-commit
-  publishing, version checks, and escaped search) over EF
-  Core/SQLite.
-- [`samples/EShop.Web`](samples/EShop.Web) -- a Nuxt UI front end for the EShop API, calling it through
-  [nuxt-api-party](https://nuxt-api-party.byjohann.dev/)'s server-side proxy.
-
-Run the API first (`dotnet run --project samples/EShop`), then the web app
-(`bun install && bun run dev` from `samples/EShop.Web`).
-
-## EF Core Integration
-
-Majal's EF Core package centralizes the registration of model conventions, value-object converters, named query filters and the interceptors (domain event reactions, save rules, cache invalidation) through `MajalDbContext<TLocale>`.
+**Illegal states do not compile.** Each state of an aggregate is a type of its own, with the data and the methods that make
+sense in it:
 
 ```csharp
-public sealed class AppDbContext(
-    DbContextOptions<AppDbContext> options,
-    ILocaleProvider<CultureInfo> localeProvider)
-    : MajalDbContext<CultureInfo>(options, localeProvider.GetCurrentLocale())
+[Aggregate]
+public closed partial record Order
 {
-    public DbSet<Product> Products => Set<Product>();
+    public OrderId Id { get; private init; }
 
-    protected override void ConfigureConventions(ModelConfigurationBuilder builder)
+    public Money Total { get; private init; }
+
+    [Factory]
+    public static Decision<Open> Place(Money total) => Start.Open(OrderId.New(), total);
+
+    [State("open")]
+    public sealed partial record Open : Order
     {
-        base.ConfigureConventions(builder);
-        builder.Properties<CultureInfo>().HaveConversion<CultureInfoValueConverter>();
+        [Transition]
+        public Decision<Paid> Pay(PaymentId payment, Money amount) => amount == Total
+            ? Become.Paid(payment).Raise(new OrderPaid(Id, amount))
+            : Refuse("wrong_amount", $"The order costs {Total}.");
+    }
+
+    [State("paid")]
+    public sealed partial record Paid : Order
+    {
+        public PaymentId Payment { get; private init; }
     }
 }
 ```
 
-This keeps the context setup consistent and removes the need to manually register the generated conventions and interceptors in each `DbContext`. Override `TimeProvider` on the context to control the clock used for audit and deletion times.
+**A feature is one file.** Loading, saving, transactions, events and HTTP status codes are the same for all of them:
+
+```csharp
+[Post<IsCashier>("/orders/{id}/pay")]
+public static partial class PayOrder
+{
+    public sealed record Request(OrderId Id, PaymentId Payment, Money Amount);
+
+    private static Decision<Order.Paid> Handle(Request request, Order.Open order) => order.Pay(request.Payment, request.Amount);
+}
+```
+
+EF Core stores the immutable aggregates and updates only the columns that changed.
+
+> [!NOTE]
+> This is an alpha of 4.0, for .NET 11 and C# 15 only. It is a new design, and there is no upgrade from 2.x or 3.0.
+
+## Getting started
+
+```bash
+dotnet add package Majal.AspNetCore --prerelease
+dotnet add package Majal.EntityFrameworkCore --prerelease
+```
+
+Add the EF Core provider of your database, then follow [Your first slice](https://ayman-elfaki.github.io/Majal/getting-started/first-slice).
+
+| Package | |
+| --- | --- |
+| `Majal.Abstractions` | Attributes, `Decision<T>`, lists and ports |
+| `Majal` | Generators, analyzers, the pipeline, modules, background work in memory |
+| `Majal.EntityFrameworkCore` | Repositories, the `MajalDbContext`, scopes, paging |
+| `Majal.AspNetCore` | Endpoints, problem details, the OpenAPI document |
+| `Majal.Wolverine` | Background work that survives a restart |
+| `Majal.Testing` | Given, when and then for aggregates, features and workflows |
+| `Majal.Generators.Sdk` | For packages that add attributes of their own |
 
 ## Documentation
 
-Browse the interactive documentation, search, and hands-on tutorials at **[ayman-elfaki.github.io/Majal](https://ayman-elfaki.github.io/Majal/)**:
+[ayman-elfaki.github.io/Majal](https://ayman-elfaki.github.io/Majal/), or as Markdown in [`docs/content`](docs/content). For AI
+assistants there are [`llms.txt`](llms.txt) and [`llms-full.txt`](llms-full.txt).
 
-- [Getting Started](https://ayman-elfaki.github.io/Majal/getting-started) ([`docs/content/1.getting-started`](docs/content/1.getting-started))
-- [Domain Modeling](https://ayman-elfaki.github.io/Majal/domain-modeling/entities) — Entities, Aggregates, Value Objects, State Machines, Timelines, Errors & `Outcome<T>`
-- [Entity Traits](https://ayman-elfaki.github.io/Majal/entity-traits/auditables) — Auditables, Soft Deletes, Translatables, Scopes, Sortables
-- [Integrations](https://ayman-elfaki.github.io/Majal/integrations/ef-core) — EF Core, Querying & Caching, Modularity & Settings, ASP.NET Core, Data Protection
-- [Tutorials](https://ayman-elfaki.github.io/Majal/tutorials) — 5-part hands-on guide from first domain to modular monolith
-- [Reference](https://ayman-elfaki.github.io/Majal/reference/attributes) — Attributes & Interfaces, Diagnostics (`MJ001`–`MJ030`), Migration Guide
-- Machine-readable docs for AI assistants: [`llms.txt`](llms.txt) · [`llms-full.txt`](llms-full.txt)
+## Samples
 
+- [`samples/EShop`](samples/EShop): a shop in the modules Catalog, Sales and Billing, with a workflow for its checkout.
+  Run it with `dotnet run --project samples/EShop`.
+- [`samples/EShop.Tests`](samples/EShop.Tests): its tests, written with `Majal.Testing`.
+- [`samples/EShop.Web`](samples/EShop.Web): a Nuxt application for it, typed from its OpenAPI document.
+- [`samples/Lookups`](samples/Lookups): a generator that adds an attribute of its own.
+
+## Building
+
+You need the .NET 11 SDK, and Docker for the tests on PostgreSQL.
+
+```bash
+dotnet build Majal.slnx
+dotnet test Majal.slnx
+```
+
+`./scripts/build.ps1` (or `build.sh`) writes the packages to `.artifacts/packages`, and builds and tests the samples against them.
 
 ## Contributing
 
