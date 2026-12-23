@@ -1,5 +1,46 @@
 # Changelog
 
+## [4.0.0-alpha.1](https://github.com/Ayman-Elfaki/Majal/compare/v2.0.0-alpha.78...v4.0.0-alpha.1) (2026-12-23)
+
+
+### ⚠ BREAKING CHANGES
+
+* find the handler by its name, and load every aggregate it takes
+* the DbContext alone names the modules
+* a request takes the fields of a page by deriving from PageRequest
+* one IRepository<TAggregate> instead of two interfaces
+* combine attributes that belong together
+* see uncommitted changes, refuse cut-off lists, answer 201 for what is new
+* `[Repository<T>]` and MJ126 are gone. `FindAsync` and `ListAsync` of a repository take an `ISpecification<TRow>` in place of an expression.
+* Majal 4 is a new design for .NET 11 and C# 15. There is no upgrade from 2.x or 3.0.
+* add jobs, schedules and durable background work
+* add entities, reactions, scopes, module boundaries, paging and OpenAPI
+* reject illegal programs at compile time
+* start Majal 4.0 with typed-state aggregates and feature slices
+
+### Features
+
+* a request takes the fields of a page by deriving from PageRequest ([c9679a9](https://github.com/Ayman-Elfaki/Majal/commit/c9679a9b8f56c37edea9b53f251b07e2f64c7461))
+* add entities, reactions, scopes, module boundaries, paging and OpenAPI ([05af179](https://github.com/Ayman-Elfaki/Majal/commit/05af179c69c192f8fb5b8b3633722cc28081dab0))
+* add jobs, schedules and durable background work ([be641ca](https://github.com/Ayman-Elfaki/Majal/commit/be641ca603381eb869348f06b4a9c275536f328d))
+* add workflows with durable timeouts ([3a55067](https://github.com/Ayman-Elfaki/Majal/commit/3a5506765e674665fc4144ff5c8ee212b0ab2167))
+* ChangeAsync and Decision.Refusal, and no refusal goes unnoticed ([8640e8a](https://github.com/Ayman-Elfaki/Majal/commit/8640e8ac3ecf656bf9091a1ddff8f1b886680467))
+* combine attributes that belong together ([ff62435](https://github.com/Ayman-Elfaki/Majal/commit/ff62435566d20fe11f374dbe4216e5c55584a501))
+* find the handler by its name, and load every aggregate it takes ([74f2641](https://github.com/Ayman-Elfaki/Majal/commit/74f26414ed7bab95f85e97626f7c246b459f9fe7))
+* finish 4.0 with a modular sample, testing, a generator SDK and docs ([b694334](https://github.com/Ayman-Elfaki/Majal/commit/b694334b53181a5b3085a0f90bebba7cab596b31))
+* load aggregates by specification ([8df74f3](https://github.com/Ayman-Elfaki/Majal/commit/8df74f3a8b45b7390dc067e2902fe62c7044dfd7))
+* one IRepository&lt;TAggregate&gt; instead of two interfaces ([3333997](https://github.com/Ayman-Elfaki/Majal/commit/3333997e8f18b08025bc9e07caa9caac52a65ed4))
+* reject illegal programs at compile time ([834dae1](https://github.com/Ayman-Elfaki/Majal/commit/834dae1aa677070041345a4cbb78cc4d4f0b0e01))
+* say what may be there only once with [Unique] ([c6f3fd8](https://github.com/Ayman-Elfaki/Majal/commit/c6f3fd83df2b53437eb818c7eac4aa55cafe41b4))
+* see uncommitted changes, refuse cut-off lists, answer 201 for what is new ([8ebeb06](https://github.com/Ayman-Elfaki/Majal/commit/8ebeb066d81be1d8cef50ff7013d02e06ca91436))
+* start Majal 4.0 with typed-state aggregates and feature slices ([1fdb422](https://github.com/Ayman-Elfaki/Majal/commit/1fdb422fc3763988585da567a556360646b5672e))
+* the DbContext alone names the modules ([ad487a2](https://github.com/Ayman-Elfaki/Majal/commit/ad487a2a29c922d3f6c2daeb5995180ba7ca92d9))
+
+
+### Bug Fixes
+
+* a refusal inside a task counts too, and every host checks its storage ([fd93d43](https://github.com/Ayman-Elfaki/Majal/commit/fd93d43bfca96c5db0500fbd08b6b10adb7ee009))
+
 ## [2.0.0-alpha.78](https://github.com/Ayman-Elfaki/Majal/compare/v1.0.0-alpha.78...v2.0.0-alpha.78) (2026-12-19)
 
 
