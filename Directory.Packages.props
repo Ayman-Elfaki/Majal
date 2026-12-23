@@ -1,0 +1,45 @@
+<Project>
+  <!--
+    Central package management: versions are pinned here only, and projects reference packages without versions.
+
+    Majal targets net11.0 and C# 15 only (closed hierarchies and unions). The generators build against Roslyn 5.9,
+    which knows both features and is older than the compiler of every .NET 11 SDK.
+  -->
+  <PropertyGroup>
+    <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+    <DotNetVersion>11.0.1</DotNetVersion>
+    <WolverineVersion>7.4.0</WolverineVersion>
+  </PropertyGroup>
+  <ItemGroup Label="Majal, for the sample when it uses the packages">
+    <PackageVersion Include="Majal.AspNetCore" Version="$(PackageVersion)" />
+    <PackageVersion Include="Majal.EntityFrameworkCore" Version="$(PackageVersion)" />
+    <PackageVersion Include="Majal.Generators.Sdk" Version="$(PackageVersion)" />
+    <PackageVersion Include="Majal.Testing" Version="$(PackageVersion)" />
+    <PackageVersion Include="Majal.Wolverine" Version="$(PackageVersion)" />
+  </ItemGroup>
+  <ItemGroup Label="Roslyn">
+    <PackageVersion Include="Microsoft.CodeAnalysis.CSharp" Version="5.9.0" />
+    <PackageVersion Include="Microsoft.CodeAnalysis.CSharp.Workspaces" Version="5.9.0" />
+  </ItemGroup>
+  <ItemGroup Label="Runtime">
+    <PackageVersion Include="Cronos" Version="0.11.0" />
+    <PackageVersion Include="Humanizer.Core" Version="3.0.10" />
+    <PackageVersion Include="Microsoft.AspNetCore.OpenApi" Version="$(DotNetVersion)" />
+    <PackageVersion Include="Microsoft.EntityFrameworkCore.Relational" Version="$(DotNetVersion)" />
+    <PackageVersion Include="Microsoft.EntityFrameworkCore.Sqlite" Version="$(DotNetVersion)" />
+    <PackageVersion Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="$(DotNetVersion)" />
+    <PackageVersion Include="Microsoft.Extensions.Logging" Version="$(DotNetVersion)" />
+    <PackageVersion Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="11.0.0" />
+    <PackageVersion Include="WolverineFx.Postgresql" Version="$(WolverineVersion)" />
+    <PackageVersion Include="WolverineFx.RDBMS" Version="$(WolverineVersion)" />
+    <PackageVersion Include="WolverineFx.Sqlite" Version="$(WolverineVersion)" />
+  </ItemGroup>
+  <ItemGroup Label="Testing">
+    <PackageVersion Include="Microsoft.AspNetCore.Mvc.Testing" Version="$(DotNetVersion)" />
+    <PackageVersion Include="Microsoft.Extensions.TimeProvider.Testing" Version="11.0.0" />
+    <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="18.9.0" />
+    <PackageVersion Include="Testcontainers.PostgreSql" Version="4.16.0" />
+    <PackageVersion Include="xunit.runner.visualstudio" Version="3.1.5" />
+    <PackageVersion Include="xunit.v3" Version="3.2.2" />
+  </ItemGroup>
+</Project>

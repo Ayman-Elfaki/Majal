@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>netstandard2.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <ImplicitUsings>true</ImplicitUsings>
+    <RootNamespace>Majal.Generators.Sdk</RootNamespace>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);CS1591;CS1573</NoWarn>
+    <PackageId>Majal.Generators.Sdk</PackageId>
+    <Description>What Majal's own source generators are made of, for packages that add attributes to it.</Description>
+    <PackageTags>DDD;Source Generator;Roslyn</PackageTags>
+    <IsPackable>true</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" />
+    <AdditionalFiles Include="AnalyzerReleases.*.md" />
+    <None Include="build\Majal.Generators.Sdk.targets" Pack="true" PackagePath="build" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- The models of Majal's own attributes change with every release, so they are not part of the package's promise. -->
+    <InternalsVisibleTo Include="Majal.CodeFixes" />
+    <InternalsVisibleTo Include="Majal.Generators" />
+    <InternalsVisibleTo Include="Majal.Tests" />
+  </ItemGroup>
+</Project>

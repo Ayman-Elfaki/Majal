@@ -1,0 +1,48 @@
+# Majal
+
+> An opinionated library for the domain and application layer of .NET 11: aggregates with one type per state, features in one file, modules and workflows, from attributes and source generators.
+
+## Getting Started
+
+- [Introduction](https://ayman-elfaki.github.io/Majal/getting-started): What Majal is, what it guarantees at compile time, and what it asks of you in return.
+- [Installation](https://ayman-elfaki.github.io/Majal/getting-started/installation): The packages, what each one depends on, and the few lines that a host needs.
+- [Your first slice](https://ayman-elfaki.github.io/Majal/getting-started/first-slice): From an empty web project to an endpoint that lends books, with its rules, its table and its test.
+- [AI agents](https://ayman-elfaki.github.io/Majal/getting-started/ai-agents): The documentation as plain text, and the rules that keep an assistant on the right path.
+
+## Domain
+
+- [Aggregates](https://ayman-elfaki.github.io/Majal/domain/aggregates): Immutable records with one type per state, and the generated Start, Become and Stay.
+- [Decisions](https://ayman-elfaki.github.io/Majal/domain/decisions): A new state with its events, or a refusal. How to chain, read and test them.
+- [Value objects and ids](https://ayman-elfaki.github.io/Majal/domain/value-objects): Values that are checked once, when they are made, and ids that cannot be mixed up.
+- [Entities](https://ayman-elfaki.github.io/Majal/domain/entities): Parts of an aggregate with an identity of their own, in a list or in a history.
+- [Events](https://ayman-elfaki.github.io/Majal/domain/events): What happened, who follows it before the commit, and who after.
+
+## Application
+
+- [Modules](https://ayman-elfaki.github.io/Majal/application/modules): Boundaries inside one application, enforced by the compiler.
+- [Features](https://ayman-elfaki.github.io/Majal/application/features): Trigger, input, guard and handler in one file, and the pipeline around them.
+- [Specifications](https://ayman-elfaki.github.io/Majal/application/specifications): Loading aggregates by something else than their id, one or several.
+- [Endpoints](https://ayman-elfaki.github.io/Majal/application/endpoints): How requests are read, what is answered, and the OpenAPI document.
+- [Policies](https://ayman-elfaki.github.io/Majal/application/policies): Who may use a feature, decided about the user alone or about the aggregate as well.
+- [Services and repositories](https://ayman-elfaki.github.io/Majal/application/services): Domain services, application services, ports and what plugs into them, and repositories.
+- [Background work](https://ayman-elfaki.github.io/Majal/application/background-work): Jobs that a feature asks for or that run on a schedule, and what happens when they fail.
+- [Workflows](https://ayman-elfaki.github.io/Majal/application/workflows): Processes that take longer than one request, as aggregates that follow events and do not wait forever.
+
+## Infrastructure
+
+- [EF Core](https://ayman-elfaki.github.io/Majal/infrastructure/ef-core): How immutable aggregates are stored, updated and migrated.
+- [Queries](https://ayman-elfaki.github.io/Majal/infrastructure/queries): Reading rows with LINQ, by state, with hidden ones, and page by page.
+- [Scopes and audit](https://ayman-elfaki.github.io/Majal/infrastructure/scopes): Rows that only some may see, and who wrote them when.
+- [Wolverine](https://ayman-elfaki.github.io/Majal/infrastructure/wolverine): Background work that is stored with the commit and survives a restart.
+- [Testing](https://ayman-elfaki.github.io/Majal/infrastructure/testing): Given, when and then for aggregates, features and workflows, with a clock that you turn.
+- [Extending](https://ayman-elfaki.github.io/Majal/infrastructure/extending): Behaviors, ports, and generators that add attributes of their own.
+
+## Reference
+
+- [Attributes](https://ayman-elfaki.github.io/Majal/reference/attributes): Every attribute, where it goes and what it does.
+- [Diagnostics](https://ayman-elfaki.github.io/Majal/reference/diagnostics): Every rule that the analyzers check, why it is there and what to do.
+- [Limits](https://ayman-elfaki.github.io/Majal/reference/limits): What Majal does not do, and what to do about it.
+
+## Optional
+
+- [Everything in one file](https://ayman-elfaki.github.io/Majal/llms-full.txt)

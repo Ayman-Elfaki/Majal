@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>Majal</RootNamespace>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);CS1591;CS1573</NoWarn>
+    <PackageId>Majal.Abstractions</PackageId>
+    <Description>Attributes, kernel types and ports of Majal: typed-state aggregates, decisions, value objects and feature slices.</Description>
+    <PackageTags>DDD;Aggregate;State Machine;Vertical Slice;Source Generator</PackageTags>
+    <IsPackable>true</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Majal" />
+    <InternalsVisibleTo Include="Majal.EntityFrameworkCore" />
+  </ItemGroup>
+</Project>

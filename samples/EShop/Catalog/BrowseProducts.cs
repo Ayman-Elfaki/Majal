@@ -1,0 +1,61 @@
+using EShop.Shared;
+using Microsoft.EntityFrameworkCore;
+
+namespace EShop.Catalog;
+
+public sealed record VariantView(Sku Sku, ProductName Name, Money Price, int InStock);
+
+public sealed record ProductView(ProductId Id, ProductName Name, IReadOnlyList<VariantView> Variants);
+
+[Get<Anyone>("/products")]
+public static partial class ListProducts
+{
+    public sealed record Request(string? Search = null) : PageRequest;
+
+    private static Task<Answer<Page<ProductView>>> Handle(Request request, IQueryable<ProductRow> products, CancellationToken ct)
+    {
+        if (request.Search?.ToLowerInvariant() is { Length: > 0 } search) products = products.Where(p => p.Name.Value.ToLower().Contains(search) || p.Variants.Any(v => v.Sku.Value.ToLower().Contains(search)));
+        return products.ToPageAsync(request, order => order.Ascending(p => p.Name),
+            p => new ProductView(p.Id, p.Name, p.Variants.OrderBy(v => v.Position).Select(v => new VariantView(v.Sku, v.Name, v.Price, v.InStock)).ToList()), ct);
+    }
+}
+
+/// <summary>Who discontinued what comes from <c>[Aggregate(Auditable = true)]</c>.</summary>
+[Get<IsManager>("/products/discontinued")]
+public static partial class ListDiscontinuedProducts
+{
+    public sealed record Request : PageRequest;
+
+    public sealed record Item(ProductId Id, ProductName Name, DateTimeOffset At, string? By);
+
+    private static Task<Answer<Page<Item>>> Handle(Request request, IQueryable<ProductRow> products, CancellationToken ct) =>
+        products.IncludeHidden().InState<Product.Discontinued>().ToPageAsync(request,
+            p => new Item(p.Id, p.Name, p.UpdatedAt, p.UpdatedBy), ct);
+}
+
+[Get<IsManager>("/products/{id}/movements")]
+public static partial class ListMovements
+{
+    public sealed record Request(ProductId Id) : PageRequest;
+
+    public sealed record Item(Sku Sku, MovementKind Kind, int Change, int InStock, DateTimeOffset At);
+
+    private static Task<Answer<Page<Item>>> Handle(Request request, IQueryable<ProductRow> products, CancellationToken ct) =>
+        products.IncludeHidden().Where(p => p.Id == request.Id).SelectMany(p => p.Movements)
+            .ToPageAsync(request, m => new Item(m.Sku, m.Kind, m.Change, m.InStock, m.At), ct);
+}
+
+/// <summary>Every morning at six.</summary>
+[Job(Cron = "0 6 * * *")]
+public static partial class ReportLowStock
+{
+    private const int Low = 5;
+
+    public sealed partial record Input;
+
+    private static async Task Handle(Input input, IQueryable<ProductRow> products, ILogger<CatalogModule> logger, CancellationToken ct)
+    {
+        foreach (var sku in await products.SelectMany(p => p.Variants).Where(v => v.InStock < Low).OrderBy(v => v.Sku).Select(v => v.Sku).Take(100).ToListAsync(ct))
+            logger.LogWarning("There are fewer than {Low} of {Sku} left", Low, sku);
+    }
+}

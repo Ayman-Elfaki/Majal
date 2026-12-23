@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>Majal</RootNamespace>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);CS1591;CS1573</NoWarn>
+    <PackageId>Majal.EntityFrameworkCore</PackageId>
+    <Description>EF Core persistence for Majal: immutable aggregates stored through generated rows.</Description>
+    <PackageTags>DDD;EF Core;Immutable;Aggregate</PackageTags>
+    <IsPackable>true</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Majal.Wolverine" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Humanizer.Core" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" />
+    <!-- The generators in it have to reach whoever installs this package. -->
+    <ProjectReference Include="..\Majal\Majal.csproj" PrivateAssets="none" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,47 @@
+using EShop.Sales;
+using EShop.Sales.Orders;
+using EShop.Shared;
+using Microsoft.EntityFrameworkCore;
+
+namespace EShop.Billing.Receipts;
+
+[Id]
+public readonly partial record struct ReceiptId;
+
+/// <summary>
+/// An aggregate without a lifecycle: a sealed record with no states. An order has one, also when the event that it follows
+/// comes twice.
+/// </summary>
+[Aggregate(Auditable = true), Unique(nameof(Receipt.Order))]
+public sealed partial record Receipt
+{
+    public ReceiptId Id { get; private init; }
+
+    public OrderId Order { get; private init; }
+
+    [ScopeKey]
+    public CustomerId Customer { get; private init; }
+
+    public Money Amount { get; private init; }
+
+    [Factory]
+    public static Decision<Receipt> Issue(OrderId order, CustomerId customer, Money amount) => Start.New(ReceiptId.New(), order, customer, amount);
+}
+
+/// <summary>Issues a receipt once an order is paid.</summary>
+[On<OrderPaid>]
+public static partial class IssueReceipt
+{
+    private static Decision<Receipt> Handle(OrderPaid paid) => Receipt.Issue(paid.Order, paid.Customer, paid.Amount);
+}
+
+[Get<IsSignedIn>("/receipts")]
+public static partial class ListReceipts
+{
+    public sealed record Request : PageRequest;
+
+    public sealed record Item(ReceiptId Id, OrderId Order, Money Amount, DateTimeOffset At);
+
+    private static Task<Answer<Page<Item>>> Handle(Request request, IQueryable<ReceiptRow> receipts, CancellationToken ct) =>
+        receipts.ToPageAsync(request, r => new Item(r.Id, r.Order, r.Amount, r.CreatedAt), ct);
+}

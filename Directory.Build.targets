@@ -1,0 +1,7 @@
+<Project>
+    <PropertyGroup>
+        <!-- Evaluated after each project sets IsPackable, so only published NuGet packages map source paths to /_/
+             and test projects keep real [CallerFilePath] values for snapshot tests. -->
+        <ContinuousIntegrationBuild Condition="'$(GITHUB_ACTIONS)' == 'true' and '$(IsPackable)' == 'true'">true</ContinuousIntegrationBuild>
+    </PropertyGroup>
+</Project>

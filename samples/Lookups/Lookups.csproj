@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- A package that adds an attribute to Majal. Packed, it carries its generator and what that is made of, and nothing else. -->
+  <PropertyGroup>
+    <TargetFramework>netstandard2.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <IsRoslynComponent>true</IsRoslynComponent>
+    <EnforceExtendedAnalyzerRules>true</EnforceExtendedAnalyzerRules>
+    <IncludeBuildOutput>false</IncludeBuildOutput>
+    <IncludeSymbols>false</IncludeSymbols>
+    <!-- One rule needs no release history. -->
+    <NoWarn>$(NoWarn);RS2008</NoWarn>
+    <SuppressDependenciesWhenPacking>true</SuppressDependenciesWhenPacking>
+  </PropertyGroup>
+  <ItemGroup>
+    <None Include="$(TargetPath)" Pack="true" PackagePath="analyzers/dotnet/cs" Visible="false" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(UsePackedMajal)' == 'true'">
+    <PackageReference Include="Majal.Generators.Sdk" PrivateAssets="all" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(UsePackedMajal)' != 'true'">
+    <ProjectReference Include="..\..\src\Majal.Generators.Sdk\Majal.Generators.Sdk.csproj" PrivateAssets="all" />
+  </ItemGroup>
+</Project>

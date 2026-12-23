@@ -1,0 +1,31 @@
+<Solution>
+  <Folder Name="/.solution items/">
+    <File Path=".editorconfig" />
+    <File Path=".gitignore" />
+    <File Path="CLAUDE.md" />
+    <File Path="Directory.Build.props" />
+    <File Path="Directory.Packages.props" />
+    <File Path="global.json" />
+    <File Path="Readme.md" />
+  </Folder>
+  <Folder Name="/samples/">
+    <Project Path="samples/EShop.Tests/EShop.Tests.csproj" />
+    <Project Path="samples/EShop/EShop.csproj" />
+    <Project Path="samples/Lookups/Lookups.csproj" />
+  </Folder>
+  <Folder Name="/src/">
+    <Project Path="src/Majal.Abstractions/Majal.Abstractions.csproj" />
+    <Project Path="src/Majal.AspNetCore/Majal.AspNetCore.csproj" />
+    <Project Path="src/Majal.CodeFixes/Majal.CodeFixes.csproj" />
+    <Project Path="src/Majal.EntityFrameworkCore/Majal.EntityFrameworkCore.csproj" />
+    <Project Path="src/Majal.Generators/Majal.Generators.csproj" />
+    <Project Path="src/Majal.Generators.Sdk/Majal.Generators.Sdk.csproj" />
+    <Project Path="src/Majal.Testing/Majal.Testing.csproj" />
+    <Project Path="src/Majal.Wolverine/Majal.Wolverine.csproj" />
+    <Project Path="src/Majal/Majal.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Majal.FunctionalTests/Majal.FunctionalTests.csproj" />
+    <Project Path="tests/Majal.Tests/Majal.Tests.csproj" />
+  </Folder>
+</Solution>

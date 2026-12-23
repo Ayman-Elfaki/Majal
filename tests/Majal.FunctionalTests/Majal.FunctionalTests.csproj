@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
+    <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="Testcontainers.PostgreSql" />
+    <PackageReference Include="WolverineFx.Postgresql" />
+    <PackageReference Include="WolverineFx.Sqlite" />
+    <PackageReference Include="xunit.runner.visualstudio" PrivateAssets="all" />
+    <PackageReference Include="xunit.v3" />
+  </ItemGroup>
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\samples\EShop\EShop.csproj" />
+    <ProjectReference Include="..\..\src\Majal.Testing\Majal.Testing.csproj" />
+    <ProjectReference Include="..\..\src\Majal.Wolverine\Majal.Wolverine.csproj" />
+    <ProjectReference Include="..\..\src\Majal.Generators\Majal.Generators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="..\..\src\Majal.Generators.Sdk\Majal.Generators.Sdk.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+    <!-- A generator that is not Majal's own, in one compilation with those that are. -->
+    <ProjectReference Include="..\..\samples\Lookups\Lookups.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+    <Analyzer Include="..\..\src\Majal.Generators\bin\$(Configuration)\netstandard2.0\Cronos.dll" />
+  </ItemGroup>
+</Project>

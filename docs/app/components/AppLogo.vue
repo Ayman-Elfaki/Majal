@@ -1,0 +1,98 @@
+<template>
+  <span class="inline-flex items-center gap-2.5 font-bold tracking-tight text-highlighted">
+    <svg
+      class="size-7 shrink-0 rounded-md"
+      viewBox="0 0 1067 1067"
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg"
+      aria-hidden="true"
+    >
+      <defs>
+        <linearGradient
+          id="majal-bg"
+          x1="0"
+          y1="0"
+          x2="1067"
+          y2="1067"
+          gradientUnits="userSpaceOnUse"
+        >
+          <stop
+            offset="0"
+            stop-color="#0f172a"
+          />
+          <stop
+            offset="1"
+            stop-color="#020617"
+          />
+        </linearGradient>
+        <linearGradient
+          id="majal-accent"
+          x1="250"
+          y1="133"
+          x2="817"
+          y2="800"
+          gradientUnits="userSpaceOnUse"
+        >
+          <stop
+            offset="0"
+            stop-color="#38bdf8"
+          />
+          <stop
+            offset="1"
+            stop-color="#22c55e"
+          />
+        </linearGradient>
+      </defs>
+      <rect
+        width="1067"
+        height="1067"
+        rx="133"
+        fill="url(#majal-bg)"
+      />
+      <path
+        d="M533 133L817 300V633L533 800L250 633V300L533 133Z"
+        stroke="url(#majal-accent)"
+        stroke-width="40"
+      />
+      <path
+        d="M400 700V467L483 583L533 517L583 583L667 467V700"
+        stroke="url(#majal-accent)"
+        stroke-width="44"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+      />
+      <circle
+        cx="817"
+        cy="300"
+        r="24"
+        fill="#38bdf8"
+      />
+      <circle
+        cx="817"
+        cy="633"
+        r="24"
+        fill="#22c55e"
+      />
+      <circle
+        cx="250"
+        cy="300"
+        r="24"
+        fill="#38bdf8"
+      />
+      <circle
+        cx="250"
+        cy="633"
+        r="24"
+        fill="#22c55e"
+      />
+    </svg>
+    <span class="text-lg">Majal</span>
+    <UBadge
+      label="v0.1 alpha"
+      color="primary"
+      variant="subtle"
+      size="xs"
+      class="font-medium"
+    />
+  </span>
+</template>

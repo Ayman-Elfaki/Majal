@@ -1,0 +1,98 @@
+name: Publish NuGet Packages
+
+on:
+  push:
+    branches: [ main ]
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+jobs:
+  release:
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    outputs:
+      release_created: ${{ steps.release.outputs.release_created }}
+      tag_name: ${{ steps.release.outputs.tag_name }}
+    steps:
+      - uses: googleapis/release-please-action@v4
+        id: release
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      # release-please counts alphas. They are named by the time instead, in the pull request that it has just written, whose
+      # title is what the release is called after.
+      - name: Check out the release pull request
+        if: ${{ steps.release.outputs.pr }}
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ fromJSON(steps.release.outputs.pr).headBranchName }}
+
+      - name: Put the time into the version
+        if: ${{ steps.release.outputs.pr }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Not taken apart here: this is evaluated even when the step is skipped, and then there is nothing to read.
+          RELEASE_PR: ${{ steps.release.outputs.pr }}
+        run: |
+          PR="$(jq -r .number <<< "$RELEASE_PR")"
+          BRANCH="$(jq -r .headBranchName <<< "$RELEASE_PR")"
+          body="$RUNNER_TEMP/body.md"
+          gh pr view "$PR" --json body --jq .body > "$body"
+          version="$(bash ./scripts/stamp-release.sh "$(date -u +%Y%m%d%H%M%S)" "$body" CHANGELOG.md Directory.Build.props .release-please-manifest.json)"
+          if git diff --quiet; then exit 0; fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -am "chore: name the release $version"
+          git push origin "HEAD:$BRANCH"
+          gh pr edit "$PR" --title "chore(main): release $version" --body-file "$body"
+
+  verify:
+    needs: release
+    if: ${{ always() && (github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v') || needs.release.outputs.release_created == 'true') }}
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    uses: ./.github/workflows/ci.yml
+    with:
+      deploy_docs: false
+
+  publish:
+    needs: [ release, verify ]
+    # Without a status function a job is skipped when one that it needs was, as release is for a tag or a run by hand.
+    if: ${{ !cancelled() && needs.verify.result == 'success' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Setup .NET SDK
+        uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: global.json
+
+      - name: Pack NuGet packages
+        run: |
+          dotnet pack Majal.slnx -c Release -o ./.artifacts/packages --nologo
+
+      # Exchange this run's GitHub OIDC token for a short-lived NuGet API key (Trusted Publishing).
+      # Requires a trusted publishing policy on nuget.org for this repository and workflow.
+      - name: NuGet login (Trusted Publishing)
+        id: nuget-login
+        uses: NuGet/login@v1
+        with:
+          user: ${{ vars.NUGET_USER }}
+
+      # Pushing .nupkg automatically uploads sibling .snupkg symbol packages.
+      - name: Push packages to NuGet.org
+        env:
+          NUGET_API_KEY: ${{ steps.nuget-login.outputs.NUGET_API_KEY }}
+        run: |
+          dotnet nuget push "./.artifacts/packages/*.nupkg" --api-key $NUGET_API_KEY --source https://api.nuget.org/v3/index.json --skip-duplicate

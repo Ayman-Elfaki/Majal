@@ -1,0 +1,2825 @@
+# Majal
+
+> An opinionated library for the domain and application layer of .NET 11: aggregates with one type per state, features in one file, modules and workflows, from attributes and source generators.
+
+# Getting Started: Introduction
+
+Source: https://github.com/Ayman-Elfaki/Majal/blob/main/docs/content/1.getting-started/1.index.md
+
+Majal is an opinionated library for the domain and the application layer of a .NET system. You describe aggregates, features and
+modules with attributes on plain C# records and methods. Source generators write the rest, and analyzers reject programs that
+make no sense.
+
+It has two main ideas.
+
+**Illegal states do not compile.** Each state of an aggregate is a type of its own. A paid order has a payment and no `Pay`
+method, so there is nothing to check at run time and nothing to forget:
+
+```csharp [Does not compile]
+public static class Till
+{
+    // CS1061: 'Order.Paid' does not contain a definition for 'Pay'
+    public static object PayTwice(Order.Paid order, PaymentId payment, Money amount) => order.Pay(payment, amount);
+}
+```
+
+**A feature is one file.** What triggers it, who may use it, what it checks and what it does stand together. Loading,
+saving, transactions, events and HTTP status codes are the same for every feature, so you never write them:
+
+```csharp [PayOrder.cs]
+[Post<IsCashier>("/orders/{id}/pay")]
+public static partial class PayOrder
+{
+    public sealed record Request(OrderId Id, PaymentId Payment, Money Amount);
+
+    private static Decision<Order.Paid> Handle(Request request, Order.Open order) => order.Pay(request.Payment, request.Amount);
+}
+```
+
+This endpoint answers 401 and 403 to those who may not use it, 400 with every wrong field at once, 404 when there is no such
+order, 409 when it is not open or somebody else was faster, and 422 when the amount is wrong.
+
+## What you get
+
+| | |
+| --- | --- |
+| [Aggregates](https://ayman-elfaki.github.io/Majal/domain/aggregates) | Immutable records with one type per state, stored and updated with EF Core |
+| [Decisions](https://ayman-elfaki.github.io/Majal/domain/decisions) | A new state with its events, or a refusal with a code. No exceptions for business rules |
+| [Values](https://ayman-elfaki.github.io/Majal/domain/value-objects) and [entities](https://ayman-elfaki.github.io/Majal/domain/entities) | Checked once, when they are made, and converted for JSON and the database |
+| [Features](https://ayman-elfaki.github.io/Majal/application/features) | Endpoints, jobs and reactions to events, in one shape and with one pipeline |
+| [Workflows](https://ayman-elfaki.github.io/Majal/application/workflows) | Processes that take longer than a request, with timeouts, as aggregates |
+| [Modules](https://ayman-elfaki.github.io/Majal/application/modules) | Boundaries inside one application, which the compiler enforces |
+| [Testing](https://ayman-elfaki.github.io/Majal/infrastructure/testing) | Given, when and then, with a clock that you turn |
+
+## What it asks of you
+
+- .NET 11 and C# 15. Majal uses closed hierarchies and unions, and has no version for older ones.
+- Aggregates are records that never change. `order.Pay(...)` returns the paid order; `order` is still open.
+- One EF Core `DbContext` derives from `MajalDbContext`. Your queries and migrations are ordinary EF Core.
+
+It does not work with Native AOT, and it has no message broker or workflow engine of its own: durable background work runs on
+[Wolverine](https://ayman-elfaki.github.io/Majal/infrastructure/wolverine).
+
+## Where to go from here
+
+[Install it](https://ayman-elfaki.github.io/Majal/getting-started/installation), then write [your first slice](https://ayman-elfaki.github.io/Majal/getting-started/first-slice). The sample
+[`samples/EShop`](https://github.com/Ayman-Elfaki/Majal/tree/main/samples/EShop) is a shop in three modules, with a
+[web application](https://github.com/Ayman-Elfaki/Majal/tree/main/samples/EShop.Web) on top.
+
+The examples on these pages belong to one small shop. A test of the library compiles them all, except those
+marked as a sketch, and checks that those marked "Does not compile" really do not.
+
+---
+
+# Getting Started: Installation
+
+Source: https://github.com/Ayman-Elfaki/Majal/blob/main/docs/content/1.getting-started/2.installation.md
+
+You need the .NET 11 SDK. A web application with a database needs two packages, and the EF Core provider of that database:
+
+```bash
+dotnet add package Majal.AspNetCore --prerelease
+dotnet add package Majal.EntityFrameworkCore --prerelease
+dotnet add package Npgsql.EntityFrameworkCore.PostgreSQL
+```
+
+Add `Majal` to the usings of the project, next to those that .NET puts there:
+
+```xml
+<ItemGroup>
+  <Using Include="Majal" />
+</ItemGroup>
+```
+
+## Packages
+
+| Package | What is in it | Needs |
+| --- | --- | --- |
+| `Majal.Abstractions` | The attributes, `Decision<T>`, lists and ports | nothing |
+| `Majal` | The generators and analyzers, the pipeline, modules, background work in memory | `Majal.Abstractions` |
+| `Majal.EntityFrameworkCore` | Repositories, the `MajalDbContext`, scopes, paging | `Majal` |
+| `Majal.AspNetCore` | Endpoints, problem details, the OpenAPI document | `Majal` |
+| `Majal.Wolverine` | Background work that survives a restart | `Majal.EntityFrameworkCore` |
+| `Majal.Testing` | Tests of aggregates, features and workflows | `Majal.EntityFrameworkCore` |
+| `Majal.Generators.Sdk` | For [packages that add attributes](https://ayman-elfaki.github.io/Majal/infrastructure/extending) of their own | Roslyn |
+
+A project that holds only domain and features needs just `Majal`. The generators come with it, also when it arrives through
+another package.
+
+## A host
+
+```csharp [ShopDb.cs]
+using Microsoft.EntityFrameworkCore;
+
+[Include<ShopModule>]
+public sealed class ShopDb(DbContextOptions<ShopDb> options) : MajalDbContext(options);
+```
+
+```csharp [Program.cs]
+using Microsoft.EntityFrameworkCore;
+
+var builder = WebApplication.CreateBuilder(args);
+builder.Services.AddAuthentication();
+builder.Services.AddMajal(majal => majal
+    .UseEntityFrameworkCore<ShopDb>(db => db.UseNpgsql(builder.Configuration.GetConnectionString("Shop")))
+    .UseOpenApi());
+
+var app = builder.Build();
+app.UseAuthentication();
+app.MapMajal("/api");
+app.MapOpenApi();
+app.Run();
+```
+
+`AddMajal` registers what the modules contain, and `MapMajal` maps their endpoints. Nothing looks through assemblies at the
+start: each module carries a generated list of its contents.
+
+## Looking at the generated code
+
+Your editor shows it under the project's analyzers. To have it as files:
+
+```xml
+<PropertyGroup>
+  <EmitCompilerGeneratedFiles>true</EmitCompilerGeneratedFiles>
+</PropertyGroup>
+```
+
+It is meant to be read. There is little of it, because the behavior is in the library.
+
+---
+
+# Getting Started: Your first slice
+
+Source: https://github.com/Ayman-Elfaki/Majal/blob/main/docs/content/1.getting-started/3.first-slice.md
+
+We build a small library that lends books. Make a project and add the packages:
+
+```bash
+dotnet new web -o Library
+cd Library
+dotnet add package Majal.AspNetCore --prerelease
+dotnet add package Majal.EntityFrameworkCore --prerelease
+dotnet add package Microsoft.EntityFrameworkCore.Sqlite
+```
+
+Add `<Using Include="Majal" />` to an `ItemGroup` of the project file.
+
+## A module
+
+Everything belongs to a module. It owns its namespace, and whatever you put there:
+
+```csharp [LibraryModule.cs]
+namespace Library;
+
+[Module("library")]
+public sealed partial class LibraryModule;
+```
+
+## An aggregate
+
+A book is on the shelf or lent. Only a lent book has a reader, and only a book on the shelf can be lent:
+
+```csharp [Book.cs]
+namespace Library;
+
+[Id]
+public readonly partial record struct BookId;
+
+[ValueObject<string>]
+public sealed partial record Title
+{
+    [Normalize]
+    private static string Trim(string value) => value.Trim();
+
+    [Rule]
+    private static Refused? HasLength(string value) =>
+        value.Length is >= 1 and <= 200 ? null : new Refused("title_length", "A title has 1 to 200 characters.");
+}
+
+[Aggregate]
+public closed partial record Book
+{
+    public BookId Id { get; private init; }
+
+    public Title Title { get; private init; }
+
+    [Factory]
+    public static Decision<OnShelf> Buy(Title title) => Start.OnShelf(BookId.New(), title);
+
+    [State("on_shelf")]
+    public sealed partial record OnShelf : Book
+    {
+        [Transition]
+        public Decision<Lent> LendTo(string reader, DateOnly dueOn) => Become.Lent(reader, dueOn);
+    }
+
+    [State("lent")]
+    public sealed partial record Lent : Book
+    {
+        public string Reader { get; private init; }
+
+        public DateOnly DueOn { get; private init; }
+
+        [Transition]
+        public Decision<OnShelf> Return() => Become.OnShelf();
+    }
+}
+```
+
+`Start` and `Become` are generated. `Become.Lent` asks for exactly what a lent book has and a book on the shelf has not. Give
+`Lent` another property, and every transition into it stops compiling until it says where the value comes from.
+
+## Features
+
+```csharp [Lending.cs]
+using Microsoft.EntityFrameworkCore;
+
+namespace Library;
+
+[Post<Anyone>("/books")]
+public static partial class BuyBook
+{
+    public sealed record Request(Title Title);
+
+    private static Decision<Book.OnShelf> Handle(Request request) => Book.Buy(request.Title);
+}
+
+[Post<Anyone>("/books/{id}/lend")]
+public static partial class LendBook
+{
+    public sealed record Request(BookId Id, string Reader);
+
+    private static Decision<Book.Lent> Handle(Request request, Book.OnShelf book, TimeProvider clock) =>
+        book.LendTo(request.Reader, DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime).AddDays(14));
+}
+
+[Get<Anyone>("/books")]
+public static partial class ListBooks
+{
+    public sealed record Request;
+
+    public sealed record Item(BookId Id, Title Title, string? Reader);
+
+    private static async Task<IReadOnlyList<Item>> Handle(Request request, IQueryable<BookRow> books, CancellationToken ct) =>
+        await books.OrderBy(b => b.Title).Select(b => new Item(b.Id, b.Title, b.Reader)).ToListAsync(ct);
+}
+```
+
+A handler that returns a decision has it saved. One that returns data only reads, from the table behind the aggregate.
+
+`Anyone` lets anybody in. In its place goes a [policy](https://ayman-elfaki.github.io/Majal/application/policies) of yours. With neither, it does not compile.
+
+## A host
+
+```csharp [Program.cs]
+using Library;
+using Microsoft.EntityFrameworkCore;
+
+var builder = WebApplication.CreateBuilder(args);
+builder.Services.AddMajal(majal => majal
+    .UseEntityFrameworkCore<LibraryDb>(db => db.UseSqlite("Data Source=library.db")));
+
+var app = builder.Build();
+await using (var scope = app.Services.CreateAsyncScope())
+{
+    // Good for a start. A real application has migrations.
+    await scope.ServiceProvider.GetRequiredService<LibraryDb>().Database.EnsureCreatedAsync();
+}
+
+app.MapMajal();
+app.Run();
+
+[Include<LibraryModule>]
+public sealed class LibraryDb(DbContextOptions<LibraryDb> options) : MajalDbContext(options);
+```
+
+Run it:
+
+```bash
+dotnet run --urls http://localhost:5000
+```
+
+Then buy a book and lend it twice:
+
+```bash
+curl localhost:5000/books --json '{"title":"Season of Migration to the North"}'
+# 201 {"id":"0199b0a3-…"}
+
+curl localhost:5000/books/0199b0a3-…/lend --json '{"reader":"Amna"}'
+# 204
+
+curl localhost:5000/books/0199b0a3-…/lend --json '{"reader":"Omar"}'
+# 409 {"title":"The book is not on shelf.","status":409,"code":"book_not_on_shelf"}
+```
+
+Nobody wrote a line for the last answer: the feature asks for a `Book.OnShelf`, and this one is not.
+
+## A test
+
+In a test project with `Majal.Testing`:
+
+```csharp [BookTests.cs]
+using Majal.Testing;
+
+namespace Library.Tests;
+
+public sealed class BookTests
+{
+    // A [Fact], a [Test] or a [TestMethod]: any framework will do.
+    public async Task A_lent_book_cannot_be_lent()
+    {
+        await using var app = await TestApp<LibraryDb>.StartAsync();
+        var book = await app.GivenAsync(Book.Buy(Title.Create("Season of Migration to the North")));
+
+        (await app.WhenAsync(new LendBook.Request(book.Id, "Amna"))).Succeeded();
+        (await app.WhenAsync(new LendBook.Request(book.Id, "Omar"))).Refused("book_not_on_shelf");
+
+        await app.ThenAsync<Book.Lent>(book.Id);
+    }
+}
+```
+
+## Next
+
+- [Aggregates](https://ayman-elfaki.github.io/Majal/domain/aggregates) explains what `Start`, `Become` and `Stay` promise.
+- [Features](https://ayman-elfaki.github.io/Majal/application/features) has the pipeline step by step.
+- [Testing](https://ayman-elfaki.github.io/Majal/infrastructure/testing) shows how to let two weeks pass.
+
+---
+
+# Getting Started: AI agents
+
+Source: https://github.com/Ayman-Elfaki/Majal/blob/main/docs/content/1.getting-started/4.ai-agents.md
+
+All pages are also there as plain Markdown:
+
+- [llms.txt](https://ayman-elfaki.github.io/Majal/llms.txt): an index with a line for each page.
+- [llms-full.txt](https://ayman-elfaki.github.io/Majal/llms-full.txt): everything in one file.
+
+An assistant that knows an earlier Majal or an ordinary DDD library writes mutable classes. The compiler rejects most of what follows
+from that, and each error says what to do, so let the assistant build often. These rules save it the detour:
+
+```text
+This project uses Majal 0.1 on .NET 11 and C# 15.
+
+- Aggregates are immutable: [Aggregate] public closed partial record, with nested [State("name")] sealed partial records.
+  Without a lifecycle: [Aggregate] public sealed partial record. Properties are { get; private init; }.
+- What an aggregate can do in one state is a [Transition] method on the record of that state. It returns Decision<T>, from
+  Become.X(...), Stay(this with { ... }) or Refuse("code", "message"). Factories are [Factory] static, from Start.X(...).
+- Never throw for a business rule, and never look at a State property before a change: load the state you need.
+- Go on from the state a method returned. The one it was called on has not changed.
+- A feature is a public static partial class in one file, with one attribute that says when it runs and a static method
+  named Handle: [Post<TPolicy>("/orders")] (or Get, Put, Delete) with a positional record Request, [Job] with a partial record
+  Input, or [Reacts<TEvent>] or [On<TEvent>]. Several policies go into one attribute, and Anyone makes an endpoint public.
+- An aggregate is loaded by taking it: Handle(Request request, Order.Open order), in the state the handler needs. [Load] is
+  only for [Load(Id = ..., Version = ...)]. Do not write controllers, DTO mappers, repositories or
+  SaveChanges calls. A service that changes an aggregate calls orders.ChangeAsync(id, (Order.Open order) => ..., ct).
+- Without an id, load with [Load<CouponWithCode>]: a record CouponWithCode(CouponCode Code) : ISpecification<CouponRow> whose
+  Where is an expression. Its parameters are filled from the request by name and type. With a Limit, an
+  IReadOnlyList<Coupon.Valid> is all of them (more are refused), and a Batch<Coupon.Valid> the first, with HasMore.
+- What may be there only once gets [Unique(nameof(Property), ...)] on the state or the aggregate. Checking first is not enough:
+  two requests can come at the same moment. The second gets a 409.
+- Read with IQueryable<OrderRow>, a generated class. Never change a row. A list derives its Request from PageRequest and ends
+  with ToPageAsync(request, ...).
+- What follows from a change is another feature: [Reacts<TEvent>] runs in the same transaction, [On<TEvent>] after the commit.
+- Modules use only [Exposed] types of modules they have [DependsOn<T>].
+- Test aggregates with Given.That(...).When(...), and features with TestApp from Majal.Testing.
+```
+
+---
+
+# Domain: Aggregates
+
+Source: https://github.com/Ayman-Elfaki/Majal/blob/main/docs/content/2.domain/1.aggregates.md
+
+An aggregate is a `closed partial record`. Each state it can be in is a record nested in it:
+
+```csharp [Order.cs]
+[Aggregate]
+public closed partial record Order
+{
+    public OrderId Id { get; private init; }
+
+    public Address Address { get; private init; }
+
+    [Factory]
+    public static Decision<Open> Place(Address address, NonEmptyList<OrderLine> lines) =>
+        Start.Open(OrderId.New(), address, lines);
+
+    [State("open")]
+    public sealed partial record Open : Order
+    {
+        public NonEmptyList<OrderLine> Lines { get; private init; }
+
+        public Money Total => Money.Create(Lines.Sum(line => line.Price.Value * line.Quantity.Value));
+
+        [Transition]
+        public Decision<Open> AddLine(OrderLine line) => Stay(this with { Lines = Lines.Add(line) });
+
+        [Transition]
+        public Decision<Paid> Pay(PaymentId payment, Money amount) => amount == Total
+            ? Become.Paid(payment)
+            : Refuse("wrong_amount", $"The order costs {Total}.");
+
+        [Invariant]
+        private Refused? HasRoom() => Lines.Count > 50 ? Refuse("order_full", "An order has at most 50 lines.") : null;
+    }
+
+    [State("paid")]
+    public sealed partial record Paid : Order
+    {
+        public NonEmptyList<OrderLine> Lines { get; private init; }
+
+        public PaymentId Payment { get; private init; }
+    }
+}
+```
+
+What all states share is on the aggregate, what only some have is on them. Two states can have the same property, like `Lines`
+here. The names in `[State]` are what is stored, so they stay when you rename the type.
+
+## Three ways to a state
+
+| | For | Asks for |
+| --- | --- | --- |
+| `Start.Open(...)` | A new aggregate, in a `[Factory]` | Everything that the state has |
+| `Become.Paid(...)` | Another state, in a `[Transition]` | What the new state has and this one has not; the rest is copied |
+| `Stay(this with { ... })` | A change within the state, in a `[Transition]` | The changed copy |
+
+There is no fourth. Constructors are private and properties are `private init`, so nobody can make a state or change one from
+outside. All three check the [invariants](#invariants) and return a [decision](https://ayman-elfaki.github.io/Majal/domain/decisions).
+
+`Become` is what makes a new required property safe to add. Every transition into that state fails to compile until it says
+where the value comes from:
+
+```csharp [Does not compile]
+[Id]
+public readonly partial record struct DoorId;
+
+[Aggregate]
+public closed partial record Door
+{
+    public DoorId Id { get; private init; }
+
+    [State("open")]
+    public sealed partial record Open : Door
+    {
+        // CS7036: there is no argument for the parameter 'code' of 'Locked'
+        [Transition]
+        public Decision<Locked> Lock() => Become.Locked();
+    }
+
+    [State("locked")]
+    public sealed partial record Locked : Door
+    {
+        public string Code { get; private init; }
+    }
+}
+```
+
+To change shared data on the way, change a copy first: `(this with { Address = address }).Become.Paid(payment)`.
+
+## Which transition goes where
+
+Put a transition on the state in which it is possible. When it is possible in several, there are two ways:
+
+- On the aggregate itself, it works in all of them. `Stay` there keeps whichever state it is.
+- When the states differ in what they do, switch over `this`. The compiler knows all states, and a forgotten one is an error:
+
+```csharp [Does not compile]
+public static class Labels
+{
+    // MJ115: this switch does not handle 'Order.Paid'
+    public static string Of(Order order) => order switch
+    {
+        Order.Open => "Waiting for money",
+    };
+}
+```
+
+Every branch of a decision has to be of one type. `Any(...)` turns a decision about one state into one about the aggregate:
+
+```csharp [Parcel.cs]
+[Id]
+public readonly partial record struct ParcelId;
+
+[Aggregate]
+public closed partial record Parcel
+{
+    public ParcelId Id { get; private init; }
+
+    [Factory]
+    public static Decision<Sent> Send() => Start.Sent(ParcelId.New(), 0);
+
+    [State("sent")]
+    public sealed partial record Sent : Parcel
+    {
+        public int Attempts { get; private init; }
+
+        /// <summary>After the third attempt it goes back.</summary>
+        [Transition]
+        public Decision<Parcel> NobodyHome() => Attempts == 2 ? Any(Become.Returned()) : Any(Stay(this with { Attempts = Attempts + 1 }));
+    }
+
+    [State("returned")]
+    public sealed partial record Returned : Parcel;
+}
+```
+
+## Without a lifecycle
+
+An aggregate that is always the same kind of thing is a `sealed partial record` without states. `Start.New(...)` makes one:
+
+```csharp [Receipt.cs]
+[Id]
+public readonly partial record struct ReceiptId;
+
+[Aggregate]
+public sealed partial record Receipt
+{
+    public ReceiptId Id { get; private init; }
+
+    public OrderId Order { get; private init; }
+
+    public Money Amount { get; private init; }
+
+    [Factory]
+    public static Decision<Receipt> Issue(OrderId order, Money amount) => Start.New(ReceiptId.New(), order, amount);
+}
+```
+
+## Invariants
+
+An `[Invariant]` is a private method without parameters that returns a `Refused`, or `null` when all is well. It runs on every
+new state, whichever way led there. One on the aggregate holds in all states, one on a state in that state only.
+
+Use it for what several properties have to agree on. A rule about a single value belongs in a
+[value object](https://ayman-elfaki.github.io/Majal/domain/value-objects), where it is checked once.
+
+Loading does not check invariants again. Rules get stricter over time, and old data still has to load.
+
+## Hidden states
+
+Something deleted is in a state as well. Mark it hidden, and queries leave it out:
+
+```csharp [Coupon.cs]
+[Id]
+public readonly partial record struct CouponId;
+
+[Aggregate]
+public closed partial record Coupon
+{
+    public CouponId Id { get; private init; }
+
+    [Factory]
+    public static Decision<Active> Create() => Start.Active(CouponId.New());
+
+    [State("active")]
+    public sealed partial record Active : Coupon
+    {
+        [Transition]
+        public Decision<Deleted> Delete() => Become.Deleted();
+    }
+
+    [State("deleted", Hidden = true)]
+    public sealed partial record Deleted : Coupon
+    {
+        [Transition]
+        public Decision<Active> Restore() => Become.Active();
+    }
+}
+```
+
+A feature that takes a `Coupon.Deleted` still finds it, as does a repository, and queries that say
+[`IncludeHidden()`](https://ayman-elfaki.github.io/Majal/infrastructure/queries).
+
+Something that depends on the time is no state. An expired coupon has not changed; the clock has. Compute it from a date.
+
+## One of a kind
+
+A guest has one open tab, and any number of settled ones. An aggregate cannot see the others, so let the database make sure:
+
+```csharp [Tab.cs]
+[Id]
+public readonly partial record struct TabId;
+
+[Aggregate]
+public closed partial record Tab
+{
+    public TabId Id { get; private init; }
+
+    public string Guest { get; private init; }
+
+    [Factory]
+    public static Decision<Open> For(string guest) => Start.Open(TabId.New(), guest);
+
+    [State("open"), Unique(nameof(Guest))]
+    public sealed partial record Open : Tab
+    {
+        [Transition]
+        public Decision<Settled> Settle() => Become.Settled();
+    }
+
+    [State("settled")]
+    public sealed partial record Settled : Tab;
+}
+```
+
+- On a state it holds among those in this state. The same properties on several states are one rule for all of them.
+- On the aggregate, as `[Unique(nameof(Tab.Guest))]`, it holds in all states but the hidden ones, so a deleted code can be used
+  again.
+- Name several properties when they are unique together. Without a value in one of them, the rule does not apply.
+- It becomes a unique index, so it also holds for requests at the same moment. Whoever commits second gets 409 `tab_exists`, and
+  finds the open one when asking again. Work in the background asks again by itself.
+- One can leave the state and another enter it in the same commit.
+
+It is a safety net. To answer with a message of your own, or to go on with the one that is there,
+[load it](https://ayman-elfaki.github.io/Majal/application/specifications#one) first.
+
+## What an aggregate can hold
+
+Numbers, text, dates, enums, ids, value objects, positional records of those, and a `ValueList<T>` or `NonEmptyList<T>` of any
+of them. Parts with an identity of their own are [entities](https://ayman-elfaki.github.io/Majal/domain/entities). Anything that could change behind the
+aggregate's back, like an array or a class, is an error.
+
+A `NonEmptyList<T>` has at least one item. Make one with `NonEmptyList.Of(first, ...)`, or with `NonEmptyList<T>.TryFrom(items)`,
+which returns `null` for none.
+
+Within one state, two aggregates with the same id are equal, whatever else differs. An open and a paid order are never equal,
+so compare their ids when the state may have changed.
+
+---
+
+# Domain: Decisions
+
+Source: https://github.com/Ayman-Elfaki/Majal/blob/main/docs/content/2.domain/2.decisions.md
+
+A factory or transition returns a `Decision<T>`. It is one of two things:
+
+- `Accepted<T>`: the new state, and the events that led to it.
+- `Refused`: a code for programs, a message for people, and what kind of refusal it is.
+
+Nothing has happened yet at that point. The decision counts once a [feature](https://ayman-elfaki.github.io/Majal/application/features) returns it and it is saved.
+
+## Refusing
+
+Inside an aggregate, `Refuse(code, message)` makes a refusal. Elsewhere it is a record like any other:
+
+```csharp [Refusals.cs]
+public static class Refusals
+{
+    public static readonly Refused SoldOut = new("sold_out", "There is nothing left.", RefusalKind.Conflict);
+}
+```
+
+| Kind | Meaning | HTTP |
+| --- | --- | --- |
+| `Rule` | A business rule says no. The default | 422 |
+| `Conflict` | It is no longer as the caller believed | 409 |
+| `NotFound` | There is no such thing | 404 |
+| `Forbidden` | This caller may not | 403 |
+
+The code is a contract with your clients. They translate it and decide by it, so it stays when the message changes.
+
+A refusal is an answer, not a failure. Exceptions are for bugs: a value that should have been checked, a row that makes no
+sense, a database that is gone.
+
+## Raising events
+
+`Raise` adds an [event](https://ayman-elfaki.github.io/Majal/domain/events) to an accepted decision, and does nothing to a refused one. Give it a function when the event needs the new
+state:
+
+```csharp [Ticket.cs]
+[Id]
+public readonly partial record struct TicketId;
+
+public sealed record TicketSold(TicketId Ticket) : IDomainEvent;
+
+[Aggregate]
+public sealed partial record Ticket
+{
+    public TicketId Id { get; private init; }
+
+    [Factory]
+    public static Decision<Ticket> Sell() => Start.New(TicketId.New()).Raise(ticket => new TicketSold(ticket.Id));
+}
+```
+
+## Chaining
+
+`Then` goes on from the new state. It keeps the events of all steps, and the first refusal ends the chain:
+
+```csharp [QuickSale.cs]
+public static class QuickSale
+{
+    public static Decision<Order.Paid> Sell(Address address, OrderLine line, PaymentId payment) =>
+        Order.Place(address, NonEmptyList.Of(line)).Then(order => order.Pay(payment, order.Total));
+}
+```
+
+## Reading one
+
+Features do it for you, so you rarely need to. When you do, switch over it, or ask:
+
+```csharp [Reading.cs]
+public static class Reading
+{
+    public static string Describe(Decision<Order.Paid> decision) => decision switch
+    {
+        Accepted<Order.Paid> accepted => $"Paid, with {accepted.Events.Count} events",
+        Refused refused => refused.Message,
+    };
+
+    public static string? CodeOf(Decision<Order.Paid> decision) => decision.Refusal?.Code;
+
+    // For seeds and the like, where a refusal would be a bug.
+    public static Order.Paid Certainly(Decision<Order.Paid> decision) => decision.StateOrThrow();
+}
+```
+
+## Ignoring one
+
+Calling a transition for its effect is the classic mistake with immutable data, as it has none. So it is an error:
+
+```csharp [Does not compile]
+public static class Mistakes
+{
+    public static Order.Open Add(Order.Open order, OrderLine line)
+    {
+        order.AddLine(line); // MJ114: this decision is ignored
+        return order;
+    }
+}
+```
+
+---
+
+# Domain: Value objects and ids
+
+Source: https://github.com/Ayman-Elfaki/Majal/blob/main/docs/content/2.domain/3.value-objects.md
+
+## Value objects
+
+A value object wraps one simple value and says which are allowed:
+
+```csharp [Email.cs]
+[ValueObject<string>]
+public sealed partial record Email
+{
+    [Normalize]
+    private static string Clean(string value) => value.Trim().ToLowerInvariant();
+
+    [Rule]
+    private static Refused? LooksRight(string value) =>
+        value.Contains('@') ? null : new Refused("email_format", "This is no email address.");
+}
+```
+
+`[Normalize]` runs first, then every `[Rule]`. Both are optional. The generator adds:
+
+```csharp [Values.cs]
+public static class Values
+{
+    public static void Use(string input)
+    {
+        // Throws an InvalidValueException. For values you know.
+        var known = Email.Create("amna@example.com");
+
+        // For values from outside.
+        if (Email.TryCreate(input, out var email, out var refusal)) Console.WriteLine(email.Value);
+        else Console.WriteLine(refusal.Code);
+    }
+}
+```
+
+In a request you need neither. Give the request an `Email`, and the endpoint reads and checks it, and answers 400 with the code
+of the rule and the path of the field.
+
+A value object is a class, so there is no way around the rules: `default` is `null`, which the compiler tracks.
+
+In JSON and in the database it is the plain value. In a query, `.Value` gets to it, like `o => o.Email.Value.StartsWith("a")`.
+
+## Several values together
+
+Use a positional record. It needs no attribute:
+
+```csharp [Period.cs]
+public sealed record Period(DateOnly From, DateOnly To);
+```
+
+It is stored in a column for each value, like `period_from`. A rule across the values, such as `From` before `To`, belongs in an
+[invariant](https://ayman-elfaki.github.io/Majal/domain/aggregates#invariants) of the aggregate that holds it.
+
+## Ids
+
+```csharp [CustomerId.cs]
+[Id]
+public readonly partial record struct CustomerId;
+```
+
+An id is a `Guid` with a type of its own, so an order's id does not fit where a customer's belongs. `CustomerId.New()` makes one that sorts by
+time, which is kind to indexes. `CustomerId.Create(guid)` and `TryCreate` take one from elsewhere.
+
+An id is a struct, because there are many of them. That leaves one hole, which the analyzer closes:
+
+```csharp [Does not compile]
+public static class NoOne
+{
+    // MJ201: this makes a 'CustomerId' that identifies nothing
+    public static CustomerId Id => default;
+}
+```
+
+Use `CustomerId?` where there may be none.
+
+---
+
+# Domain: Entities
+
+Source: https://github.com/Ayman-Elfaki/Majal/blob/main/docs/content/2.domain/4.entities.md
+
+An entity is part of an aggregate, but can be told apart from the others. It is a positional record with an `Id`:
+
+```csharp [Product.cs]
+[Id]
+public readonly partial record struct ProductId;
+
+[Id]
+public readonly partial record struct VariantId;
+
+[Id]
+public readonly partial record struct MovementId;
+
+[Entity]
+public sealed partial record Variant(VariantId Id, Sku Sku, Money Price, int InStock)
+{
+    [Invariant]
+    private Refused? HasEnough() => InStock >= 0 ? null : new Refused("out_of_stock", $"There is not enough of {Sku} left.");
+}
+
+[Entity]
+public sealed partial record StockMovement(MovementId Id, VariantId Variant, int Change, DateTimeOffset At);
+
+[Aggregate]
+public sealed partial record Product
+{
+    public ProductId Id { get; private init; }
+
+    public EntityList<Variant> Variants { get; private init; }
+
+    public AppendOnly<StockMovement> Movements { get; private init; }
+
+    [Factory]
+    public static Decision<Product> Create() => Start.New(ProductId.New(), [], AppendOnly<StockMovement>.None);
+
+    [Transition]
+    public Decision<Product> AddVariant(Sku sku, Money price) =>
+        Stay(this with { Variants = Variants.Add(new Variant(VariantId.New(), sku, price, 0)) });
+
+    [Transition]
+    public Decision<Product> Move(VariantId id, int change, DateTimeOffset now) => Variants.Find(id) is { } variant
+        ? Stay(this with
+        {
+            Variants = Variants.Put(variant with { InStock = variant.InStock + change }),
+            Movements = Movements.Add(new StockMovement(MovementId.New(), id, change, now)),
+        })
+        : Refuse("variant_unknown", "This product has no such variant.");
+}
+```
+
+An invariant of an entity counts as one of its aggregate: a product with a negative stock is refused.
+
+## Two kinds of list
+
+| | `EntityList<T>` | `AppendOnly<T>` |
+| --- | --- | --- |
+| For | A handful of parts that change | A history that only grows |
+| Loaded with the aggregate | Yes | No, only what was added since |
+| Can do | `Add`, `Put`, `Find`, `Remove` | `Add` |
+
+Both have a table of their own. For an `EntityList<T>`, saving compares by id and inserts, updates and deletes what differs.
+`Put` replaces the entity with the same id, or adds it. The order of the list is kept.
+
+An aggregate with thousands of movements loads as fast as one with none, because an `AppendOnly<T>` never reads them. To show
+them, query their rows, here `IQueryable<StockMovementRow>`. See [queries](https://ayman-elfaki.github.io/Majal/infrastructure/queries).
+
+## Entity or value
+
+If you replace it as a whole, it is a value: a line of a placed order, an address. Put it in a `ValueList<T>`, which is stored
+in one JSON column. If you change it and still mean the same one, it is an entity.
+
+An entity belongs to one aggregate, and has no entities inside. What others need to refer to is an aggregate of its own.
+
+---
+
+# Domain: Events
+
+Source: https://github.com/Ayman-Elfaki/Majal/blob/main/docs/content/2.domain/5.events.md
+
+An event is a record that says what happened, in the past tense. A decision [raises](https://ayman-elfaki.github.io/Majal/domain/decisions#raising-events) it:
+
+```csharp [Events.cs]
+public sealed record OrderPaid(OrderId Order, Money Amount) : IDomainEvent;
+```
+
+A feature follows it, in one of two ways:
+
+```csharp [Followers.cs]
+[Id]
+public readonly partial record struct PointsId;
+
+[Aggregate]
+public sealed partial record Points
+{
+    public PointsId Id { get; private init; }
+
+    public OrderId Order { get; private init; }
+
+    public int Count { get; private init; }
+
+    [Factory]
+    public static Decision<Points> Earn(OrderId order, Money amount) => Start.New(PointsId.New(), order, (int)amount.Value);
+}
+
+/// <summary>In the same transaction: no payment without the points for it.</summary>
+[Reacts<OrderPaid>]
+public static partial class EarnPoints
+{
+    private static Decision<Points> Handle(OrderPaid paid) => Points.Earn(paid.Order, paid.Amount);
+}
+
+public interface IMailer
+{
+    Task SendAsync(string text, CancellationToken cancellationToken);
+}
+
+/// <summary>After the commit: the payment stands, whether or not the mail goes out.</summary>
+[On<OrderPaid>]
+public static partial class ThankForPayment
+{
+    private static Task Handle(OrderPaid paid, IMailer mailer, CancellationToken ct) => mailer.SendAsync($"Thank you for {paid.Amount}!", ct);
+}
+```
+
+| | `[Reacts<TEvent>]` | `[On<TEvent>]` |
+| --- | --- | --- |
+| Runs | Before the commit, in its transaction | After the commit, in the background |
+| A refusal | Refuses everything, the payment too | Is logged |
+| An exception | Undoes everything | Runs it again later |
+| Takes effect | Once, with the commit | At least once |
+| Use it for | What has to be true together | Mail, other systems, anything slow |
+
+A reaction may run more than once as well: when two changes race, the loser is undone and may start over. What it saved is gone
+then, but a mail would not be. So calls to other systems belong in `[On<TEvent>]`.
+
+Both act as the application itself and not as the user who caused the event. They see aggregates that the user may not. So a
+reaction that brings two together has to check that they belong together.
+
+What a reaction raises is followed in turn.
+
+## Contents
+
+`[On<TEvent>]` runs after the commit, when the aggregate may have changed again. Put into the event what its followers need to know
+about that moment, like the amount.
+
+Such an event waits as JSON. A field that you add later has to be optional, or the events that wait at that moment cannot be read.
+
+## Across modules
+
+An event is private to its module, like everything else. Mark it [`[Exposed]`](https://ayman-elfaki.github.io/Majal/application/modules) for others to follow it.
+
+An event that nobody follows is a warning. Exposed ones are not, since the follower may be in another assembly.
+
+---
+
+# Application: Modules
+
+Source: https://github.com/Ayman-Elfaki/Majal/blob/main/docs/content/3.application/1.modules.md
+
+A module is a class with a name:
+
+```csharp [Modules.cs]
+namespace Company.Catalog
+{
+    [Module("catalog")]
+    public sealed partial class CatalogModule;
+
+    [Id, Exposed]
+    public readonly partial record struct ItemId;
+
+    [Service, Exposed]
+    public sealed class PriceList
+    {
+        public Task<decimal> PriceOfAsync(ItemId item) => Task.FromResult(5m);
+    }
+
+    internal sealed class Discounts;
+}
+
+namespace Company.Sales
+{
+    using Company.Catalog;
+
+    [Module("sales"), DependsOn<CatalogModule>]
+    public sealed partial class SalesModule;
+
+    [Service]
+    public sealed class Quotes(PriceList prices)
+    {
+        public Task<decimal> QuoteAsync(ItemId item) => prices.PriceOfAsync(item);
+    }
+}
+```
+
+It owns its namespace and those below, with every aggregate, feature and service in there. It also owns a database schema of
+its name. A type that needs a module and is in none is an error, so nothing gets lost.
+
+## Boundaries
+
+- A module uses another only when it says so, with `[DependsOn<TModule>]`, or `[DependsOn<A, B>]` for several.
+- Even then it sees only what the other marked `[Exposed]`.
+- Modules cannot depend on each other in a circle.
+
+```csharp [Does not compile]
+namespace Company.Reports
+{
+    [Module("reports")]
+    public sealed partial class ReportsModule;
+
+    [Service]
+    public sealed class PriceReport(Company.Catalog.PriceList prices) // MJ403: add [DependsOn<CatalogModule>]
+    {
+        public Task<decimal> OneAsync(Company.Catalog.ItemId item) => prices.PriceOfAsync(item);
+    }
+}
+```
+
+All of this is checked as you type, within a project and across projects. Modules can share one project and still be apart.
+
+Expose little: ids, events, and one service that answers questions and takes orders. An aggregate that is not exposed can
+change without asking anyone. In the sample, `Shelf` is all that Sales knows of the Catalog.
+
+When two modules need each other, one of them should listen. Sales does not call Billing. It raises `OrderPaid`, and Billing
+follows it.
+
+## What belongs to no module
+
+A namespace beside the modules is common ground, for values and policies that mean the same everywhere. The sample has `Money` and
+`Sku` there. Aggregates and features cannot be there.
+
+## Adding them
+
+```csharp [Program.cs]
+using Company.Sales;
+using Microsoft.EntityFrameworkCore;
+
+var builder = WebApplication.CreateBuilder(args);
+builder.Services.AddMajal(majal => majal.UseEntityFrameworkCore<CompanyDb>(db => db.UseSqlite("Data Source=company.db")));
+
+[Include<SalesModule>]
+public sealed class CompanyDb(DbContextOptions<CompanyDb> options) : MajalDbContext(options);
+```
+
+The [`DbContext`](https://ayman-elfaki.github.io/Majal/infrastructure/ef-core) is the only place that names the modules, also those without aggregates. A module
+brings those it depends on.
+
+A host that runs only some of them, or a test, says which: `majal.Module<SalesModule>()`. That means *only* these: the others are
+stored, but nothing of them runs, and their endpoints answer 404. When a module that runs has an aggregate that nothing stores,
+the application does not start.
+
+---
+
+# Application: Features
+
+Source: https://github.com/Ayman-Elfaki/Majal/blob/main/docs/content/3.application/2.features.md
+
+A feature is a `static partial class` that does one thing. The attribute on it says when it runs:
+
+| Attribute | Runs | |
+| --- | --- | --- |
+| `[Get<TPolicy>("route")]`, and `Post`, `Put` or `Delete` | When the request comes | [Endpoints](https://ayman-elfaki.github.io/Majal/application/endpoints) |
+| `[Reacts<TEvent>]` | Before the commit that raised the event | [Events](https://ayman-elfaki.github.io/Majal/domain/events) |
+| `[On<TEvent>]` | After it, in the background | [Events](https://ayman-elfaki.github.io/Majal/domain/events) |
+| `[Job]` | When asked to, or on a schedule | [Background work](https://ayman-elfaki.github.io/Majal/application/background-work) |
+
+```csharp [ChangeAddress.cs]
+[Id]
+public readonly partial record struct SubscriptionId;
+
+[Aggregate]
+public sealed partial record Subscription
+{
+    public SubscriptionId Id { get; private init; }
+
+    public Address Address { get; private init; }
+
+    [Factory]
+    public static Decision<Subscription> Begin(Address address) => Start.New(SubscriptionId.New(), address);
+
+    [Transition]
+    public Decision<Subscription> MoveTo(Address address) => Stay(this with { Address = address });
+}
+
+[Put<IsSignedIn>("/subscriptions/{id}/address")]
+public static partial class ChangeAddress
+{
+    public sealed record Request(SubscriptionId Id, Address Address);
+
+    [Validate]
+    private static IEnumerable<Invalid> Check(Request request)
+    {
+        if (request.Address.City == "") yield return new Invalid("address.city", "required", "Which city?");
+    }
+
+    private static Decision<Subscription> Handle(Request request, Subscription subscription) => subscription.MoveTo(request.Address);
+}
+```
+
+It has exactly one of them. What an endpoint takes is its record `Request`, and what a job takes is its record `Input`. A
+feature that follows an event takes the event itself.
+
+## The pipeline
+
+The order is the same for all, and it is not yours to change:
+
+1. **Authorize.** The [policies](https://ayman-elfaki.github.io/Majal/application/policies) that need only the user.
+2. **Read and validate.** Every field is read and every value object made, then `[Validate]` runs. All errors come back together.
+3. **Behaviors** of your own begin. They end after step 7.
+4. **Load** the aggregates that the handler takes. Policies about the aggregate are asked now.
+5. **Handle.**
+6. **Save** the decision and run the [reactions](https://ayman-elfaki.github.io/Majal/domain/events) to its events, and to theirs.
+7. **Commit**, everything in one transaction.
+8. **Publish** the events and jobs for the background.
+
+A refusal at any point ends it, and nothing is saved.
+
+## Handlers
+
+A handler is the static method named `Handle`. It takes the request or input, and whatever else it needs:
+
+- aggregates, which are loaded, see below
+- services from the container, `IRepository<TAggregate>` and `IQueryable<OrderRow>` among them
+- `TimeProvider`, `ClaimsPrincipal` for the user, `CancellationToken`
+
+It can be asynchronous. What it returns decides what happens:
+
+| Returns | |
+| --- | --- |
+| `Decision<T>` | Saved, with its events. A new aggregate answers with its id |
+| `Decision<T>?` | The same, and `null` means that there is nothing to do |
+| `Refused?` | Refuses, or commits what the services that it called have saved |
+| `T` | The answer. For reading |
+| `T?` | The answer, and `null` is "not found" |
+| `Answer<T>` | The answer, a refusal or a wrong field |
+| nothing | |
+
+A pure handler, with a decision in and out, is the normal case. It reads like the rule it is about, and needs no database to
+test.
+
+## Loading
+
+A parameter that is an aggregate, or a state of one, is loaded by the property of the request that has its id type. Its type says
+what you need. `[Load]` says more, if there is more to say:
+
+```csharp [Loading.cs]
+[Post<IsCashier>("/orders/{into}/merge")]
+public static partial class MergeOrders
+{
+    public sealed record Request(OrderId Into, OrderId From, long? Version = null);
+
+    private static Decision<Order.Open> Handle(
+        Request request,
+        [Load(Id = nameof(Request.Into), Version = nameof(Request.Version))] Order.Open into,
+        [Load(Id = nameof(Request.From))] Order.Open from) => into.AddLine(from.Lines[0]);
+}
+```
+
+- `Order.Open` refuses an order in another state with `order_not_open`, a conflict.
+- `Order` takes it in any state.
+- `[Load(Id = ...)]` names the property, when several have the type.
+- `[Load(Version = ...)]` names a property with the version that the client saw. If the order has changed since, that is a conflict. Without
+  one, only changes during the request itself are noticed.
+- When the id is optional, the parameter has to be too, and is `null` without an id.
+
+What is not known by its id is loaded with `[Load<TSpecification>]` by a [specification](https://ayman-elfaki.github.io/Majal/application/specifications), one or a whole list of them.
+
+## Changing several aggregates
+
+A feature decides about one aggregate. What else has to change follows from its events, in reactions. That keeps each rule in
+one place, whoever pays the order.
+
+When a handler has to do it itself, it takes repositories and returns the last decision:
+
+```csharp [SplitOrder.cs]
+[Post<IsCashier>("/orders/{id}/split")]
+public static partial class SplitOrder
+{
+    public sealed record Request(OrderId Id);
+
+    private static Decision<Order.Open> Handle(Request request, Order.Open order, IRepository<Order> orders) =>
+        orders.Save(order.Cancel("Split in two")).Then(_ => Order.Place(order.Address, order.Lines));
+}
+```
+
+`Save` does not go to the database. Everything is written at the commit. Go on from the state that it returns: saving a second
+time from the old one throws a `StaleSnapshotException`, as it would undo the first change.
+
+## Behaviors
+
+An `IBehavior` wraps every feature, for what they all share:
+
+```csharp [Timing.cs]
+public sealed class Timing(ILogger<Timing> logger, TimeProvider clock) : IBehavior
+{
+    public async Task<SliceResult> InvokeAsync(ISlice slice, SliceContext context, Func<Task<SliceResult>> next, CancellationToken cancellationToken)
+    {
+        var start = clock.GetTimestamp();
+        var result = await next();
+        logger.LogInformation("{Feature} took {Time}", slice.Name, clock.GetElapsedTime(start));
+        return result;
+    }
+}
+```
+
+Add it with `majal.Behavior<Timing>()`. The first one added is the outermost.
+
+---
+
+# Application: Specifications
+
+Source: https://github.com/Ayman-Elfaki/Majal/blob/main/docs/content/3.application/3.specifications.md
+
+Often a request does not know the id. The till knows a code, the shop knows a customer. A specification says which aggregate
+is meant, and `[Load<TSpecification>]` loads it:
+
+```csharp [RedeemCoupon.cs]
+using System.Linq.Expressions;
+
+public sealed record CouponWithCode(CouponCode Code) : ISpecification<CouponRow>
+{
+    public Expression<Func<CouponRow, bool>> Where => row => row.Code == Code;
+}
+
+[Post<IsCashier>("/coupons/{code}/redeem")]
+public static partial class RedeemCoupon
+{
+    public sealed record Request(CouponCode Code);
+
+    private static Decision<Coupon.Used> Handle(Request request, [Load<CouponWithCode>] Coupon.Valid coupon) => coupon.Use();
+}
+```
+
+```csharp [Coupon.cs]
+[Id]
+public readonly partial record struct CouponId;
+
+[ValueObject<string>]
+public sealed partial record CouponCode;
+
+[Aggregate]
+public closed partial record Coupon
+{
+    public CouponId Id { get; private init; }
+
+    public CouponCode Code { get; private init; }
+
+    public CustomerId Customer { get; private init; }
+
+    [Factory]
+    public static Decision<Valid> Give(CouponCode code, CustomerId customer) => Start.Valid(CouponId.New(), code, customer);
+
+    [State("valid")]
+    public sealed partial record Valid : Coupon
+    {
+        [Transition]
+        public Decision<Used> Use() => Become.Used();
+
+        [Transition]
+        public Decision<Withdrawn> Withdraw() => Become.Withdrawn();
+    }
+
+    [State("used")]
+    public sealed partial record Used : Coupon;
+
+    [State("withdrawn")]
+    public sealed partial record Withdrawn : Coupon;
+}
+```
+
+A specification is a record that holds the values it compares with. Its condition is about the generated
+[row](https://ayman-elfaki.github.io/Majal/infrastructure/ef-core), so it runs in the database.
+
+## Where its values come from
+
+Each parameter is filled from the property of the request, job or event with the same name and type. When there is none, it does
+not compile:
+
+```csharp [Does not compile]
+[Get<Anyone>("/coupons/check")]
+public static partial class CheckCoupon
+{
+    public sealed record Request(string Text);
+
+    private static bool Handle(Request request, [Load<CouponWithCode>] Coupon coupon) => true; // MJ318: the input has no 'Code' for it
+}
+```
+
+- A parameter with a default value may be missing in the request.
+- `ICaller`, `ClaimsPrincipal` and `TimeProvider` come from the running feature. So "the caller's own" needs nothing from the
+  request, and nobody can ask for somebody else's.
+
+## One
+
+The type of the parameter says what you need, as when it is [loaded by its id](https://ayman-elfaki.github.io/Majal/application/features#loading):
+
+| There is | `Coupon.Valid coupon` | `Coupon.Valid? coupon` |
+| --- | --- | --- |
+| One in this state | It | It |
+| One in another state | 409 `coupon_not_valid` | `null` |
+| None | 404 `coupon_not_found` | `null` |
+| Several in this state | An exception | An exception |
+
+Those in other states are no obstacle: the valid one is found next to any number of used ones. But two valid ones are a mistake
+in the specification, which has to mean one. [`[Unique]`](https://ayman-elfaki.github.io/Majal/domain/aggregates#one-of-a-kind) makes sure that there is only one. A
+parameter of the type `Coupon` takes any state, so there all of them count.
+
+With an optional parameter, a feature goes on with what is there, or starts it. The [answer](https://ayman-elfaki.github.io/Majal/application/endpoints) tells the
+client which: 201 with the id for a new one, 204 for one that was there. Give it a `[Respond]` method when the client needs the
+id either way. Put `[Unique]` on the state as well: two requests at the same moment can both find none, and then only one of
+them can start it.
+
+[Policies](https://ayman-elfaki.github.io/Majal/application/policies) about the aggregate are asked before its state is given away. `Version` works as in a
+`[Load]` without a specification.
+
+## Several
+
+```csharp [WithdrawCoupons.cs]
+using System.Linq.Expressions;
+
+public sealed record CouponsOf(CustomerId Customer) : ISpecification<CouponRow>
+{
+    public Expression<Func<CouponRow, bool>> Where => row => row.Customer == Customer;
+}
+
+[Post<IsCashier>("/customers/{customer}/coupons/withdraw")]
+public static partial class WithdrawCoupons
+{
+    public sealed record Request(CustomerId Customer);
+
+    private static Refused? Handle(Request request, [Load<CouponsOf>(Limit = 100)] IReadOnlyList<Coupon.Valid> coupons, IRepository<Coupon> repository)
+    {
+        foreach (var coupon in coupons)
+        {
+            if (repository.Save(coupon.Withdraw()).Refusal is { } refusal) return refusal;
+        }
+
+        return null;
+    }
+}
+```
+
+- The list has all of those in this state, the oldest first. An empty one is not refused.
+- It needs a `Limit`, so that it is never the whole table. When there are more, the request is refused with 409
+  `coupon_too_many`: a handler that asks for all would not notice that some are missing. A refusal undoes the whole commit in a
+  [reaction](https://ayman-elfaki.github.io/Majal/application/features), and is final in a [job](https://ayman-elfaki.github.io/Majal/application/background-work), so take a batch where the number can
+  grow.
+- When a policy refuses one of them, the whole request is refused. A list alone does not satisfy a policy, since an empty one
+  would never ask it.
+
+### In turns
+
+When there can be any number, ask for a `Batch<T>`. It has the first ones, up to the `Limit`, and `HasMore` says whether that is
+not all. A [job](https://ayman-elfaki.github.io/Majal/application/background-work) deals with the rest in its next run:
+
+```csharp [WithdrawAllCoupons.cs]
+[Job]
+public static partial class WithdrawAllCoupons
+{
+    public sealed partial record Input(CustomerId Customer);
+
+    private static Refused? Handle(Input input, [Load<CouponsOf>(Limit = 100)] Batch<Coupon.Valid> coupons, IRepository<Coupon> repository, IJobs jobs)
+    {
+        foreach (var coupon in coupons)
+        {
+            if (repository.Save(coupon.Withdraw()).Refusal is { } refusal) return refusal;
+        }
+
+        if (coupons.HasMore) jobs.Enqueue(input);
+        return null;
+    }
+}
+```
+
+The withdrawn ones are not in the next batch, as they are not `Valid` any more. A job whose work leaves them as they were would
+get the same ones for ever.
+
+## In services and queries
+
+A repository takes specifications too:
+
+```csharp [Coupons.cs]
+using Microsoft.EntityFrameworkCore;
+
+[Service]
+public sealed class Coupons(IRepository<Coupon> coupons, IQueryable<CouponRow> rows)
+{
+    public Task<Coupon?> FindAsync(CouponCode code, CancellationToken cancellationToken) =>
+        coupons.FindAsync(new CouponWithCode(code), cancellationToken);
+
+    public Task<Batch<Coupon>> OfAsync(CustomerId customer, CancellationToken cancellationToken) =>
+        coupons.ListAsync(new CouponsOf(customer), limit: 100, cancellationToken);
+
+    /// <summary>To show something, query the rows.</summary>
+    public Task<int> CountAsync(CustomerId customer, CancellationToken cancellationToken) =>
+        rows.Where(new CouponsOf(customer)).CountAsync(cancellationToken);
+}
+```
+
+These return aggregates in any state. `ListAsync` returns a `Batch<T>` too, so look at `HasMore` when you need all.
+
+## What the same commit has changed
+
+A repository and a handler also find what this commit has added or changed and not stored yet, as it is now. So when two events of
+one commit each look for "the open one" and start it if there is none, the second finds what the first has started.
+
+The database does not know of those changes, so the condition is checked on them in memory:
+
+- Text is compared as C# does it, by case, whatever the collation of the column says.
+- What only the database can do, like `EF.Functions.Like`, throws an exception that says so once there is a changed aggregate of
+  this kind. Find by such a condition first, and change after.
+- A query over `IQueryable<CouponRow>` is about the database alone, and shows what was there before.
+
+## What it does not see
+
+- **Aggregates in a [hidden state](https://ayman-elfaki.github.io/Majal/domain/aggregates#hidden-states)**, unless the parameter is that very state, like
+  `[Load<CouponWithCode>] Coupon.Deleted`. A repository takes `includeHidden: true`.
+- **What is out of the caller's [scope](https://ayman-elfaki.github.io/Majal/infrastructure/scopes).** It is as if it were not there.
+- **What another request has not committed.** [`[Unique]`](https://ayman-elfaki.github.io/Majal/domain/aggregates#one-of-a-kind) keeps the second of two out that both
+  found none.
+
+---
+
+# Application: Endpoints
+
+Source: https://github.com/Ayman-Elfaki/Majal/blob/main/docs/content/3.application/4.endpoints.md
+
+```csharp [GetOrder.cs]
+using Microsoft.EntityFrameworkCore;
+
+[Get<IsSignedIn>("/orders/{id}")]
+public static partial class GetOrder
+{
+    public sealed record Request(OrderId Id);
+
+    public sealed record Response(OrderId Id, string State, IReadOnlyList<OrderLine>? Lines);
+
+    private static Task<Response?> Handle(Request request, IQueryable<OrderRow> orders, CancellationToken ct) => orders
+        .Where(o => o.Id == request.Id)
+        .Select(o => new Response(o.Id, o.State, o.Lines))
+        .FirstOrDefaultAsync(ct);
+}
+```
+
+Who may use it is part of the route: a [policy](https://ayman-elfaki.github.io/Majal/application/policies), several, or `Anyone`. There is no `[Get("/orders")]`
+without one, so nobody forgets.
+
+`app.MapMajal("/api")` maps the endpoints of all modules and returns the route group, for rate limits and other conventions of
+ASP.NET Core.
+
+## Requests
+
+The request is a positional record. Each field comes from the route, else from the JSON body, else from the query string.
+
+- A field without a default that is not nullable has to be there.
+- Value objects and ids are sent as plain values, and enums by name.
+- Lists and records inside work the same, all the way down.
+
+Everything that is wrong comes back at once, each with its path:
+
+```json
+{
+  "title": "The request is not valid.",
+  "status": 400,
+  "code": "invalid",
+  "errors": [
+    { "field": "address.city", "code": "required", "message": "A value is required." },
+    { "field": "lines[1].quantity", "code": "quantity_range", "message": "A quantity is from 1 to 999." }
+  ]
+}
+```
+
+Checks that a value object cannot do, because they are about several fields, go into `[Validate]`. Checks that need the
+database are rules of the business: refuse in the handler.
+
+Somebody who may not send the request at all gets 401 or 403 before it is read.
+
+## Answers
+
+| Result | Status | Body |
+| --- | --- | --- |
+| A decision about a new aggregate | 201 | `{ "id": "…" }` |
+| A decision about one that was there, or no answer at all | 204 | |
+| A value | 200 | The value |
+| `null` for a value | 404 | Problem |
+| Wrong fields | 400 | Problem with `errors` |
+| Nobody is signed in | 401 | Problem |
+| A refusal | 403, 404, 409 or 422, by its [kind](https://ayman-elfaki.github.io/Majal/domain/decisions#refusing) | Problem with the refusal's `code` |
+
+Problems follow RFC 9457. The `title` is the message, and `code` is for programs.
+
+Whether it is new is decided when it is saved, not by how the feature is written. One that finds an aggregate or starts it
+answers either, and the OpenAPI document lists both.
+
+To answer a change with more than an id, add a `[Respond]` method. It gets the saved state. The status is 201 for a new aggregate
+and 200 for one that was there:
+
+```csharp [PayOrder.cs]
+[Post<IsCashier>("/orders/{id}/pay")]
+public static partial class PayOrder
+{
+    public sealed record Request(OrderId Id, PaymentId Payment, Money Amount);
+
+    private static Decision<Order.Paid> Handle(Request request, Order.Open order) => order.Pay(request.Payment, request.Amount);
+
+    public sealed record Response(OrderId Id, long Version);
+
+    [Respond]
+    private static Response Respond(Order.Paid order) => new(order.Id, order.Version);
+}
+```
+
+A `GET` only reads. A decision or a job in its handler is an error, as neither would ever be saved.
+
+## Pages of a list
+
+See [queries](https://ayman-elfaki.github.io/Majal/infrastructure/queries#pages).
+
+## OpenAPI
+
+```csharp [Program.cs]
+using Microsoft.EntityFrameworkCore;
+
+var builder = WebApplication.CreateBuilder(args);
+builder.Services.AddMajal(majal => majal.UseEntityFrameworkCore<ShopDb>(db => db.UseSqlite("Data Source=shop.db")).UseOpenApi());
+
+var app = builder.Build();
+app.MapMajal();
+app.MapOpenApi();
+app.Run();
+```
+
+`UseOpenApi` is the `AddOpenApi` of ASP.NET Core with descriptions of the features: each field of a request with its real type
+on the wire, the answer, and the problems that this endpoint can have. Operations are named `{module}_{Feature}`.
+
+The sample's web application generates its types from this document, and a test fails when the two drift apart.
+
+---
+
+# Application: Policies
+
+Source: https://github.com/Ayman-Elfaki/Majal/blob/main/docs/content/3.application/5.policies.md
+
+A policy is a class that says who may:
+
+```csharp [Policies.cs]
+using System.Security.Claims;
+
+public sealed class IsManager : IPolicy
+{
+    public bool Allows(ClaimsPrincipal user) => user.IsInRole("manager");
+}
+```
+
+An endpoint names it in its route, and it is asked before the request is even read:
+
+| | Who may |
+| --- | --- |
+| `[Get<IsManager>("/reports")]` | Managers |
+| `[Post<IsSignedIn, OwnsTicket>("/tickets/{id}/return")]` | Those whom all of them allow, up to three |
+| `[Get<Anyone>("/products")]` | Anybody, signed in or not. `Anyone` is part of Majal and does not go with others |
+
+How users sign in is up to ASP.NET Core.
+
+It is an ordinary class, so you can test it, find its uses, and give it services through its constructor.
+
+## About an aggregate
+
+An `IPolicy<TAggregate>` also sees what the feature loads:
+
+```csharp [OwnsTicket.cs]
+using System.Security.Claims;
+
+[Id]
+public readonly partial record struct TicketId;
+
+[Aggregate]
+public closed partial record Ticket
+{
+    public TicketId Id { get; private init; }
+
+    public string Owner { get; private init; }
+
+    [Factory]
+    public static Decision<Valid> Buy(string owner) => Start.Valid(TicketId.New(), owner);
+
+    [State("valid")]
+    public sealed partial record Valid : Ticket
+    {
+        [Transition]
+        public Decision<Returned> Return() => Become.Returned();
+    }
+
+    [State("returned")]
+    public sealed partial record Returned : Ticket;
+}
+
+public sealed class OwnsTicket : IPolicy<Ticket>
+{
+    public bool Allows(ClaimsPrincipal user, Ticket ticket) => user.FindFirstValue(ClaimTypes.NameIdentifier) == ticket.Owner;
+}
+
+[Post<IsSignedIn, OwnsTicket>("/tickets/{id}/return")]
+public static partial class ReturnTicket
+{
+    public sealed record Request(TicketId Id);
+
+    private static Decision<Ticket.Returned> Handle(Request request, Ticket.Valid ticket) => ticket.Return();
+}
+```
+
+It is asked after the load, before anyone looks at the state or the version. So a stranger learns nothing about the ticket but
+that it exists.
+
+A policy about something that the feature does not load is an error.
+
+## Policy or scope
+
+A policy guards a feature. To limit which rows somebody sees at all, in every list and every load, use a
+[scope](https://ayman-elfaki.github.io/Majal/infrastructure/scopes). What is outside it does not exist for the caller, and that is 404 and not 403.
+
+Features in the background act as the application, so policies are for requests only.
+
+---
+
+# Application: Services and repositories
+
+Source: https://github.com/Ayman-Elfaki/Majal/blob/main/docs/content/3.application/6.services.md
+
+Most logic is in aggregates and features. What is left goes into classes that the module registers by itself:
+
+```csharp [Services.cs]
+/// <summary>A rule that belongs to no single aggregate. It may not touch infrastructure.</summary>
+[DomainService]
+public sealed class Discounts(TimeProvider clock)
+{
+    public Money For(Money total) => clock.GetUtcNow().DayOfWeek == DayOfWeek.Friday ? Money.Create(total.Value * 0.9m) : total;
+}
+
+/// <summary>Something that several features do.</summary>
+[Service]
+public sealed class Desk(IRepository<Order> orders)
+{
+    public Task<Refused?> CancelAsync(OrderId id, string reason, CancellationToken cancellationToken) =>
+        orders.ChangeAsync(id, (Order.Open order) => order.Cancel(reason), cancellationToken);
+}
+
+/// <summary>A port: what the module needs from the outside, in its own words.</summary>
+public interface IPaymentGateway
+{
+    Task<bool> CaptureAsync(PaymentId payment, Money amount, CancellationToken cancellationToken);
+}
+
+/// <summary>What plugs into it.</summary>
+[Service<IPaymentGateway>]
+public sealed class HttpGateway(HttpClient http) : IPaymentGateway
+{
+    public async Task<bool> CaptureAsync(PaymentId payment, Money amount, CancellationToken cancellationToken) =>
+        (await http.PostAsJsonAsync($"/payments/{payment.Value}/capture", new { amount }, cancellationToken)).IsSuccessStatusCode;
+}
+```
+
+| | Registered as | |
+| --- | --- | --- |
+| `[DomainService]` | Itself | Takes other domain services, interfaces of your own and `TimeProvider`. A `DbContext` or `HttpClient` is an error |
+| `[Service]` | Itself | Takes anything |
+| `[Service<TPort>]` | The port, and only that | One for each port. A class may have several of these, and `[Service]` beside them |
+
+They live as long as the request. `Singleton = true` on a service makes it one for the application. A class with several attributes is still
+one object, so it goes on all of them.
+
+What the host registers itself wins over what a module brings. So a host can replace what is behind a port, and so can a test.
+
+A service that changes something saves through a repository and returns the refusal, if any. It does not commit: the feature
+that called it does.
+
+## Repositories
+
+Every aggregate has an `IRepository<TAggregate>`, without a line from you. It saves decisions, and finds by id, in any
+state, or by a [specification](https://ayman-elfaki.github.io/Majal/application/specifications#in-services-and-queries). The id or specification of another aggregate
+does not compile.
+
+`ChangeAsync` loads, decides and saves in one go, as a feature does. The state in the lambda is the one that the aggregate has to be
+in, and the refusals are those of a feature too: `order_not_found`, `order_not_open`, or what the transition says.
+
+When you save by yourself, go on only if there is no refusal:
+
+```csharp [Voiding.cs]
+[Service]
+public sealed class Voiding(IRepository<Order> orders)
+{
+    public async Task<Refused?> CancelAllAsync(IEnumerable<Order.Open> open, string reason)
+    {
+        foreach (var order in open)
+        {
+            if (orders.Save(order.Cancel(reason)).Refusal is { } refusal) return refusal;
+        }
+
+        return null;
+    }
+}
+```
+
+Repositories are for finding what you want to change. To show data, [query the rows](https://ayman-elfaki.github.io/Majal/infrastructure/queries).
+
+---
+
+# Application: Background work
+
+Source: https://github.com/Ayman-Elfaki/Majal/blob/main/docs/content/3.application/7.background-work.md
+
+A job is a feature with a partial record `Input` instead of a request:
+
+```csharp [RemindCustomer.cs]
+public interface IMailer
+{
+    Task SendAsync(OrderId order, string text, CancellationToken cancellationToken);
+}
+
+[Job]
+public static partial class RemindCustomer
+{
+    public sealed partial record Input(OrderId Id);
+
+    private static Task Handle(Input input, Order.Open order, IMailer mailer, CancellationToken ct) =>
+        mailer.SendAsync(order.Id, "Your order is waiting.", ct);
+}
+
+[Reacts<OrderPlaced>]
+public static partial class ScheduleReminder
+{
+    private static void Handle(OrderPlaced placed, IJobs jobs) => jobs.Schedule(new RemindCustomer.Input(placed.Order), TimeSpan.FromHours(1));
+}
+```
+
+`IJobs` has `Enqueue` for now and `Schedule` for later. The job goes out with the commit of the feature that asked for it, and
+not at all when that is refused.
+
+You cannot call a job off. Let it look instead: this one loads an open order, and if the customer has paid by then, the load
+refuses and that is the end of it.
+
+## On a schedule
+
+```csharp [CloseDay.cs]
+[Job(Cron = "0 2 * * *", TimeZone = "Africa/Khartoum")]
+public static partial class CloseDay
+{
+    public sealed partial record Input;
+
+    private static void Handle(Input input, ILogger<Input> logger) => logger.LogInformation("Another day done.");
+}
+```
+
+The expression is minute, hour, day of month, month and day of week, with seconds in front if there are six. A wrong one does
+not compile. Without a time zone it is UTC.
+
+## What to rely on
+
+Jobs and `[On<TEvent>]` followers run the same way:
+
+- **As the application.** There is no user, and no [scope](https://ayman-elfaki.github.io/Majal/infrastructure/scopes) limits what they see.
+- **At least once.** After a crash one may run again. What it saves is saved once, but a mail may go out twice. Give other
+  systems something to recognize a repetition by, like the id of the payment.
+- **In no particular order.** Load the current state instead of trusting that something else came first.
+- **A refusal is an answer.** It is logged, and the work is done.
+- **An exception is a failure.** The work runs again after 1, 5 and 30 seconds, then it is given up. Change the waits with
+  `majal.RetryAfter(...)`. When somebody else changed the same aggregate, it runs again at once.
+
+The input waits as JSON under the name `{module}.{Feature}`. Renaming the feature or the module strands what waits, and a field
+that you add has to be optional.
+
+## Where it runs
+
+Without further ado, in the memory of the application: simple, and lost when it stops. With
+[Wolverine](https://ayman-elfaki.github.io/Majal/infrastructure/wolverine) it is stored in the transaction of the commit and survives.
+
+Write the same features either way. Use Wolverine for anything that must not get lost.
+
+---
+
+# Application: Workflows
+
+Source: https://github.com/Ayman-Elfaki/Majal/blob/main/docs/content/3.application/8.workflows.md
+
+An order is placed, the customer has half an hour to pay, and then it is cancelled. That is a workflow: an aggregate whose
+states are the steps, and which also follows events and the clock.
+
+```csharp [Checkout.cs]
+[Workflow]
+public closed partial record Checkout
+{
+    /// <summary>The order's own id, as it has one checkout.</summary>
+    public OrderId Id { get; private init; }
+
+    public DateTimeOffset PayBy { get; private init; }
+
+    [Reacts<OrderPlaced>]
+    private static Decision<AwaitingPayment> Begin(OrderPlaced placed, TimeProvider clock) =>
+        Start.AwaitingPayment(placed.Order, clock.GetUtcNow().AddMinutes(30));
+
+    [State("awaiting_payment")]
+    public sealed partial record AwaitingPayment : Checkout
+    {
+        [Reacts<OrderPaid>]
+        private Decision<Paid> Finish() => Become.Paid();
+
+        [Timeout(nameof(PayBy))]
+        private Decision<Expired> Expire() => Become.Expired().Raise(new CheckoutExpired(Id));
+    }
+
+    [State("paid"), Ignores<OrderPaid>]
+    public sealed partial record Paid : Checkout;
+
+    [State("expired"), Ignores<OrderPaid>]
+    public sealed partial record Expired : Checkout;
+}
+
+public sealed record CheckoutExpired(OrderId Order) : IDomainEvent;
+
+[On<CheckoutExpired>]
+public static partial class CancelUnpaidOrder
+{
+    private static Decision<Order.Cancelled> Handle(CheckoutExpired expired, Order.Open order) => order.Cancel("It was not paid in time.");
+}
+```
+
+It is stored like any aggregate, and features can load it, change it and query its rows.
+
+## Following events
+
+An event finds its workflow by the id. So the workflow has the id of what it is about, and the event has a property of that
+type. If it has several, name one: `[On<TEvent>(Id = nameof(...))]`.
+
+A static method starts it, and the others are steps. They follow with `[Reacts<TEvent>]` in the same transaction or with
+`[On<TEvent>]` after the commit, as [features do](https://ayman-elfaki.github.io/Majal/domain/events). Here the attribute is on the method.
+
+A step may follow several events, as in `[Reacts<OrderPaid, OrderCancelled>]`, and a state may ignore several. An `Id` holds for all
+in the same attribute. When their properties have other names, give each event an attribute of its own.
+
+**Every state has to say what every followed event means there**: a step, or `[Ignores<TEvent>]`. A payment that arrives after
+the time ran out is exactly the case one forgets, so here it does not compile:
+
+```csharp [Does not compile]
+[Workflow]
+public closed partial record Delivery
+{
+    public OrderId Id { get; private init; }
+
+    [Factory]
+    public static Decision<Waiting> Begin(OrderId order) => Start.Waiting(order);
+
+    [State("waiting", Final = true)]
+    public sealed partial record Waiting : Delivery
+    {
+        [Reacts<OrderPaid>]
+        private Decision<OnItsWay> Go() => Become.OnItsWay();
+    }
+
+    [State("on_its_way")]
+    public sealed partial record OnItsWay : Delivery; // MJ506: what does OrderPaid mean here?
+}
+```
+
+## Timeouts
+
+`[Timeout]` runs a step when the workflow has been in the state for a while, or at a moment that a property holds:
+
+- `[Timeout(Minutes = 5)]` counts from entering the state. If the step stays there, it starts over, which is good for reminders.
+- `[Timeout(nameof(PayBy))]` waits for that moment. A change of the property moves it.
+
+A state that something can still happen in needs a timeout, or `Final = true` if it may stay there. Otherwise there is a warning, as the
+workflow could wait forever.
+
+A timeout has to lead somewhere. When its step refuses, or changes neither state nor deadline, that counts as a failure and is
+tried again.
+
+## Calling the outside world
+
+Steps only decide. A call to a payment service takes time and can fail, and meanwhile the workflow may move on. So split it
+in three:
+
+1. A step raises an event, such as `CaptureDue`, and moves to a state such as `Capturing`.
+2. A feature with `[On<CaptureDue>]` makes the call, and hands the answer to a job.
+3. The job loads the workflow **in any state** and lets it decide what the answer means by now.
+
+```csharp [Capturing.cs]
+public sealed record CaptureDue(OrderId Order, PaymentId Payment) : IDomainEvent;
+
+public interface IPaymentGateway
+{
+    Task<bool> CaptureAsync(PaymentId payment, CancellationToken cancellationToken);
+}
+
+[On<CaptureDue>]
+public static partial class CapturePayment
+{
+    private static async Task Handle(CaptureDue due, IPaymentGateway gateway, IJobs jobs, CancellationToken ct) =>
+        jobs.Enqueue(new RecordCapture.Input(due.Order, await gateway.CaptureAsync(due.Payment, ct)));
+}
+
+[Job]
+public static partial class RecordCapture
+{
+    public sealed partial record Input(OrderId Id, bool IsCaptured);
+
+    private static Decision<Capture> Handle(Input input, Capture capture) => capture.Record(input.IsCaptured);
+}
+
+[Workflow]
+public closed partial record Capture
+{
+    public OrderId Id { get; private init; }
+
+    public PaymentId Payment { get; private init; }
+
+    [Factory]
+    public static Decision<Capturing> Begin(OrderId order, PaymentId payment) =>
+        Start.Capturing(order, payment).Raise(new CaptureDue(order, payment));
+
+    [Transition]
+    public Decision<Capture> Record(bool isCaptured) => this switch
+    {
+        Capturing capturing => isCaptured ? Any(capturing.Succeed()) : Any(capturing.GiveUp()),
+        // The money came after all. A real one gives it back here.
+        GivenUp or Captured => Stay(this),
+    };
+
+    [State("capturing")]
+    public sealed partial record Capturing : Capture
+    {
+        [Transition]
+        public Decision<Captured> Succeed() => Become.Captured();
+
+        [Transition, Timeout(Minutes = 10)]
+        public Decision<GivenUp> GiveUp() => Become.GivenUp();
+    }
+
+    [State("captured")]
+    public sealed partial record Captured : Capture;
+
+    [State("given_up")]
+    public sealed partial record GivenUp : Capture;
+}
+```
+
+The checkout of the [sample](https://github.com/Ayman-Elfaki/Majal/tree/main/samples/EShop/Billing/Checkouts) does it in full: a
+gateway that answers late, a payment at the desk while it is still asking, and money that has to go back. Copy that one.
+
+## Limits
+
+Timers of the in-memory runner are gone when the application stops. For anything serious use
+[Wolverine](https://ayman-elfaki.github.io/Majal/infrastructure/wolverine). More of this kind is on the page about [limits](https://ayman-elfaki.github.io/Majal/reference/limits#workflows).
+
+---
+
+# Infrastructure: EF Core
+
+Source: https://github.com/Ayman-Elfaki/Majal/blob/main/docs/content/4.infrastructure/1.ef-core.md
+
+```csharp [ShopDb.cs]
+using Microsoft.EntityFrameworkCore;
+
+[Include<ShopModule>]
+public sealed class ShopDb(DbContextOptions<ShopDb> options) : MajalDbContext(options);
+```
+
+The context names its modules, and those that they depend on come along. There are no `DbSet` properties and no mapping. Give it
+to `UseEntityFrameworkCore`, with any provider:
+
+```csharp [Program.cs]
+using Microsoft.EntityFrameworkCore;
+
+var builder = WebApplication.CreateBuilder(args);
+builder.Services.AddMajal(majal => majal
+    .UseEntityFrameworkCore<ShopDb>(db => db.UseNpgsql(builder.Configuration.GetConnectionString("Shop"))));
+```
+
+Majal is tested on PostgreSQL and SQLite.
+
+## Rows
+
+EF Core tracks objects and changes them. An aggregate does neither. So for each aggregate the generator writes a second class
+that EF Core knows, the row: `OrderRow` for `Order`.
+
+- Loading reads the row and makes the aggregate from it, in the state that the row says.
+- Saving copies the new state onto the same row. EF Core sees what differs, and updates those columns.
+
+You read rows in [queries](https://ayman-elfaki.github.io/Majal/infrastructure/queries). You never change one: the setters are private, and `ExecuteUpdate`, `Remove`
+and their like are errors.
+
+| In the aggregate | In the database |
+| --- | --- |
+| Each aggregate | A table `sales.orders`: the module is the schema. SQLite has none, so there it is `sales_orders` |
+| The state | A column `state` with the name from `[State]` |
+| A property that only some states have | A column that is null in the others |
+| A value object or id | A column with the plain value |
+| A positional record of simple values | A column for each, like `address_city` |
+| A list, or a record with one inside | A JSON column |
+| An `EntityList<T>` or `AppendOnly<T>` | A table of its own |
+| | A column `version`, which counts up with each save |
+
+A check constraint makes sure that each row has what its state needs. A row that somebody broke by hand is reported with a `CorruptRowException` when it
+is loaded.
+
+## Concurrency
+
+When two requests change one aggregate at the same time, the second gets a conflict with the code `concurrency`, which is a 409. That
+holds for changes to its entities as well. In the background, the work just runs again.
+
+The same goes for two requests that each add what may be there only [once](https://ayman-elfaki.github.io/Majal/domain/aggregates#one-of-a-kind): the second gets a 409 with
+a code like `tab_exists`. That is also the answer when a unique index of your own is violated, unless it has a filter: what that
+says is known only to the database, so it stays an exception.
+
+To notice that something changed since the client *read* it, let the client send the version it saw. See
+[loading](https://ayman-elfaki.github.io/Majal/application/features#loading).
+
+## Configuration
+
+The rows are ordinary entity types, so what goes beyond the conventions is said the usual way. Configurations in the
+project of the context are found by themselves; for others, override `OnModelCreating`:
+
+```csharp [OrderConfiguration.cs]
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata.Builders;
+
+internal sealed class OrderConfiguration : IEntityTypeConfiguration<OrderRow>
+{
+    public void Configure(EntityTypeBuilder<OrderRow> builder) => builder.HasIndex(o => new { o.State, o.Id });
+}
+```
+
+Something else that you want to store without an aggregate, such as a table for reports, goes into the same context as
+always.
+
+## Migrations
+
+They are those of EF Core:
+
+```bash
+dotnet ef migrations add AddOrders
+dotnet ef database update
+```
+
+- Renaming a state type changes nothing, but renaming the name in `[State]` needs an update of the stored rows.
+- A new property in a state that already has rows needs a value for them. Make it nullable, or fill the column in the
+  migration, before the new check constraint is added.
+- A new `[Unique]` needs rows that keep to it. While there are two of a kind, the migration fails.
+- A new value object rule needs nothing. Old rows still load.
+
+## Outside a feature
+
+A seed or a command line tool has no feature around it. Take a scope, say who acts, and commit yourself:
+
+```csharp [Seed.cs]
+public static class Seed
+{
+    public static async Task AddAsync(IServiceProvider services, OrderLine line)
+    {
+        await using var scope = services.CreateAsyncScope();
+        scope.ServiceProvider.ActAsSystem();
+        var orders = scope.ServiceProvider.GetRequiredService<IRepository<Order>>();
+
+        orders.Save(Order.Place(new Address("1 Main St", "Khartoum"), NonEmptyList.Of(line))).StateOrThrow();
+
+        if (await scope.ServiceProvider.GetRequiredService<IUnitOfWork>().CommitAsync() is { } refusal)
+            throw new InvalidOperationException(refusal.Message);
+    }
+}
+```
+
+Such a commit only stores. Nothing follows the events, and workflows get no timers. When that matters, make it a
+[job](https://ayman-elfaki.github.io/Majal/application/background-work).
+
+---
+
+# Infrastructure: Queries
+
+Source: https://github.com/Ayman-Elfaki/Majal/blob/main/docs/content/4.infrastructure/2.queries.md
+
+To show something, do not load aggregates. Query the rows and select what you need:
+
+```csharp [OrdersInCity.cs]
+using Microsoft.EntityFrameworkCore;
+
+[Get<IsCashier>("/cities/{city}/orders")]
+public static partial class OrdersInCity
+{
+    public sealed record Request(string City);
+
+    public sealed record Item(OrderId Id, string State, IReadOnlyList<OrderLine>? Lines);
+
+    private static async Task<IReadOnlyList<Item>> Handle(Request request, IQueryable<OrderRow> orders, CancellationToken ct) => await orders
+        .Where(o => o.Address.City == request.City)
+        .OrderByDescending(o => o.Id)
+        .Take(100)
+        .Select(o => new Item(o.Id, o.State, o.Lines))
+        .ToListAsync(ct);
+}
+```
+
+`IQueryable<OrderRow>` is there for every aggregate, and for every entity in a list. It does not track. Take as many as you
+need, and join them.
+
+A row has the properties of all states. Those that not every state has are nullable, which tells the truth: a cancelled order
+has no lines.
+
+- Compare value objects and ids as they are: `o.Total == total`. For anything else use their value: `o.Name.Value.Contains("tea")`.
+- Entities in an `EntityList<T>` are a collection of rows: `products.SelectMany(p => p.Variants)`.
+- Lists in a JSON column come back whole, as a `List<T>`. Whether you can search in them depends on the provider.
+
+## By state
+
+`o.State` is the name from `[State]`. The generated constants save you the text:
+
+```csharp [PaidOrders.cs]
+public static class OrderQueries
+{
+    public static IQueryable<OrderRow> Paid(this IQueryable<OrderRow> orders) => orders.InState<Order.Paid>();
+}
+```
+
+A condition that a [specification](https://ayman-elfaki.github.io/Majal/application/specifications) says already is `orders.Where(new OrdersOf(customer))`.
+
+## Hidden states
+
+Rows in a [hidden state](https://ayman-elfaki.github.io/Majal/domain/aggregates#hidden-states) are left out. `orders.IncludeHidden()` brings them back, for that
+query.
+
+## Pages
+
+```csharp [ListOrders.cs]
+using Microsoft.EntityFrameworkCore;
+
+[Get<IsSignedIn>("/orders")]
+public static partial class ListOrders
+{
+    public sealed record Request(string? State = null) : PageRequest;
+
+    public sealed record Item(OrderId Id, string State, string City);
+
+    private static Task<Answer<Page<Item>>> Handle(Request request, IQueryable<OrderRow> orders, CancellationToken ct) => orders
+        .Where(o => request.State == null || o.State == request.State)
+        .ToPageAsync(request, o => new Item(o.Id, o.State, o.Address.City), ct);
+}
+```
+
+A request that derives from `PageRequest` also takes `after`, `before` and `size`, which is 20 when it is not given. For another
+size, write `: PageRequest(Size: 50)`.
+
+A page has its `items`, and a cursor for each end: send `end` as `after` for the next page, and `start` as `before` for the
+previous one. Either is `null` when there is nothing further.
+
+Such pages go by the last row and not by a number. So the thousandth is as fast as the first, and a row that arrives meanwhile
+does not push another onto the next page. In return, nobody can jump to page 7, and there is no count.
+
+The newest come first. For another order, say which:
+
+```csharp [ListByCity.cs]
+using Microsoft.EntityFrameworkCore;
+
+public static class CityPages
+{
+    public static Task<Answer<Page<string>>> ReadAsync(IQueryable<OrderRow> orders, PageRequest page, CancellationToken ct) =>
+        orders.ToPageAsync(page, by => by.Ascending(o => o.Address.City), o => o.Address.City, ct);
+}
+```
+
+A key cannot be null, as rows without it would be missing. Use a fallback, like `o => o.Weight ?? 0`.
+
+A size above 200 or a cursor from another list is answered with 400.
+
+---
+
+# Infrastructure: Scopes and audit
+
+Source: https://github.com/Ayman-Elfaki/Majal/blob/main/docs/content/4.infrastructure/3.scopes.md
+
+## Scopes
+
+A shop with branches, a system with tenants, customers with their own orders: each time, everybody sees a part of the rows.
+Mark the property that says whose they are, and say once what the caller may see:
+
+```csharp [Bookings.cs]
+[Id]
+public readonly partial record struct BookingId;
+
+[Aggregate]
+public sealed partial record Booking
+{
+    public BookingId Id { get; private init; }
+
+    [ScopeKey]
+    public BranchId Branch { get; private init; }
+
+    [Factory]
+    public static Decision<Booking> Make(BranchId branch) => Start.New(BookingId.New(), branch);
+}
+
+[Service<IScope<BranchId>>]
+public sealed class OwnBranch(ICaller caller) : IScope<BranchId>
+{
+    public Scope<BranchId> Current =>
+        caller.User.IsInRole("owner") ? Scope<BranchId>.All
+        : BranchId.TryCreate(Guid.TryParse(caller.User.FindFirst("branch")?.Value, out var id) ? id : Guid.Empty, out var branch, out _) ? Scope<BranchId>.Only(branch)
+        : Scope<BranchId>.Only();
+}
+```
+
+From now on, for bookings and every other aggregate with a `[ScopeKey]` of type `BranchId`:
+
+- Queries return only what is in the scope.
+- A feature or a repository finds nothing outside it. The answer is 404, and not 403: for this caller there is no such booking.
+- Saving something outside it is refused, so nobody makes a booking for another branch.
+
+`Scope<BranchId>.Only()` without any is a scope in which there is nothing.
+
+When the key is optional and has no value, the row belongs to all. Everyone sees it, and only a caller who may see everything
+can save it.
+
+If an aggregate has a `[ScopeKey]` and nothing registers the `IScope`, using it throws. Forgetting it shows nobody's data.
+
+### Who acts
+
+| | Acts as | Scope |
+| --- | --- | --- |
+| An endpoint | The user | Theirs |
+| `[Reacts<TEvent>]` | The application, with the user's name for the audit | None |
+| `[On<TEvent>]`, `[Job]`, `[Timeout]` | The application | None |
+| Your own code in a scope of the container | Nobody, until you say `services.ActAsSystem()` or `services.ActAs(user)` | |
+
+`ICaller` tells who it is: `User`, `Id` and `IsSystem`.
+
+## Audit
+
+`[Aggregate(Auditable = true)]`, and the same on a `[Workflow]`, adds four columns to its row: `CreatedAt`, `CreatedBy`, `UpdatedAt` and `UpdatedBy`.
+
+```csharp [Note.cs]
+using Microsoft.EntityFrameworkCore;
+
+[Id]
+public readonly partial record struct NoteId;
+
+[Aggregate(Auditable = true)]
+public sealed partial record Note
+{
+    public NoteId Id { get; private init; }
+
+    public string Text { get; private init; }
+
+    [Factory]
+    public static Decision<Note> Write(string text) => Start.New(NoteId.New(), text);
+}
+
+public static class NoteQueries
+{
+    public static Task<DateTimeOffset> LastAsync(IQueryable<NoteRow> notes, CancellationToken ct) => notes.MaxAsync(n => n.UpdatedAt, ct);
+}
+```
+
+They are filled in at the commit, from the `TimeProvider` and the caller's id, and are null for the application itself. They are
+about the row, so the aggregate does not have them. A date that a rule depends on is a property of its own, set by a
+transition that is given the time.
+
+---
+
+# Infrastructure: Wolverine
+
+Source: https://github.com/Ayman-Elfaki/Majal/blob/main/docs/content/4.infrastructure/4.wolverine.md
+
+By default, [background work](https://ayman-elfaki.github.io/Majal/application/background-work) waits in memory. `Majal.Wolverine` puts it into the database:
+
+```bash
+dotnet add package Majal.Wolverine --prerelease
+dotnet add package WolverineFx.Postgresql
+```
+
+```csharp [Program.cs]
+using Microsoft.EntityFrameworkCore;
+using Wolverine.Postgresql;
+
+var builder = WebApplication.CreateBuilder(args);
+var connection = builder.Configuration.GetConnectionString("Shop")!;
+
+builder.Services.AddMajal(majal => majal
+    .UseEntityFrameworkCore<ShopDb>(db => db.UseNpgsql(connection))
+    .UseWolverine(wolverine => wolverine.PersistMessagesWithPostgresql(connection)));
+```
+
+The features stay as they are. What changes:
+
+- What a feature asks for is written in the transaction of its commit. It cannot get lost, and it cannot go out for something
+  that was rolled back.
+- A crash in the middle runs the work again after the restart, or on another instance.
+- With several instances, a schedule runs once and not once in each.
+- What fails for good is kept in Wolverine's dead letters, to look at and to send again.
+
+Messages have to be in the same database as the rows. That is what makes the first point true.
+
+## Configuring it
+
+The callback gets the `WolverineOptions`. Every feature has a local queue named after it, like `sales.RemindCustomer`, so you can say how many
+run at once:
+
+```csharp [Queues.cs]
+using Wolverine;
+
+public static class Queues
+{
+    public static void Configure(WolverineOptions options)
+    {
+        options.LocalQueue("shop.RemindCustomer").MaximumParallelMessages(2);
+        options.DefaultExecutionTimeout = TimeSpan.FromMinutes(5);
+    }
+}
+```
+
+- `UseWolverine` calls `AddWolverine`, which works only once. Do everything about Wolverine in this callback.
+- Wolverine does not look for handlers of your own. If you have some, turn on its conventional discovery.
+- At the start it warns that it found no handlers and no generated code. That is as it should be.
+- Work is cancelled after a minute unless you raise `DefaultExecutionTimeout`.
+
+## Releasing a new version
+
+What waits was written by the version before. Keep the names of modules and features that run in the background, and make new
+fields of their inputs and events optional. That is also what lets two versions run side by side during a release.
+
+## Another runner
+
+Majal needs an `IOutbox`: something that takes work during a commit and publishes it after. The tests in
+`tests/Majal.FunctionalTests/Depot` are written against the promises and not against Wolverine, so an implementation of your
+own can run them.
+
+---
+
+# Infrastructure: Testing
+
+Source: https://github.com/Ayman-Elfaki/Majal/blob/main/docs/content/4.infrastructure/5.testing.md
+
+`Majal.Testing` works with every test framework. What is not as expected throws an `ExpectationException` that says what was
+there instead. The examples use xUnit.
+
+## An aggregate by itself
+
+Decisions are plain functions, so a test of them needs nothing but `Given`:
+
+```csharp [OrderTests.cs]
+using Majal.Testing;
+
+public sealed class OrderTests
+{
+    private static readonly PaymentId Payment = PaymentId.New();
+    private static readonly OrderLine Tea = new(Sku.Create("TEA"), Quantity.Create(2), Money.Create(5m));
+
+    public void The_right_amount_pays_it()
+    {
+        var paid = Open().When(order => order.Pay(Payment, Money.Create(10m)));
+
+        paid.Raised(new OrderPaid(paid.State.Id, Money.Create(10m)));
+    }
+
+    public void Another_amount_does_not() => Open().When(order => order.Pay(Payment, Money.Create(9m))).Refused("wrong_amount");
+
+    public void Placing_one_tells_the_total() => Given.When(() => Place()).Raised<OrderPlaced>();
+
+    private static Given<Order.Open> Open() => Given.That(Place());
+
+    private static Decision<Order.Open> Place() => Order.Place(new Address("1 Main St", "Khartoum"), NonEmptyList.Of(Tea));
+}
+```
+
+- `Given.That(...)` takes a state, or a decision that has to be accepted. `And(...)` goes on from there.
+- `When(...)` is what you test. `State`, `Became<T>()`, `Refused(code)` and `Raised(...)` say what should have come of it.
+
+There is no test that a paid order cannot be paid. It does not compile.
+
+## A feature
+
+`TestApp<TContext>` runs the modules of the context without a host. Requests go through the real pipeline, with policies,
+validation, reactions and the commit, and the rows end up in an SQLite file of that test alone. To run only some modules, name
+them: `StartAsync(majal => majal.Module<SalesModule>())`.
+
+```csharp [CancelOrderTests.cs]
+using Majal.Testing;
+
+[Post<IsCashier>("/orders/{id}/cancel")]
+public static partial class CancelOrder
+{
+    public sealed record Request(OrderId Id, string? Reason);
+
+    private static Decision<Order.Cancelled> Handle(Request request, Order.Open order) => order.Cancel(request.Reason);
+}
+
+public sealed class CancelOrderTests
+{
+    public async Task Only_a_cashier_cancels()
+    {
+        await using var app = await TestApp<ShopDb>.StartAsync();
+        var line = new OrderLine(Sku.Create("TEA"), Quantity.Create(2), Money.Create(5m));
+        var order = await app.GivenAsync(Order.Place(new Address("1 Main St", "Khartoum"), NonEmptyList.Of(line)));
+        var request = new CancelOrder.Request(order.Id, "No tea today");
+
+        (await app.WhenAsync(request)).NeedsSignIn();
+        (await app.WhenAsync(request, TestUser.InRole("customer"))).Refused("forbidden");
+        (await app.WhenAsync(request, TestUser.InRole("cashier"))).Raised(new OrderCancelled(order.Id));
+
+        var cancelled = await app.ThenAsync<Order.Cancelled>(order.Id);
+        Console.WriteLine(cancelled.Reason);
+    }
+}
+```
+
+| | |
+| --- | --- |
+| `GivenAsync(decision)` | Stores it. Its events are history, so nothing reacts to them |
+| `WhenAsync(request, user)` | Sends the request, through its own JSON |
+| `WhenAsync(job)` | Runs the job now |
+| `WhenAsync(event)` | Lets the event happen, with all that reacts to it before the commit |
+| `ThenAsync<TState>(id)` | Loads the aggregate, which has to be in that state |
+| `RowsAsync<TRow>(query)` | Reads rows, of everybody |
+| `Services` | For whatever is missing here |
+
+A reply has `Succeeded()`, `Returned<T>()`, `Created<TId>()`, `Refused(code)`, `Rejected("lines[0].sku sku_length")`,
+`NeedsSignIn()` and `Raised(...)`.
+
+## The background, and time
+
+Time stands still, and the background waits, until you say otherwise. So a test about half an hour takes no time, and nothing
+happens at a moment you did not choose:
+
+```csharp [ReminderTests.cs]
+using Majal.Testing;
+
+public interface IMailer
+{
+    Task SendAsync(OrderId order, CancellationToken cancellationToken);
+}
+
+[Job]
+public static partial class Remind
+{
+    public sealed partial record Input(OrderId Id);
+
+    private static Task Handle(Input input, Order.Open order, IMailer mailer, CancellationToken ct) => mailer.SendAsync(order.Id, ct);
+}
+
+[Reacts<OrderPlaced>]
+public static partial class ScheduleReminder
+{
+    private static void Handle(OrderPlaced placed, IJobs jobs) => jobs.Schedule(new Remind.Input(placed.Order), TimeSpan.FromHours(1));
+}
+
+public sealed class ReminderTests
+{
+    private sealed class Mailbox : IMailer
+    {
+        public List<OrderId> Sent { get; } = [];
+
+        public Task SendAsync(OrderId order, CancellationToken cancellationToken)
+        {
+            Sent.Add(order);
+            return Task.CompletedTask;
+        }
+    }
+
+    public async Task After_an_hour_we_ask()
+    {
+        var mailbox = new Mailbox();
+        await using var app = await TestApp<ShopDb>.StartAsync(services: services => services.AddSingleton<IMailer>(mailbox));
+        var line = new OrderLine(Sku.Create("TEA"), Quantity.Create(2), Money.Create(5m));
+        var order = await app.GivenAsync(Order.Place(new Address("1 Main St", "Khartoum"), NonEmptyList.Of(line)));
+        await app.WhenAsync(new OrderPlaced(order.Id, Money.Create(10m)));
+
+        await app.AdvanceAsync(TimeSpan.FromMinutes(59));
+        Console.WriteLine(mailbox.Sent.Count); // 0
+
+        await app.AdvanceAsync(TimeSpan.FromMinutes(1));
+        Console.WriteLine(mailbox.Sent.Count); // 1
+    }
+}
+```
+
+- `RunDueWorkAsync()` runs what is due now, and what follows from it.
+- `AdvanceAsync(time)` turns the clock first. Go in steps when it matters what comes before what.
+- When work in the background throws, both throw as well, with what happened. A real application would only log it.
+- What you register in the second parameter takes the place of what the modules bring.
+
+The timeouts of a [workflow](https://ayman-elfaki.github.io/Majal/application/workflows) run the same way, also for one that was only given.
+
+## With the real database
+
+SQLite is quick and good enough for most rules. It is not PostgreSQL: test queries with JSON, your indexes and your migrations
+against the real one, for example with Testcontainers and the `WebApplicationFactory` of ASP.NET Core. The tests of the sample
+in `tests/Majal.FunctionalTests` run on both.
+
+---
+
+# Infrastructure: Extending
+
+Source: https://github.com/Ayman-Elfaki/Majal/blob/main/docs/content/4.infrastructure/6.extending.md
+
+| To | Use |
+| --- | --- |
+| Do something around every feature | An [`IBehavior`](https://ayman-elfaki.github.io/Majal/application/features#behaviors) |
+| Replace something from outside | An [`[Service<TPort>]`](https://ayman-elfaki.github.io/Majal/application/services), or a registration in the host |
+| Change how rows are stored | An [`IEntityTypeConfiguration<OrderRow>`](https://ayman-elfaki.github.io/Majal/infrastructure/ef-core#configuration), or an interceptor of EF Core |
+| Run background work elsewhere | An [`IOutbox`](https://ayman-elfaki.github.io/Majal/infrastructure/wolverine#another-runner) |
+| Add an attribute | A generator, below |
+
+## An attribute of your own
+
+A package can bring attributes that work like Majal's: a generator reads them, writes code, and adds what it made to the module
+that owns the namespace. `Majal.Generators.Sdk` has the parts that Majal itself is made of.
+
+[`samples/Lookups`](https://github.com/Ayman-Elfaki/Majal/tree/main/samples/Lookups) is a complete one, in a project file and
+one source file. It turns this into a public `GET /cities`:
+
+```csharp [Cities.cs (sketch)]
+[Lookup("/cities")]
+public static partial class Cities
+{
+    public static ValueList<string> All { get; } = ["Khartoum", "Omdurman"];
+}
+```
+
+Its generator has three lines that matter:
+
+```csharp [LookupGenerator.cs (sketch)]
+var lookups = context.Read("Lookups.LookupAttribute", Extract);
+context.Emit(lookups, model => $"{model.Shape.HintName}.Lookup", model => new LookupTemplate(model).TransformText());
+context.Contribute("Lookups", lookups.Where(t => t.Model is not null).Select((t, _) => t.Model!.Contribution));
+```
+
+- `Read` finds the types with the attribute, and turns each into a model of yours. The model is a record of strings and other
+  such records, never of symbols. That is what keeps the editor fast: when it is equal to the last one, nothing runs again.
+  To read features, give it `Targets.FeatureAttributes`, as several attributes make a class one.
+- `Emit` writes a file for each model, with a `SourceTemplate`.
+- `Contribute` adds to the module. A contribution is a call on the `IModuleVisitor`, like
+  `visitor.Endpoint<global::Shop.Cities.Slice>();`. Endpoints, jobs, subscribers and services all come this way, so a package
+  can add any of them.
+
+Two things to know:
+
+- Generators do not see each other's output. Yours cannot use `OrderRow`, or an attribute that another one writes.
+- The attribute itself comes from `RegisterPostInitializationOutput`, as in the sample, or from a library in the same package.
+
+### Packing it
+
+The generator goes into `analyzers/dotnet/cs` of its package, and the SDK puts its own assembly next to it. Applications do not
+need to have the same version of it: the compiler loads each analyzer package with its own.
+
+---
+
+# Reference: Attributes
+
+Source: https://github.com/Ayman-Elfaki/Majal/blob/main/docs/content/5.reference/1.attributes.md
+
+## Domain
+
+| Attribute | On | |
+| --- | --- | --- |
+| `[Aggregate]` | `closed partial record`, or `sealed partial record` without a lifecycle | An [aggregate](https://ayman-elfaki.github.io/Majal/domain/aggregates). `Auditable = true` adds [who and when](https://ayman-elfaki.github.io/Majal/infrastructure/scopes#audit) to its row |
+| `[State("name")]` | `sealed partial record` nested in it | One of its states. `Hidden = true` keeps it out of queries, `Final = true` lets a workflow stay in it |
+| `[Unique("property", …)]` | Aggregate or state | Only one may have [these values](https://ayman-elfaki.github.io/Majal/domain/aggregates#one-of-a-kind) |
+| `[Factory]` | Static method of an aggregate | Makes a new one |
+| `[Transition]` | Method of an aggregate or state | Leads to another state, or changes this one |
+| `[Invariant]` | Private method without parameters that returns `Refused?` | Has to hold in every new state |
+| `[Entity]` | `sealed partial record` with constructor parameters | A part with an [identity of its own](https://ayman-elfaki.github.io/Majal/domain/entities) |
+| `[Id]` | `readonly partial record struct` | An [id](https://ayman-elfaki.github.io/Majal/domain/value-objects#ids) |
+| `[ValueObject<TValue>]` | `sealed partial record` | A [checked value](https://ayman-elfaki.github.io/Majal/domain/value-objects) |
+| `[Normalize]` | Private static method of a value object | Cleans the value before the rules |
+| `[Rule]` | Private static method of a value object that returns `Refused?` | Says what is allowed |
+| `[ScopeKey]` | Property of an aggregate | Says [whom it belongs to](https://ayman-elfaki.github.io/Majal/infrastructure/scopes) |
+
+## Features
+
+One of the first four makes a `static partial class` a [feature](https://ayman-elfaki.github.io/Majal/application/features), whose static method `Handle` does the
+work:
+
+| Attribute | On | |
+| --- | --- | --- |
+| `[Get<TPolicy>("route")]`, `[Post<TPolicy>("route")]`, `[Put<TPolicy>("route")]`, `[Delete<TPolicy>("route")]` | Class with a record `Request` | An [endpoint](https://ayman-elfaki.github.io/Majal/application/endpoints), for [those whom](https://ayman-elfaki.github.io/Majal/application/policies) up to three policies allow, or for `Anyone` |
+| `[Job]` | Class with a partial record `Input` | Runs in the [background](https://ayman-elfaki.github.io/Majal/application/background-work). `Cron` and `TimeZone` make a schedule |
+| `[Reacts<TEvent>]` | Class, or step of a workflow | Follows an [event](https://ayman-elfaki.github.io/Majal/domain/events) before the commit |
+| `[On<TEvent>]` | Class, or step of a workflow | Follows an event after the commit |
+| `[Validate]` | Static method that returns `IEnumerable<Invalid>` | Checks across fields |
+| `[Respond]` | Static method that takes the saved state | Makes the answer |
+| `[Load]` | Aggregate that a handler takes | Says how to [load](https://ayman-elfaki.github.io/Majal/application/features#loading) it, which happens without it too. `Id` and `Version` name properties of the request |
+| `[Load<TSpecification>]` | Parameter of a handler | Loads what a [specification](https://ayman-elfaki.github.io/Majal/application/specifications) means: one, or with a `Limit` all as an `IReadOnlyList<T>` or the first as a `Batch<T>` |
+
+## Workflows
+
+| Attribute | On | |
+| --- | --- | --- |
+| `[Workflow]` | `closed partial record` | An aggregate that [follows events and the clock](https://ayman-elfaki.github.io/Majal/application/workflows). `Auditable` as above |
+| `[Timeout]` | Method of a state | Runs after `Days`, `Hours`, `Minutes` and `Seconds`, or at the moment in the named property |
+| `[Ignores<TEvent>]` | State, or the whole workflow | Says that the event means nothing there |
+
+On a step, `[Reacts<A, B>]` and `[On<A, B>]` take up to four events, and so does `[Ignores<A, B>]`.
+
+## Modules and services
+
+| Attribute | On | |
+| --- | --- | --- |
+| `[Module("name")]` | `sealed partial class` | A [module](https://ayman-elfaki.github.io/Majal/application/modules) |
+| `[DependsOn<TModule>]` | Module | What it may use, up to four in one attribute |
+| `[Exposed]` | Any type | Other modules may use it |
+| `[DomainService]` | Class | A [service](https://ayman-elfaki.github.io/Majal/application/services) without infrastructure |
+| `[Service]` | Class | A service. `Singleton = true` makes one for the application |
+| `[Service<TPort>]` | Class that implements the port | A service that is asked for as the port |
+| `[Include<TModule>]` | `MajalDbContext` | Names the module, or up to four: the context stores what is in them, and the application has them |
+
+---
+
+# Reference: Diagnostics
+
+Source: https://github.com/Ayman-Elfaki/Majal/blob/main/docs/content/5.reference/2.diagnostics.md
+
+The message of each error says what to do. Here is why. All are errors, except two warnings.
+
+A rule can be turned down in `.editorconfig`, like `dotnet_diagnostic.MJ123.severity = none`. For errors that is rarely wise: the
+generated code relies on them.
+
+## Aggregates
+
+| Rule | Says | Because |
+| --- | --- | --- |
+| `MJ100` | Type must be partial | The generated half has to go somewhere. There is a code fix |
+| `MJ101` | Aggregate must be closed or sealed | Only then does the compiler know all of its states |
+| `MJ102` | Aggregate property can be set from outside | `with { ... }` anywhere would get past the transitions. There is a code fix |
+| `MJ103` | Aggregate has no id | It is found, stored and compared by it |
+| `MJ104` | States share a property name with different types | They share one column |
+| `MJ105` | State must be a sealed record of its aggregate | Anything else is not one of its states |
+| `MJ106` | State name used twice | The name is what tells stored states apart |
+| `MJ107` | Decision method is not marked | `[Factory]` and `[Transition]` are the list of what can happen. There is a code fix |
+| `MJ108` | Marker on the wrong kind of method | A factory is static and a transition is not |
+| `MJ109` | Name is taken by the generated part | `Start`, `Become` and a few others are generated |
+| `MJ110` | Aggregate holds data that can change or cannot be stored | An array inside could be changed by whoever has it |
+| `MJ111` | Aggregate field is not stored | Only properties are |
+| `MJ112` | Decision made without checking invariants | `new Accepted<T>(...)` skips them |
+| `MJ113` | Identity of an aggregate changed | It would be saved as another one |
+| `MJ114` | Decision is ignored | Nothing would change, as the aggregate is immutable. Also a `Refused?` that a service returns, or a task of one that is not awaited or is returned as a plain `Task`: the refusal would go unnoticed |
+| `MJ115` | Switch forgets a case | It would throw once somebody gets there |
+| `MJ116` | Row is written behind the aggregate's back | No rule would be checked |
+| `MJ117` | Marked method has the wrong signature | The generated code has to be able to call it |
+| `MJ118` | Attribute has no effect here | You would believe that it has |
+| `MJ119` | Method returns a state without a decision | Its invariants were not checked |
+
+For maintenance that really has to write rows in bulk, suppress `MJ116` at that line.
+
+## Entities, events and services
+
+| Rule | Says | Because |
+| --- | --- | --- |
+| `MJ120` | Entity has the wrong shape | It is a flat record with an id |
+| `MJ121` | Entities are held the wrong way | They live in an `EntityList<T>` or `AppendOnly<T>` of an aggregate |
+| `MJ122` | Entity is held twice | Its row can belong to one owner only |
+| `MJ123` | Event is not handled (warning) | Somebody may have forgotten the feature for it |
+| `MJ124` | Domain service takes infrastructure | It could no longer be tested or reasoned about by itself |
+| `MJ125` | Service cannot be registered | It is abstract, generic or the like, or `Singleton` on one attribute and not on another |
+| `MJ127` | Port has two services | One would be ignored |
+| `MJ128` | Scope key is in the wrong place | It has to be there in every state |
+| `MJ129` | Property cannot be unique | An index needs stored single values that the state has |
+
+## Values
+
+| Rule | Says | Because |
+| --- | --- | --- |
+| `MJ200` | Value type has the wrong shape | A value object is a class so that it cannot be skipped, and an id a struct because there are many |
+| `MJ201` | Id without a value | `default` identifies nothing |
+
+## Features
+
+| Rule | Says | Because |
+| --- | --- | --- |
+| `MJ300` | Feature has no single handler | It does one thing |
+| `MJ302` | This cannot be loaded | Only an aggregate can, or several by a specification |
+| `MJ303` | Cannot tell which id to load | There is none, or several |
+| `MJ304` | Request must be a positional record | Its parameters are the fields, with those of `PageRequest` when it derives from that |
+| `MJ305` | GET changes something | Nothing would be saved |
+| `MJ306` | Two endpoints answer the same request | Only one can |
+| `MJ307` | Route parameter is not read | It is misspelled, most likely |
+| `MJ309` | Feature has several triggers | It does one thing |
+| `MJ310` | Cannot tell which version to check | There is no such property, or it is no `long` |
+| `MJ311` | Policy has nothing to decide about | The feature does not load what the policy is about |
+| `MJ312` | Two features have one name | Names are those of operations and queues |
+| `MJ313` | Policy decides about something that is not an aggregate | It is asked before the state is looked at |
+| `MJ314` | Job input is not a record | It waits as JSON |
+| `MJ315` | Input cannot wait in a queue | Something in it does not survive JSON |
+| `MJ316` | Job cannot run on its schedule | The expression or time zone is wrong, or the input needs data that a schedule has not |
+| `MJ317` | GET asks for work in the background | It commits nothing, so nothing would go out |
+| `MJ318` | Specification does not fit | It is about another aggregate, or the input lacks one of its values |
+| `MJ319` | List is loaded without a limit | It could be the whole table |
+| `MJ320` | Feature has the wrong shape | It is a static class with a trigger, its `Request` or `Input`, and a handler for just that |
+
+Two mistakes with policies are errors of C# itself: `CS0305` when a route names none (say `[Get<Anyone>("/products")]` when that is what
+you mean), and `CS0311` when `Anyone` stands beside others.
+
+## Modules
+
+| Rule | Says | Because |
+| --- | --- | --- |
+| `MJ400` | Not in any module | The application would not have it |
+| `MJ401` | Two modules own one namespace | Nobody could tell whose things are in it |
+| `MJ402` | Two modules have one name | They would share a schema |
+| `MJ403` | Module uses another without saying so | Dependencies are decisions |
+| `MJ404` | Type is private to its module | It may change at any time |
+| `MJ405` | Modules depend on each other | Then they are one |
+
+## Workflows
+
+| Rule | Says | Because |
+| --- | --- | --- |
+| `MJ500` | Workflow has no states | Its states are its steps |
+| `MJ501` | Step has the wrong shape | The generated code has to be able to call it |
+| `MJ502` | Cannot tell which workflow an event is about | It is found by the id in the event |
+| `MJ503` | Event is followed in two ways | It would come twice |
+| `MJ504` | Two steps for one thing | Which one counts? |
+| `MJ505` | Timeout makes no sense | It has no time, or two |
+| `MJ506` | State does not say what an event means | This is the case that one forgets |
+| `MJ507` | Workflow may wait forever (warning) | Nothing would ever move it on |
+
+## From the compiler
+
+Much of what Majal prevents, plain C# rejects:
+
+| Error | Means here |
+| --- | --- |
+| `CS1061`: no definition for `Pay` | That cannot happen in this state |
+| `CS7036`: no argument for the parameter | A state needs data that the transition does not give |
+| `CS0272`: the set accessor is inaccessible | Use a transition |
+| `CS0122`: inaccessible due to its protection level | Use a factory |
+
+---
+
+# Reference: Limits
+
+Source: https://github.com/Ayman-Elfaki/Majal/blob/main/docs/content/5.reference/3.limits.md
+
+## Domain
+
+- An aggregate is loaded as a whole, but for its [histories](https://ayman-elfaki.github.io/Majal/domain/entities#two-kinds-of-list). Keep it small.
+- An entity cannot have entities of its own.
+- Ids are `Guid`s.
+- Value objects have one value. For several, use a positional record and an invariant.
+- C# lets code of your own assembly call what Majal calls. `UnsafeAccessor` and reflection get past everything here, as they do
+  everywhere.
+
+## Persistence
+
+- A unique index of your own that has a filter throws a `DbUpdateException` when it is violated, which is a 500. Use
+  [`[Unique]`](https://ayman-elfaki.github.io/Majal/domain/aggregates#one-of-a-kind) for what is unique in some states.
+- Two that exchange their unique values in one commit cannot be saved: one of them would be there twice in between.
+- What is unique across several aggregates, or inside their lists, `[Unique]` cannot say. An entity needs an index of your own.
+- When several requests change one aggregate, all but one get a conflict. A product that everybody orders at once is such a case.
+  Let the client try again, or make the stock an aggregate for each branch or shelf.
+- Two features that react to each other's events go in circles. After 1000 events in one commit, that is an exception.
+- A [specification](https://ayman-elfaki.github.io/Majal/application/specifications) is checked in memory on what the same commit has changed. A condition that only
+  the database can check throws an exception then.
+- Two requests at the same moment that each look for "the open one" and start it can start two, unless the state is
+  [`[Unique]`](https://ayman-elfaki.github.io/Majal/domain/aggregates#one-of-a-kind). The second gets a 409 then, and has to ask again.
+- Loading does not check rules and invariants again. After making one stricter, the first change of an old aggregate may be
+  refused.
+- PostgreSQL and SQLite are tested. Others should work as far as EF Core does, but nobody has tried.
+
+## Background work
+
+- Work runs at least once, in no particular order.
+- Without [Wolverine](https://ayman-elfaki.github.io/Majal/infrastructure/wolverine), it is lost when the application stops.
+- A refusal is final. It is logged, and nobody runs it again.
+- Renaming a module, or a feature that runs in the background, strands what waits for it.
+
+## Workflows
+
+- A step that refuses an `[On<TEvent>]` event is logged, and the event is gone. Only timeouts are tried again.
+- A `[Timeout(nameof(X))]` waits without a limit while `X` is null, and nothing warns of that.
+- A timeout that you add to a state does not reach workflows that are in it already. Move them on with a job.
+- Renaming a workflow strands its timers.
+- An event that a state ignores is not kept for the next one.
+- A commit outside a feature sets no timers.
+- When one is started by a feature in the background, it misses the events from before.
+
+## Platform
+
+- .NET 11 and C# 15 only. No Native AOT.
+- There is no upgrade from Majal 1.x or 2.x. It is a different library with the same name, and starts again at 0.1.
+
+---
