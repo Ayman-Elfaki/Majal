@@ -43,11 +43,11 @@ internal sealed class UniqueRules : IModuleVisitor, IRowShape
     /// <summary>Whether a saved row leaves the states of a rule, so that another may take its place, and whether it enters some.</summary>
     public static (bool Leaves, bool Enters) MoveOf(IUpdateEntry row)
     {
-        if (row.Context is not MajalDbContext db || !Of(db.GetType())._rows.TryGetValue(row.EntityType.ClrType, out var known) || known.Rules.Count == 0) return default;
+        if (row.Context is not MajalDbContext db || !Of(db.GetType())._rows.TryGetValue(row.EntityType.ClrType, out var known)) return default;
+        var some = known.Rules.Where(r => r.States.Count > 0).ToList();
+        if (some.Count == 0) return default;
         var state = row.EntityType.FindProperty(nameof(IRow.State))!;
         var (before, after) = (row.EntityState == EntityState.Added ? "" : (string)row.GetOriginalValue(state)!, (string)row.GetCurrentValue(state)!);
-        if (before == after) return default;
-        var some = known.Rules.Where(r => r.States.Count > 0).ToList();
         return (some.Any(r => r.States.Contains(before) && !r.States.Contains(after)), some.Any(r => !r.States.Contains(before) && r.States.Contains(after)));
     }
 

@@ -120,6 +120,18 @@ public abstract class UniqueTests(VenueApp venue)
         Assert.Equal(0, await OpenTabsAsync());
     }
 
+    [Fact]
+    public async Task Several_different_ones_can_come_in_one_commit()
+    {
+        Assert.Null(await TryAsync(s => SaveAsync(s, Open("Ann"), Open("Ben"))));
+        Assert.Null(await TryAsync(s =>
+        {
+            var tallies = s.GetRequiredService<IRepository<Tally, TallyId>>();
+            foreach (var branch in new[] { BranchId.New(), BranchId.New() }) Accept(tallies.Save(Tally.First(branch)));
+            return Task.CompletedTask;
+        }));
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

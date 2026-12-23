@@ -30,12 +30,15 @@ public sealed class CheckoutTests
     public async Task An_order_has_one_receipt()
     {
         await using var app = await Shop.StartAsync();
-        var receipt = Receipt.Issue(OrderId.New(), Shop.Customer, Money.Create(10m));
-        await app.GivenAsync(receipt);
+        await app.GivenTeaAsync();
+        var order = await app.PlaceAsync();
+        await app.WhenAsync(new StartPayment.Request(order, PaymentId.New()), Shop.AsCustomer);
+        await app.RunDueWorkAsync();
 
-        var again = Receipt.Issue(receipt.StateOrThrow().Order, Shop.Customer, Money.Create(10m));
+        await app.WhenAsync(new OrderPaid(order, Shop.Customer, Money.Create(10m)));
+        await app.RunDueWorkAsync();
 
-        Assert.Contains("receipt_exists", (await Assert.ThrowsAnyAsync<Exception>(() => app.GivenAsync(again))).Message);
+        Assert.Equal([order], await app.RowsAsync((IQueryable<ReceiptRow> receipts) => receipts.Select(r => r.Order)));
     }
 
     /// <summary>An index that the application makes itself is understood as well, also one of an entity.</summary>
